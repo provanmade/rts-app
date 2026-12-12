@@ -6,7 +6,21 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 5';
+const BUILD = 'economy test 6';
+// How one finger on empty ground behaves. 'two': a drag draws a selection box and
+// the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
+// needs hold-then-drag. Ben is trying both; the choice is kept on the device.
+const SCROLL_DEFAULT = 'two';
+let scrollMode = SCROLL_DEFAULT;
+try { const v = localStorage.getItem('rts.scroll'); if (v === 'one' || v === 'two') scrollMode = v; } catch {}
+const scrollWords = () => (scrollMode === 'one'
+  ? { map: 'Drag to scroll, pinch to zoom', box: 'To box-select, hold a finger down, then drag.', hint: 'Drag to scroll the map, pinch to zoom. Hold, then drag, to box-select.', label: 'one finger' }
+  : { map: 'Two fingers scroll, a pinch zooms', box: 'Drag across the ground to box-select.', hint: 'Two fingers scroll the map, a pinch zooms. Drag on the ground to box-select.', label: 'two fingers' });
+const scrollButton = () => `<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button>`;
+function wireCard(redraw) {
+  $('go').onclick = newBattle;
+  $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
+}
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -105,12 +119,13 @@ function showIntro() {
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, or after 20 minutes.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
-    <p><b>The map.</b> Drag to scroll, pinch to zoom, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
-    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. To box-select, hold a finger down, then drag.</p>
+    <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
+    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
     <button id="go">Start</button>
+    ${scrollButton()}
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
-  $('go').onclick = newBattle;
+  wireCard(showIntro);
 }
 
 function showResult() {
@@ -125,9 +140,10 @@ function showResult() {
     <p>${why} The battle lasted ${clock(battle.tick)}.</p>
     <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
+    ${scrollButton()}
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
-  $('go').onclick = newBattle;
+  wireCard(showResult);
 }
 
 function clock(tick) {
@@ -198,7 +214,7 @@ function updateBottom() {
     } else {
       const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
       const row = mine.map(q => btn('post', q.id, postName(q), POST_KINDS[q.kind].builds ? 'build' : 'research')).join('');
-      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">Drag to scroll the map, pinch to zoom. Hold, then drag, to box-select.</div>`);
+      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">${scrollWords().hint}</div>`);
     }
     return;
   }
@@ -408,7 +424,7 @@ canvas.addEventListener('pointermove', e => {
   if (press) {
     const l = local(e);
     if (press.mode === 'tap' && Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > 14) {
-      press.mode = !press.hasSel && performance.now() - press.t >= HOLD_MS ? 'box' : 'pan';
+      press.mode = scrollMode === 'two' || (!press.hasSel && performance.now() - press.t >= HOLD_MS) ? 'box' : 'pan';
     }
     if (press.mode === 'pan') { view.cx -= (l.x - press.l.x) / view.sc; view.cy -= (l.y - press.l.y) / view.sc; clampCam(); }
     press.l = l; press.w = worldOf(l);
@@ -709,7 +725,7 @@ function draw(now) {
   }
 
   // holding a finger on the ground: ring fills, then the order becomes a march
-  if (press && press.mode === 'tap' && !press.hasSel && now - press.t >= HOLD_MS) {
+  if (press && scrollMode === 'one' && press.mode === 'tap' && !press.hasSel && now - press.t >= HOLD_MS) {
     // held long enough with nothing selected: say that a drag now draws a box
     const R = 30 / sc, x = press.w.x, y = press.w.y;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / sc; ctx.setLineDash([5 / sc, 4 / sc]); ctx.strokeRect(x - R, y - R, R * 2, R * 2); ctx.setLineDash([]);
