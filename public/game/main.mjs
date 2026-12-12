@@ -6,7 +6,7 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 6';
+const BUILD = 'economy test 7';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -74,11 +74,15 @@ function resize() {
   clampCam();
 }
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const OVERSCROLL = 0.3;
+const PINCH_START = 0.15, PINCH_PX = 28;      // two fingers only start zooming once their spacing has changed by this share and this many pixels
 function clampCam() {
   view.sc = clamp(view.sc, view.min, view.max);
-  const vw = view.w / view.sc, vh = view.h / view.sc, m = 6;
-  view.cx = vw >= MAP.w + 2 * m ? MAP.w / 2 : clamp(view.cx, vw / 2 - m, MAP.w - vw / 2 + m);
-  view.cy = vh >= MAP.h + 2 * m ? MAP.h / 2 : clamp(view.cy, vh / 2 - m, MAP.h - vh / 2 + m);
+  // The view may run past the map by 30% of the screen on every side, so scrolling
+  // does not stop dead with the map's edge at the screen's edge.
+  const vw = view.w / view.sc, vh = view.h / view.sc, mx = vw * OVERSCROLL, my = vh * OVERSCROLL;
+  view.cx = clamp(view.cx, Math.min(MAP.w / 2, vw / 2 - mx), Math.max(MAP.w / 2, MAP.w - vw / 2 + mx));
+  view.cy = clamp(view.cy, Math.min(MAP.h / 2, vh / 2 - my), Math.max(MAP.h / 2, MAP.h - vh / 2 + my));
 }
 function lookAt(x, y) { view.cx = x; view.cy = y; clampCam(); }
 const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -334,7 +338,11 @@ function startGesture() {
 function moveGesture() {
   const [a, b] = [...touches.values()];
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  view.sc = clamp(gesture.sc0 * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d0, view.min, view.max);
+  // Two fingers scroll. They only zoom once they have clearly spread or closed;
+  // small changes in spacing while dragging are ignored.
+  const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  if (!gesture.zoom && Math.abs(d / gesture.d0 - 1) > PINCH_START && Math.abs(d - gesture.d0) > PINCH_PX) { gesture.zoom = true; gesture.d0 = d; }
+  if (gesture.zoom) view.sc = clamp(gesture.sc0 * d / gesture.d0, view.min, view.max);
   // keep the map point that was between the fingers between the fingers
   view.cx = gesture.w.x - (mid.x - view.w / 2) / view.sc;
   view.cy = gesture.w.y - (mid.y - view.h / 2) / view.sc;

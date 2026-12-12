@@ -192,3 +192,7 @@
 
 ### 2026-12-12 — economy test 6 (scrolling option)
 - Two-finger scrolling is the default again; one-finger scrolling stays as an option (see "Scrolling is switchable"). Verified in a 375 × 812 browser: default mode drag selects six battalions without moving the camera and a two-finger drag scrolls; the card button switches to one finger, the card text follows, the choice is saved, and a one-finger drag then scrolls; no console errors. The start card is a little taller than the screen in that browser and scrolls to reach the button; the result card is short.
+
+### 2026-12-12 — economy test 7 (two-finger scrolling no longer zooms by accident)
+- Ben: scrolling with two fingers zoomed a little, worst at the map edge where the scroll stopped. Two fixes in `main.mjs`: a pinch only starts once the finger spacing has changed by 15% and 28 px (`PINCH_START`, `PINCH_PX`), measured from where it started, so zoom then begins smoothly from that point; and the view may run 30% of the screen past the map on every side (`OVERSCROLL`, was a fixed 6 map units).
+- Verified in a 375 × 812 browser with synthetic touches in small steps: a 200 px two-finger drag with the spacing wobbling ±14 px scrolled and left the zoom untouched; a deliberate pinch still zoomed out to the whole map; the map's bottom edge can be scrolled up to 30% of the view; no console errors. Not verified with real fingers. (Test gotcha: moving one synthetic finger a long way before the other looks like a pinch.)
