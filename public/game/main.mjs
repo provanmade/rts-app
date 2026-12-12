@@ -2,11 +2,11 @@
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
   createGame, step, TYPES, TICK_HZ, DT, GAME_MAP, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 4';
+const BUILD = 'economy test 5';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -171,7 +171,7 @@ function postPanel(p) {
   }
   if (K.builds) {
     const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
-    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}: ${Math.ceil(p.build.ticks / TICK_HZ)} s.` : `${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
+    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
     return `<b>${K.name}</b> · build <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
   }
   if (K.research) {
@@ -630,9 +630,16 @@ function draw(now) {
     else ctx.rect(p.x - 4, p.y - 4, 8, 8);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2); ctx.fill();
+    if (p.build) {
+      // building: a gold ring closes around the building as the battalion nears completion
+      const k = 1 - (p.build.ticks - alpha) / (BUILD_TIME * TICK_HZ);
+      ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(255,224,138,.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ffe08a'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k, 0, 1)); ctx.stroke(); ctx.lineCap = 'butt';
+    }
     const fs = Math.max(2.8, 10 / sc);
     ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
-    const label = p.build ? `${K.name.toUpperCase()} · building ${Math.ceil(p.build.ticks / TICK_HZ)}s` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
+    const label = p.build ? `${K.name.toUpperCase()} · building` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
     ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
     ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
   }
