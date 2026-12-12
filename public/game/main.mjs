@@ -226,8 +226,8 @@ function updateBottom() {
   const go = paused ? 'Paused: resume to give orders.' : 'Tap ground, enemy or station.';
   setBottom(`${head} <span class="go">${go}</span>
     <div class="modes">
-      ${btn('adv', '', 'Advance', 'fight on the way', march ? '' : 'on')}
-      ${btn('mar', '', 'March', "don't stop to fight", march ? 'on' : '')}
+      ${btn('adv', '', 'Advance', 'and fight', march ? '' : 'on')}
+      ${btn('mar', '', 'March', 'no stopping', march ? 'on' : '')}
       ${btn('stop', '', 'Stop', ids.every(id => battle.units[id].type === 'siege') ? 'set up' : 'stay here', 'stop')}
       ${btn('none', '', 'Deselect', 'no order', 'none')}
     </div>${foot}`);
