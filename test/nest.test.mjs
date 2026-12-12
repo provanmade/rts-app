@@ -70,3 +70,32 @@ test('creatures have no shields and mechs do', () => {
   const s = createNestBattle({ seed: 1 });
   for (const u of s.units) assert.equal(u.shield > 0, u.side === 0, u.type);
 });
+
+test('left alone, mechs shoot creatures before the nest; an explicit order on the nest is kept', () => {
+  const armies = [[{ type: 'siege', x: 50, y: 100 }], [{ type: 'nest', x: 50, y: 60 }, { type: 'tender', x: 30, y: 75 }]];
+  const s = createBattle({ armies: [armies[0], [armies[1][0]]] });
+  for (let i = 0; i < 20; i++) step(s);
+  assert.equal(s.units[0].target, 1, 'with nothing else around, the guns shell the nest');
+  // a new pack walks into reach while the guns are busy with the nest
+  const t = createBattle({ armies: [armies[0], [armies[1][0], { type: 'tender', x: 5, y: 40 }]] });
+  for (let i = 0; i < 40; i++) step(t);
+  assert.equal(t.units[0].target, 1);
+  step(t, [{ side: 1, unit: 2, kind: 'move', x: 30, y: 75 }]);
+  let switched = false;
+  for (let i = 0; i < 20 * TICK_HZ; i++) { step(t); if (t.units[0].target === 2) switched = true; }
+  assert.ok(switched, 'the guns switched to the creatures that came into reach');
+  assert.ok(!t.units[2].alive || t.units[2].hp < 5 * TYPES.tender.hpPer, 'and hurt them');
+  // ordered onto the nest: stays on the nest
+  const o = createBattle({ armies });
+  step(o, [{ side: 0, unit: 0, kind: 'attack', target: 1 }]);
+  for (let i = 0; i < 5 * TICK_HZ; i++) step(o);
+  assert.equal(o.units[0].target, 1);
+});
+
+test('a creature that has strayed from its pack can still be shot', () => {
+  const s = createBattle({ armies: [[{ type: 'flanker', x: 50, y: 90 }], [{ type: 'grazer', x: 50, y: 60 }]] });
+  const stray = s.units[1].models[0];
+  stray.x = stray.px = 50; stray.y = stray.py = 81;         // pack is 30 away (out of reach), this one is 9 away
+  for (let i = 0; i < 8; i++) step(s);
+  assert.ok(stray.hp < TYPES.grazer.hpPer, 'the flankers fired at it');
+});

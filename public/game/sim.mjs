@@ -28,7 +28,7 @@ export const STEP_OUT = 4;               // how far a mech will step out of form
 export const CATCH_UP = 1.4;            // mechs may move this × battalion speed to regain their place
 
 export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
-export const NEST_HP = 4000;
+export const NEST_HP = 5000;
 export const SPAWN_EVERY = 12;          // seconds between new packs from a nest
 export const SPAWN_FIRST = 12;          // seconds before the first one
 export const SPAWN_CAP = 80;            // a nest stops producing while its side has this many creatures alive
@@ -149,6 +149,7 @@ const NEST_ARMY = [
   { type: 'nest', x: 50, y: 15 },
   { type: 'grazer', x: 30, y: 36 }, { type: 'grazer', x: 50, y: 40 }, { type: 'grazer', x: 70, y: 36 },
   { type: 'tender', x: 40, y: 30 }, { type: 'hauler', x: 60, y: 30 },
+  { type: 'grazer', x: 50, y: 28 },
 ];
 
 // The game proper: your mechs at the bottom, a nest and its creatures at the top.
@@ -207,10 +208,21 @@ function clampTo(p, r) {
 // Battalion-level "can I engage that battalion", measured anchor to anchor.
 // `old` = judge by where the target stood at the start of this tick. Decisions
 // use that, so the order units are processed in gives nobody an advantage.
+// Distance from a battalion to the nearest living member of another (to the
+// edge, for a nest). Creatures scatter far from their pack's centre, so the
+// centre alone would leave strays that can bite but cannot be shot.
+function reachTo(u, t, old = false) {
+  const TT = TYPES[t.type];
+  if (TT.structure) return Math.hypot(u.x - (old ? t.px : t.x), u.y - (old ? t.py : t.y)) - TT.modelR;
+  let d = Infinity;
+  for (const m of t.models) if (m.alive) d = Math.min(d, Math.hypot(u.x - (old ? m.px : m.x), u.y - (old ? m.py : m.y)));
+  return d;
+}
+
 function canTarget(state, u, t, old = false) {
   if (!t || !t.alive || t.side === u.side) return false;
   if (!TYPES[u.type].dps) return false;
-  const d = (old ? Math.hypot(u.x - t.px, u.y - t.py) : dist(u, t)) - (TYPES[t.type].structure ? TYPES[t.type].modelR : 0);
+  const d = reachTo(u, t, old);
   return d <= rangeOf(state, u) && d >= TYPES[u.type].minRange;
 }
 
@@ -334,19 +346,21 @@ function behave(state, u) {
     return;
   }
 
-  // Stationary: pick a battalion to engage and turn to face it.
+  // Stationary: pick a battalion to engage and turn to face it. An explicit
+  // order comes first. Otherwise this is looked at afresh every tick: the nearest
+  // enemy that can fight, and a nest only when nothing else is in reach. The
+  // current target is kept unless another is clearly closer, to stop dithering.
   let t = state.units[u.focus];
   if (!canTarget(state, u, t, true)) {
     if (t && !t.alive) u.focus = -1;
-    t = state.units[u.target];
-    if (!canTarget(state, u, t, true)) {
-      t = null;
-      let best = Infinity;
-      for (const e of state.units) {
-        if (!canTarget(state, u, e, true)) continue;
-        const d = Math.hypot(u.x - e.px, u.y - e.py);
-        if (d < best) { best = d; t = e; }
-      }
+    t = null;
+    let best = Infinity;
+    for (const e of state.units) {
+      if (!canTarget(state, u, e, true)) continue;
+      let d = reachTo(u, e, true);
+      if (e.id === u.target) d *= 0.8;
+      if (TYPES[e.type].structure) d += 1e6;
+      if (d < best) { best = d; t = e; }
     }
   }
   u.target = t ? t.id : -1;
@@ -496,8 +510,10 @@ function pickTargets(state, u, hits) {
         if (d <= reach && d >= T.minRange && d < best) { best = d; bu = t; bm = k; }
       }
     };
-    if (main && main.alive) scan(main);
-    if (!bu) for (const t of state.units) if (t.alive && t.side !== u.side && t !== main) scan(t);
+    const ordered = main && main.alive && main.id === u.focus;
+    if (main && main.alive && (ordered || !TYPES[main.type].structure)) scan(main);
+    if (!bu) for (const t of state.units) if (t.alive && t.side !== u.side && t !== main && !TYPES[t.type].structure) scan(t);
+    if (!bu) for (const t of state.units) if (t.alive && t.side !== u.side && TYPES[t.type].structure) scan(t);
     if (!bu) continue;
     // Every individual turns to face its own target, and mechs must be pointing at it to fire.
     const aim = Math.atan2(bu.models[bm].y - m.y, bu.models[bm].x - m.x);
