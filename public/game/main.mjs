@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 4';
+const BUILD = 'battle test 5';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -70,7 +70,7 @@ function showIntro() {
       <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege}</span></li>
       <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
     </ul>
-    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind, or drag a box around a group.</p>
+    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind, or drag a box around a group. An enemy you have ordered an attack on is marked TARGET.</p>
     <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. <b>Stop</b> halts them where they are. Battalions cannot fire while moving.</p>
     <p>Pale patches are high ground: longer range and some cover.</p>
     <button id="go">Start battle</button>
@@ -178,7 +178,7 @@ function pick(w, side) {
   for (const u of battle.units) {
     if (!u.alive || u.side !== side) continue;
     const d = Math.hypot(u.x - w.x, u.y - w.y);
-    const reach = Math.max(TYPES[u.type].radius + 3, 28 / view.sc);
+    const reach = Math.max(TYPES[u.type].radius + 3, (side === FOE ? 36 : 28) / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
   }
   return best;
@@ -393,18 +393,37 @@ function draw(now) {
   }
 
   // your standing orders
+  const marked = new Set();
   for (const u of battle.units) {
     if (!u.alive || u.side !== HUMAN) continue;
-    const o = u.pending || u.order; if (!o) continue;
+    const o = u.pending || u.order;
     const p = P[u.id];
-    if (o.kind === 'stop') continue;
-    const t = o.kind === 'attack' ? P[o.target] : o;
-    if (!t) continue;
-    ctx.strokeStyle = o.kind === 'attack' ? '#ffd27a' : o.kind === 'move' ? '#ffffff' : '#8fd3f7'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;
+    // The enemy this battalion has been told to go for (siege mechs keep it while they relocate).
+    const tid = o && o.kind === 'attack' ? o.target : (!u.pending || u.pending.kind === 'attack') && u.focus >= 0 ? u.focus : -1;
+    if (tid >= 0 && P[tid]) {
+      marked.add(tid);
+      ctx.strokeStyle = '#ffc24d'; ctx.globalAlpha = 0.8; ctx.lineWidth = 0.5;
+      ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(P[tid].x, P[tid].y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    if (!o || o.kind === 'stop' || o.kind === 'attack') continue;
+    ctx.strokeStyle = o.kind === 'move' ? '#ffffff' : '#8fd3f7'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;
     ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
-    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
-    if (o.kind !== 'attack') { ctx.beginPath(); ctx.arc(t.x, t.y, 1.2, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(o.x, o.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(o.x, o.y, 1.2, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+  // Target marker: amber corner brackets around every enemy you have ordered an attack on.
+  for (const id of marked) {
+    const t = battle.units[id], p = P[id], r = TYPES[t.type].radius + 3.2 + Math.sin(now / 220) * 0.5;
+    ctx.strokeStyle = '#ffc24d'; ctx.lineWidth = 0.9;
+    for (let q = 0; q < 4; q++) {
+      const a0 = q * Math.PI / 2 + Math.PI / 4 - 0.42;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, a0, a0 + 0.84); ctx.stroke();
+    }
+    ctx.fillStyle = '#ffc24d'; ctx.font = 'bold 2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('TARGET', p.x, p.y + r + 3.4);
   }
 
   // drag preview
@@ -422,10 +441,22 @@ function draw(now) {
     const bw = Math.abs(press.w.x - press.w0.x), bh = Math.abs(press.w.y - press.w0.y);
     ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.setLineDash([]);
   } else if (press && press.hasSel && !paused) {
+    // Charge ring, drawn wider than a fingertip so it shows around the finger.
     const k = Math.min(1, (now - press.t) / HOLD_MS);
-    ctx.strokeStyle = k >= 1 ? '#ffffff' : '#8fd3f7'; ctx.lineWidth = 0.7;
-    ctx.beginPath(); ctx.arc(press.w.x, press.w.y, 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
-    if (k >= 1) { ctx.fillStyle = '#fff'; ctx.font = '3px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('march', press.w.x, press.w.y - 6.5); }
+    const R = 40 / sc, x = press.w.x, y = press.w.y;
+    if (now - press.t > 90) {
+      ctx.lineWidth = 7 / sc;
+      ctx.strokeStyle = 'rgba(255,255,255,.18)';
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = k >= 1 ? '#ffffff' : '#8fd3f7';
+      ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+      if (k >= 1) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); }
+      const label = k >= 1 ? 'MARCH: let go' : `hold to march ${Math.round(k * 100)}%`;
+      ctx.font = `bold ${15 / sc}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+      const ty = y - R - 12 / sc > 6 ? y - R - 12 / sc : y + R + 22 / sc;      // above the finger, or below near the top edge
+      ctx.lineWidth = 4 / sc; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(label, x, ty);
+      ctx.fillStyle = k >= 1 ? '#ffffff' : '#8fd3f7'; ctx.fillText(label, x, ty);
+    }
   }
 
   // fire
@@ -460,7 +491,7 @@ function draw(now) {
       ctx.beginPath(); ctx.arc(e.x, e.y, 2 + k * 12, 0, Math.PI * 2); ctx.stroke();
     } else {
       ctx.strokeStyle = e.kind === 'atk' ? '#ffd27a' : e.kind === 'march' ? '#ffffff' : '#8fd3f7'; ctx.lineWidth = 0.6;
-      ctx.beginPath(); ctx.arc(e.x, e.y, 5 - k * 3.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.kind === 'atk' ? 16 - k * 9 : 5 - k * 3.5, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }

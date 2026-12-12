@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-12)
 
-- **What exists:** foundations (dependency-free Node 24 server `server.js`, SQLite via `node:sqlite`, nightly backup, deploy script) plus **battle test 4**: a portrait, real-time mirror battle, mechs against mechs, fixed armies, no economy. Awaiting Ben's feedback on whether the fighting feels right.
+- **What exists:** foundations (dependency-free Node 24 server `server.js`, SQLite via `node:sqlite`, nightly backup, deploy script) plus **battle test 5**: a portrait, real-time mirror battle, mechs against mechs, fixed armies, no economy. Awaiting Ben's feedback on whether the fighting feels right.
   - `public/game/sim.mjs`: all rules. Pure, fixed 20 ticks/s, seeded, changed only by `step(state, orders)`. Unit numbers are in `TYPES` at the top.
   - `public/game/ai.mjs`: computer opponent; returns orders like a human does.
   - `public/game/main.mjs` + `public/index.html`: canvas drawing, touch input, HUD. `window.__rts.advance(n)` fast-forwards n ticks for checks.
@@ -33,7 +33,7 @@
 - **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
 - **Ben's feedback on test 1 (2026-12-12):** good start; likes the range rings (maybe a toggle to hide them later). Asked for advance-versus-forced-move and multi-select (both built in test 2). **Wants later:** individual units visibly fighting and dying inside each battalion, with their local positions mattering, Total War style, while control stays at battalion level. Plan: do this when the creature swarm arrives (stage 3), since killing lots of small units needs it anyway.
 - **Ben's feedback on test 2 (2026-12-12):** asked for attack-then-carry-on and drag-a-box selection (both built in test 3). Unsure about saved control groups ("a little complex"); Claude advised against them while there are 8 or fewer battalions. **Wants eventually, not urgent:** battalions that manage their own spacing and walk around each other instead of sliding through. Today battalions cannot overlap (they push apart, and enemy bodies block), but there is no route-finding around obstacles; do it together with individual-unit simulation.
-- **What's next:** Ben plays battle test 4 on his phone and reports what feels right and wrong → tune. Then replace the mirror opponent with the first creature units (stage 3), then outposts and the single resource (stage 4).
+- **What's next:** Ben plays battle test 5 on his phone and reports what feels right and wrong → tune. Then replace the mirror opponent with the first creature units (stage 3), then outposts and the single resource (stage 4).
 - **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
@@ -92,3 +92,9 @@
 ### 2026-12-12 — battle test 4
 - Ben asked for a stop/hold button, mainly to halt siege mechs part-way. Added a `stop` order (goes through the same 1.5 s order cooldown as everything else) and a Stop button beside Advance and March.
 - Verified: `npm test` 14/14, including a siege battalion stopped mid-march that stays put and sets up. In a 375×812 browser the button shows ("set up here" for siege, "stay here" otherwise) and pressing it raises no errors; the mid-march halt itself was confirmed by the test, not by eye.
+
+### 2026-12-12 — battle test 5
+- Ben reported that tapping an enemy seemed to send the battalion to the ground under it. Checked in the browser: line mechs and flankers did get a real attack order, even with the tap 9 map units off-centre. Two causes of the impression: siege mechs turn an attack into a relocation to a firing spot (so their order really was drawn as a ground move), and the lock-on line was faint.
+- Fix (screen only, rules unchanged): every enemy you have ordered an attack on gets amber corner brackets and the word TARGET, with a stronger amber line from each attacker, including siege mechs while they relocate. Enemy tap reach widened from 28 to 36 px.
+- Hold-to-march ring is now 40 px radius (wider than a fingertip), shows a percentage, then turns white with "MARCH: let go"; the label sits above the finger.
+- Verified in a 375×812 browser by screenshot: TARGET markers for a siege and a line attack, ring at 66% and at full, hold produced a `move` order; no console errors. `npm test` 14/14.
