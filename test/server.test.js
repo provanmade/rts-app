@@ -26,6 +26,8 @@ test('server starts on a fresh data dir, reports health, serves the page', async
     const mod = await fetch(`${base}/game/sim.mjs`);
     assert.equal(mod.status, 200);
     assert.match(mod.headers.get("content-type"), /javascript/);
+    const ver = await (await fetch(`${base}/version`)).json();
+    assert.match(ver.version, /^[0-9a-f]{12}$/);
     assert.equal((await fetch(`${base}/nope.png`)).status, 404);
     assert.notEqual((await fetch(`${base}/..%2fserver.js`)).status, 200);
   } finally { app.close(); }

@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 5';
+const BUILD = 'battle test 6';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -50,6 +50,7 @@ function toWorld(e) {
 
 // ---------- game flow ----------
 function newBattle() {
+  if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   battle = createBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
   ai = createAi(FOE);
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; lastAlert = {};
@@ -514,8 +515,30 @@ resize();
 showIntro();
 requestAnimationFrame(frame);
 
+// ---------- self-update ----------
+// The server fingerprints the game files. When that changes, reload: at once if
+// no battle is running, otherwise offer a button and reload when the battle ends.
+let loadedVersion = null, updateReady = false;
+async function checkVersion() {
+  try {
+    const r = await fetch('/version', { cache: 'no-store' });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (loadedVersion === null) { loadedVersion = version; return; }
+    if (version === loadedVersion) return;
+    updateReady = true;
+    if (phase !== 'playing') location.reload();
+    else $('update').style.display = 'block';
+  } catch {}
+}
+$('update').onclick = () => location.reload();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+window.addEventListener('pageshow', checkVersion);
+setInterval(checkVersion, 30000);
+checkVersion();
+
 // Small hook so a browser console (or an automated check) can inspect the battle.
 window.__rts = {
-  get battle() { return battle; }, get phase() { return phase; },
+  get battle() { return battle; }, get phase() { return phase; }, get version() { return loadedVersion; }, checkVersion,
   advance(n) { for (let i = 0; i < n && phase === 'playing'; i++) tick(); },
 };

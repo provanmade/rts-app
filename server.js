@@ -1,5 +1,6 @@
 // RTS App server: static files + a small JSON API. No dependencies.
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const paths = require('./lib/paths');
@@ -13,6 +14,24 @@ const TYPES = {
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
+
+// Fingerprint of everything in public/ (names, sizes, modified times). The page
+// polls this and reloads itself when it changes, so a home-screen app updates
+// without a refresh button.
+let versionCache = { at: 0, value: '' };
+function publicVersion() {
+  if (Date.now() - versionCache.at < 2000) return versionCache.value;
+  const h = crypto.createHash('sha1');
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else { const st = fs.statSync(full); h.update(`${full}|${st.size}|${st.mtimeMs}\n`); }
+    }
+  })(PUBLIC_DIR);
+  versionCache = { at: Date.now(), value: h.digest('hex').slice(0, 12) };
+  return versionCache.value;
+}
 
 function createApp({ dataDir = paths.DATA_DIR, dbPath = path.join(dataDir, 'rts.db') } = {}) {
   const logDir = path.join(dataDir, 'logs');
@@ -46,6 +65,7 @@ function createApp({ dataDir = paths.DATA_DIR, dbPath = path.join(dataDir, 'rts.
         return json(res, 500, { ok: false, error: e.message });
       }
     }
+    if (url.pathname === '/version') return json(res, 200, { version: publicVersion() });
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
 
     // Static files. Names are matched exactly (case-sensitive) on every platform.

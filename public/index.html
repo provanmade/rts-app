@@ -33,6 +33,8 @@
   #pausedTag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 92%;
            background: rgba(10,13,18,.9); border: 1px solid #e0b34d; color: #f3d48a; border-radius: 10px;
            padding: 8px 14px; font-size: 14px; text-align: center; pointer-events: none; display: none; }
+  #update { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 6; display: none;
+            background: #2b78a8; border-color: #58c4f6; font-weight: 600; white-space: nowrap; }
   #bottom { flex: none; height: calc(env(safe-area-inset-bottom) + 138px); overflow: hidden; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
             background: #161c26; border-top: 1px solid #263042; font-size: 14px; color: #c3ccd9; }
   #bottom b { color: #fff; }
@@ -72,6 +74,7 @@
     <canvas id="c"></canvas>
     <div id="toast"></div>
     <div id="pausedTag">Paused. Look around freely; orders wait until you resume.</div>
+    <button id="update">New version ready. Tap to update.</button>
     <div id="overlay"><div class="card" id="card"></div></div>
   </div>
   <div id="bottom"></div>
