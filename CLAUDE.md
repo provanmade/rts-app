@@ -3,9 +3,15 @@
 ## Current state (2026-12-12)
 
 - **What exists:** foundations only. A dependency-free Node 24 server (`server.js`) serving `public/` plus `/health`, SQLite through built-in `node:sqlite` (`lib/db.js`), nightly backup, deploy script, tests. The page shows a placeholder and a live server status. **No game code yet.**
-- **Game direction: not chosen.** Ben wants a single-player, phone-first strategy game: closer to Polytopia (turn-based) than StarCraft, less economy, more emphasis on battles, and an opponent that stays hard. Gameplay before graphics. Five candidate directions were proposed on 2026-12-12 (simultaneous-turn "plan then watch" battles; front-line/supply war; small elite squad with a draft; asymmetric siege/survival against an escalating enemy; short real-time-with-pause skirmishes). Waiting for Ben to pick or mix before any game code.
+- **Game direction (Ben, 2026-12-12; not final, "by no means perfect clarity"):**
+  - **Length:** a typical game is 5–20 minutes. Hard design constraint (he plays in 10–30 minute gaps as a dad).
+  - **Battles:** much more nuanced than Polytopia, closer to StarCraft, but **no reward for fast clicking or micromanagement**. He commands battalions/groups (Age of Empires-like), setting placement and high-level direction; units fight on their own. Leans **real-time with pause**; open to a more turn-based "set conditions, then it plays out" form.
+  - **Economy:** simple and short, but not absent. Likes outposts/cities and a real trade-off between investing in economy, research and unit production. Possibly a single resource.
+  - **Theme (secondary, later):** leans sci-fi, space and robots.
+  - **Single-player, phone-first, gameplay before graphics.** The opponent must stay hard (he always beats Polytopia's top difficulty).
+  - Claude's proposal, awaiting his answer: real-time with free pause (orders allowed while paused) plus auto-pause on key events; 4–8 battalions; orders have commitment; one resource earned from captured outposts, each outpost specialised as income, research or production; asymmetric escalating enemy. First slice = battle-feel prototype with fixed armies and no economy.
 - **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
-- **What's next:** Ben chooses a direction → build the thinnest playable slice.
+- **What's next:** Ben confirms the proposal → build the battle-feel prototype.
 - **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
