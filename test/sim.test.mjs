@@ -86,3 +86,21 @@ test('advance stops to fight on the way; march walks straight past', () => {
   assert.equal(march.fired, false);
   assert.ok(march.y < 60, `march should have kept going, at y=${march.y}`);
 });
+
+test('an attack order sticks to its target, then carries on to the next enemy nearby', () => {
+  // Enemy siege A is close (inside its own dead zone, so harmless), B is the ordered target, C is far away.
+  const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 110 }], [{ type: 'siege', x: 50, y: 96 }, { type: 'siege', x: 62, y: 84 }, { type: 'siege', x: 50, y: 15 }]] });
+  const me = s.units[0];
+  const until = (done, max = 2000) => { for (let i = 0; i < max && s.winner === null && !done(); i++) step(s); };
+  step(s, [{ side: 0, unit: 0, kind: 'attack', target: 2 }]);
+  until(() => false, 40);
+  assert.equal(me.order.target, 2, 'ignores the closer one');
+  until(() => !s.units[2].alive);
+  assert.equal(s.units[2].alive, false);
+  step(s);
+  assert.equal(me.order && me.order.target, 1, 'moves on to the one nearby');
+  until(() => !s.units[1].alive);
+  step(s); step(s);
+  assert.equal(me.alive, true);
+  assert.equal(me.order, null, 'does not chase the one far away');
+});

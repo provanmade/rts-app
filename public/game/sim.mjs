@@ -14,6 +14,7 @@ export const SHIELD_DELAY = 5;          // seconds without damage before shields
 export const SHIELD_REGEN = 0.1;        // fraction of max shield per second
 export const TIME_CAP = 8 * 60;         // seconds; stronger side wins if it gets this far
 export const HIGH_GROUND_RANGE = 1.2;   // range multiplier when standing on a ridge
+export const CHAIN_REACH = 1.6;          // after a kill, attackers go for the next enemy within this × their range
 export const HIGH_GROUND_COVER = 0.8;   // direct damage taken on a ridge from below
 
 const DEG = Math.PI / 180;
@@ -176,8 +177,19 @@ function behave(state, u) {
         if (contact) u.order = null; else dest = u.order;
       } else if (!contact) dest = u.order;       // otherwise stand and fight, then carry on
     } else {
-      const t = state.units[u.order.target];
-      if (!t || !t.alive) u.order = null;
+      let t = state.units[u.order.target];
+      if (!t || !t.alive) {
+        // Target destroyed: carry on to the nearest enemy close by, if there is one.
+        t = null;
+        let best = rangeOf(state, u) * CHAIN_REACH;
+        for (const e of state.units) {
+          if (!e.alive || e.side === u.side) continue;
+          const d = Math.hypot(u.x - e.px, u.y - e.py);
+          if (d < best) { best = d; t = e; }
+        }
+        if (t) { u.order = { kind: 'attack', target: t.id }; u.focus = t.id; } else { u.order = null; u.focus = -1; }
+      }
+      if (!t) { /* nothing left nearby: stand and fire at whatever comes into range */ }
       else if (Math.hypot(u.x - t.px, u.y - t.py) > rangeOf(state, u) * 0.9) dest = { x: t.px, y: t.py };
     }
   }

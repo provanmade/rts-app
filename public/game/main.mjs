@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 2';
+const BUILD = 'battle test 3';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -70,7 +70,7 @@ function showIntro() {
       <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege}</span></li>
       <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
     </ul>
-    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind.</p>
+    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind, or drag a box around a group.</p>
     <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. Battalions cannot fire while moving.</p>
     <p>Pale patches are high ground: longer range and some cover.</p>
     <button id="go">Start battle</button>
@@ -128,7 +128,7 @@ function updateBottom() {
       const T = TYPES[u.type];
       b.innerHTML = `<b>Enemy ${T.name.toLowerCase()}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`;
     } else {
-      b.innerHTML = '<b>Your move.</b> Tap your blue battalions to select them.<div class="info">Tap several to move them together. Double-tap one to pick all of its kind. Tap an orange battalion to see what it is.</div>';
+      b.innerHTML = '<b>Your move.</b> Tap your blue battalions to select them.<div class="info">Tap several, or drag a box around them, to move them together. Double-tap one to pick all of its kind.</div>';
     }
     return;
   }
@@ -223,17 +223,18 @@ canvas.addEventListener('pointerdown', e => {
     updateBottom();
     return;
   }
-  if (liveSel().length) { press = { sx: e.clientX, sy: e.clientY, w, t: now }; return; }
-  const foe = pick(w, FOE);
-  inspected = foe ? foe.id : null;
-  updateBottom();
+  // Empty ground: a tap is an order (or a look at an enemy), a drag draws a selection box.
+  press = { sx: e.clientX, sy: e.clientY, w0: w, w, t: now, box: false, hasSel: liveSel().length > 0 };
 });
 canvas.addEventListener('pointermove', e => {
   if (drag) {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 14) drag.moved = true;
     drag.w = toWorld(e);
   }
-  if (press) press.w = toWorld(e);
+  if (press) {
+    if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > 14) press.box = true;
+    press.w = toWorld(e);
+  }
 });
 function endPointer(e) {
   const up = e.type === 'pointerup';
@@ -244,7 +245,15 @@ function endPointer(e) {
   }
   if (press) {
     const p = press; press = null;
-    if (up) issue(toWorld(e), performance.now() - p.t >= HOLD_MS);
+    if (!up) return;
+    const w = toWorld(e);
+    if (p.box) {
+      const x0 = Math.min(p.w0.x, w.x), x1 = Math.max(p.w0.x, w.x), y0 = Math.min(p.w0.y, w.y), y1 = Math.max(p.w0.y, w.y);
+      sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1).map(u => u.id);
+      inspected = null;
+      updateBottom();
+    } else if (p.hasSel) issue(w, performance.now() - p.t >= HOLD_MS);
+    else { const foe = pick(w, FOE); inspected = foe ? foe.id : null; updateBottom(); }
   }
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -397,7 +406,12 @@ function draw(now) {
   }
 
   // holding a finger on the ground: ring fills, then the order becomes a march
-  if (press && !paused) {
+  if (press && press.box) {
+    ctx.strokeStyle = '#fff'; ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 0.4; ctx.setLineDash([2, 1.5]);
+    const bx = Math.min(press.w0.x, press.w.x), by = Math.min(press.w0.y, press.w.y);
+    const bw = Math.abs(press.w.x - press.w0.x), bh = Math.abs(press.w.y - press.w0.y);
+    ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.setLineDash([]);
+  } else if (press && press.hasSel && !paused) {
     const k = Math.min(1, (now - press.t) / HOLD_MS);
     ctx.strokeStyle = k >= 1 ? '#ffffff' : '#8fd3f7'; ctx.lineWidth = 0.7;
     ctx.beginPath(); ctx.arc(press.w.x, press.w.y, 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
