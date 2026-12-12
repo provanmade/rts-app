@@ -3,7 +3,8 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 1';
+const BUILD = 'battle test 2';
+const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
 const INFO = {
@@ -22,7 +23,7 @@ const canvas = $('c'), ctx = canvas.getContext('2d');
 const stage = $('stage');
 
 let battle, ai, phase = 'intro', paused = false;
-let selected = null, inspected = null, drag = null;
+let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
 let outbox = [], effects = [], lastAlert = {};
 let view = { sc: 1, ox: 0, oy: 0, dpr: 1 };
 let acc = 0, last = performance.now(), alpha = 1, frameNo = 0;
@@ -51,7 +52,7 @@ function toWorld(e) {
 function newBattle() {
   battle = createBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
   ai = createAi(FOE);
-  selected = inspected = drag = null; outbox = []; effects = []; lastAlert = {};
+  sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
   phase = 'playing';
   $('overlay').classList.add('off');
@@ -69,7 +70,8 @@ function showIntro() {
       <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege}</span></li>
       <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
     </ul>
-    <p><b>To command:</b> tap one of your battalions, then tap the ground to move it or an enemy to attack. Battalions fight on their own once in range, and stop firing while they move.</p>
+    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind.</p>
+    <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. Battalions cannot fire while moving.</p>
     <p>Pale patches are high ground: longer range and some cover.</p>
     <button id="go">Start battle</button>
     <div class="small">${BUILD}</div>`;
@@ -114,18 +116,42 @@ function updateTop() {
   $('clock').textContent = clock(battle.tick);
 }
 
+function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }
+
 function updateBottom() {
   const b = $('bottom');
-  const u = battle && battle.units[selected != null ? selected : inspected];
-  if (!battle || !u || !u.alive) {
-    b.innerHTML = '<b>Your move.</b> Tap one of your blue battalions to select it.<span class="do">Tap an orange battalion to see what it is.</span>';
+  if (!battle) { b.innerHTML = ''; return; }
+  const ids = liveSel();
+  if (!ids.length) {
+    const u = battle.units[inspected];
+    if (u && u.alive) {
+      const T = TYPES[u.type];
+      b.innerHTML = `<b>Enemy ${T.name.toLowerCase()}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`;
+    } else {
+      b.innerHTML = '<b>Your move.</b> Tap your blue battalions to select them.<div class="info">Tap several to move them together. Double-tap one to pick all of its kind. Tap an orange battalion to see what it is.</div>';
+    }
     return;
   }
-  const T = TYPES[u.type];
-  const head = `<b>${u.side === HUMAN ? '' : 'Enemy '}${u.side === HUMAN ? T.name : T.name.toLowerCase()}</b> · ${aliveModels(u)} of ${T.models} left`;
-  if (u.side !== HUMAN) { b.innerHTML = `${head}<br>${INFO[u.type]}`; return; }
-  const what = paused ? 'Paused: resume to give this battalion an order.' : 'Now tap the ground to move there, or tap an enemy to attack it.';
-  b.innerHTML = `${head}<br>${INFO[u.type]}<span class="do">${what}</span>`;
+  let head, info;
+  if (ids.length === 1) {
+    const u = battle.units[ids[0]], T = TYPES[u.type];
+    head = `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left`;
+    info = INFO[u.type];
+  } else {
+    const kinds = {};
+    for (const id of ids) kinds[battle.units[id].type] = (kinds[battle.units[id].type] || 0) + 1;
+    head = `<b>${ids.length} battalions selected</b>`;
+    info = Object.entries(kinds).map(([t, n]) => `${n} × ${TYPES[t].name.toLowerCase()}`).join(', ') + '. Tap one again to drop it.';
+  }
+  const go = paused ? 'Paused: resume to give orders.' : 'Now tap the ground, or tap an enemy to attack it.';
+  b.innerHTML = `${head} <span class="go">${go}</span>
+    <div class="modes">
+      <button id="mAdv" class="${march ? '' : 'on'}"><b>Advance</b><small>fight on the way</small></button>
+      <button id="mMar" class="${march ? 'on' : ''}"><b>March</b><small>don't stop to fight</small></button>
+    </div>
+    <div class="info">${info}</div>`;
+  $('mAdv').onclick = () => { march = false; updateBottom(); };
+  $('mMar').onclick = () => { march = true; updateBottom(); };
 }
 
 $('pause').onclick = () => {
@@ -133,7 +159,7 @@ $('pause').onclick = () => {
   paused = !paused;
   $('pause').textContent = paused ? 'Resume' : 'Pause';
   $('pausedTag').style.display = paused ? 'block' : 'none';
-  drag = null;
+  drag = press = null;
   updateBottom();
 };
 
@@ -149,48 +175,80 @@ function pick(w, side) {
   return best;
 }
 
-function issue(id, w) {
+function issue(w, forceMarch = false) {
+  const ids = liveSel();
+  if (!ids.length) return;
   if (paused) { toast('Paused. Resume to give orders.'); return; }
   const foe = pick(w, FOE);
-  if (!foe && (w.x < -4 || w.y < -4 || w.x > MAP.w + 4 || w.y > MAP.h + 4)) { selected = null; updateBottom(); return; }
-  const o = foe
-    ? { side: HUMAN, unit: id, kind: 'attack', target: foe.id }
-    : { side: HUMAN, unit: id, kind: 'move', x: Math.max(0, Math.min(MAP.w, w.x)), y: Math.max(0, Math.min(MAP.h, w.y)) };
-  outbox.push(o);
-  effects.push({ kind: foe ? 'atk' : 'go', x: foe ? foe.x : o.x, y: foe ? foe.y : o.y, t: performance.now() });
-  selected = null; inspected = null;
+  if (!foe && (w.x < -4 || w.y < -4 || w.x > MAP.w + 4 || w.y > MAP.h + 4)) { sel = []; updateBottom(); return; }
+  if (foe) {
+    for (const id of ids) outbox.push({ side: HUMAN, unit: id, kind: 'attack', target: foe.id });
+    effects.push({ kind: 'atk', x: foe.x, y: foe.y, t: performance.now() });
+  } else {
+    // A group keeps its shape: everyone moves by the same amount (spread capped).
+    const us = ids.map(id => battle.units[id]);
+    const cx = us.reduce((n, u) => n + u.x, 0) / us.length, cy = us.reduce((n, u) => n + u.y, 0) / us.length;
+    const far = Math.max(1, ...us.map(u => Math.hypot(u.x - cx, u.y - cy)));
+    const k = Math.min(1, 20 / far);
+    const kind = march || forceMarch ? 'move' : 'advance';
+    for (const u of us) {
+      const x = Math.max(0, Math.min(MAP.w, w.x + (u.x - cx) * k)), y = Math.max(0, Math.min(MAP.h, w.y + (u.y - cy) * k));
+      outbox.push({ side: HUMAN, unit: u.id, kind, x, y });
+      effects.push({ kind: kind === 'move' ? 'march' : 'go', x, y, t: performance.now() });
+    }
+  }
+  sel = []; inspected = null; march = false;
   updateBottom();
 }
 
 canvas.addEventListener('pointerdown', e => {
   if (phase !== 'playing') return;
   e.preventDefault();
-  const w = toWorld(e);
+  const w = toWorld(e), now = performance.now();
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
   const mine = pick(w, HUMAN);
   if (mine) {
-    selected = mine.id; inspected = null;
-    drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, moved: false };
-    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    inspected = null;
+    const had = sel.includes(mine.id);
+    if (lastTap.id === mine.id && now - lastTap.t < 380) {
+      // double-tap: every battalion of this kind
+      sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.type === mine.type).map(u => u.id);
+      lastTap = { id: -1, t: 0 };
+      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, moved: false, had: false };
+    } else {
+      if (!had) sel.push(mine.id);
+      lastTap = { id: mine.id, t: now };
+      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, moved: false, had };
+    }
     updateBottom();
     return;
   }
-  if (selected != null && battle.units[selected].alive) { issue(selected, w); return; }
+  if (liveSel().length) { press = { sx: e.clientX, sy: e.clientY, w, t: now }; return; }
   const foe = pick(w, FOE);
-  inspected = foe ? foe.id : null; selected = null;
+  inspected = foe ? foe.id : null;
   updateBottom();
 });
 canvas.addEventListener('pointermove', e => {
-  if (!drag) return;
-  if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 14) drag.moved = true;
-  drag.w = toWorld(e);
+  if (drag) {
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 14) drag.moved = true;
+    drag.w = toWorld(e);
+  }
+  if (press) press.w = toWorld(e);
 });
-function endDrag(e) {
-  if (!drag) return;
-  const d = drag; drag = null;
-  if (d.moved && e.type === 'pointerup') issue(d.id, toWorld(e));
+function endPointer(e) {
+  const up = e.type === 'pointerup';
+  if (drag) {
+    const d = drag; drag = null;
+    if (d.moved && up) issue(toWorld(e));
+    else if (!d.moved && d.had) { sel = sel.filter(id => id !== d.id); updateBottom(); }   // tap a selected one again to drop it
+  }
+  if (press) {
+    const p = press; press = null;
+    if (up) issue(toWorld(e), performance.now() - p.t >= HOLD_MS);
+  }
 }
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
 
 // ---------- simulation tick ----------
 function tick() {
@@ -202,7 +260,6 @@ function tick() {
       const u = battle.units[ev.unit];
       effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
       toast(u.side === HUMAN ? `Your ${TYPES[u.type].name.toLowerCase()} were destroyed` : `Enemy ${TYPES[u.type].name.toLowerCase()} destroyed`);
-      if (selected === u.id) selected = null;
       if (inspected === u.id) inspected = null;
       updateBottom();
     } else if (ev.type === 'over') {
@@ -219,7 +276,7 @@ function tick() {
     else if (u.type === 'siege' && battle.tick - u.lastHitTick <= 1 && u.target < 0) { lastAlert[key] = battle.tick; toast('Your siege mechs are under attack and cannot fire back'); }
   }
   if (battle.tick % 5 === 0) updateTop();
-  if (battle.tick % 10 === 0 && (selected != null || inspected != null)) updateBottom();
+  if (battle.tick % 10 === 0 && inspected != null && !sel.length) updateBottom();
 }
 
 // ---------- drawing ----------
@@ -303,14 +360,15 @@ function draw(now) {
   for (const u of battle.units) if (u.alive) P[u.id] = pos(u);
 
   // selection: range rings
-  const sel = battle.units[selected != null ? selected : inspected];
-  if (sel && sel.alive) {
-    const p = P[sel.id], T = TYPES[sel.type];
-    ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = COLORS[sel.side]; ctx.globalAlpha = 0.7;
-    ctx.beginPath(); ctx.arc(p.x, p.y, rangeOf(battle, sel), 0, Math.PI * 2); ctx.stroke();
+  const shown = sel.length ? sel : (inspected != null ? [inspected] : []);
+  for (const id of shown) {
+    const u = battle.units[id]; if (!u || !u.alive) continue;
+    const p = P[id], T = TYPES[u.type];
+    ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = COLORS[u.side]; ctx.globalAlpha = 0.7;
+    ctx.beginPath(); ctx.arc(p.x, p.y, rangeOf(battle, u), 0, Math.PI * 2); ctx.stroke();
     if (T.minRange) { ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.arc(p.x, p.y, T.minRange, 0, Math.PI * 2); ctx.stroke(); }
     ctx.setLineDash([]); ctx.globalAlpha = 1;
-    if (sel.side === HUMAN) {
+    if (u.side === HUMAN) {
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.6;
       ctx.beginPath(); ctx.arc(p.x, p.y, T.radius + 2.6, 0, Math.PI * 2); ctx.stroke();
     }
@@ -323,10 +381,10 @@ function draw(now) {
     const p = P[u.id];
     const t = o.kind === 'attack' ? P[o.target] : o;
     if (!t) continue;
-    ctx.strokeStyle = o.kind === 'attack' ? '#ffd27a' : '#bfe6fb'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;
+    ctx.strokeStyle = o.kind === 'attack' ? '#ffd27a' : o.kind === 'move' ? '#ffffff' : '#8fd3f7'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;
     ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
-    if (o.kind === 'move') { ctx.beginPath(); ctx.arc(t.x, t.y, 1.2, 0, Math.PI * 2); ctx.stroke(); }
+    if (o.kind !== 'attack') { ctx.beginPath(); ctx.arc(t.x, t.y, 1.2, 0, Math.PI * 2); ctx.stroke(); }
     ctx.globalAlpha = 1;
   }
 
@@ -336,6 +394,14 @@ function draw(now) {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.5; ctx.setLineDash([2, 1.5]);
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(drag.w.x, drag.w.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(drag.w.x, drag.w.y, 2, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // holding a finger on the ground: ring fills, then the order becomes a march
+  if (press && !paused) {
+    const k = Math.min(1, (now - press.t) / HOLD_MS);
+    ctx.strokeStyle = k >= 1 ? '#ffffff' : '#8fd3f7'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.arc(press.w.x, press.w.y, 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+    if (k >= 1) { ctx.fillStyle = '#fff'; ctx.font = '3px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('march', press.w.x, press.w.y - 6.5); }
   }
 
   // fire
@@ -369,7 +435,7 @@ function draw(now) {
       ctx.strokeStyle = COLORS[e.side]; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(e.x, e.y, 2 + k * 12, 0, Math.PI * 2); ctx.stroke();
     } else {
-      ctx.strokeStyle = e.kind === 'atk' ? '#ffd27a' : '#bfe6fb'; ctx.lineWidth = 0.6;
+      ctx.strokeStyle = e.kind === 'atk' ? '#ffd27a' : e.kind === 'march' ? '#ffffff' : '#8fd3f7'; ctx.lineWidth = 0.6;
       ctx.beginPath(); ctx.arc(e.x, e.y, 5 - k * 3.5, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.globalAlpha = 1;

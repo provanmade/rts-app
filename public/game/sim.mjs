@@ -104,7 +104,8 @@ function validOrder(state, o) {
   if (!o || state.winner !== null) return false;
   const u = state.units[o.unit];
   if (!u || !u.alive || u.side !== o.side) return false;
-  if (o.kind === 'move') return Number.isFinite(o.x) && Number.isFinite(o.y);
+  // 'move' = march: go there and do not stop to fight. 'advance' = go there, but stop and fight anything that comes into range.
+  if (o.kind === 'move' || o.kind === 'advance') return Number.isFinite(o.x) && Number.isFinite(o.y);
   if (o.kind === 'attack') { const t = state.units[o.target]; return !!t && t.alive && t.side !== u.side; }
   return false;
 }
@@ -152,7 +153,7 @@ function activateOrder(state, u) {
     return;
   }
   u.focus = -1;
-  u.order = { kind: 'move', x: o.x, y: o.y };
+  u.order = { kind: o.kind, x: o.x, y: o.y };
 }
 
 function behave(state, u) {
@@ -168,7 +169,13 @@ function behave(state, u) {
   let dest = null;
   if (u.order) {
     if (u.order.kind === 'move') dest = u.order;
-    else {
+    else if (u.order.kind === 'advance') {
+      const contact = state.units.some(e => canTarget(state, u, e, true));
+      if (u.type === 'siege') {
+        // Siege mechs set up as soon as something is in reach, and stay there.
+        if (contact) u.order = null; else dest = u.order;
+      } else if (!contact) dest = u.order;       // otherwise stand and fight, then carry on
+    } else {
       const t = state.units[u.order.target];
       if (!t || !t.alive) u.order = null;
       else if (Math.hypot(u.x - t.px, u.y - t.py) > rangeOf(state, u) * 0.9) dest = { x: t.px, y: t.py };
@@ -181,7 +188,7 @@ function behave(state, u) {
       return;
     }
     const dx = dest.x - u.x, dy = dest.y - u.y, d = Math.hypot(dx, dy);
-    if (d < 0.6) { if (u.order.kind === 'move') u.order = null; return; }
+    if (d < 0.6) { if (u.order.kind !== 'attack') u.order = null; return; }
     u.moving = true;
     u.target = -1;
     const off = turnToward(u, Math.atan2(dy, dx));

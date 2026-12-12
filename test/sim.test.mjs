@@ -71,3 +71,18 @@ test('doing nothing never wins against the computer', () => {
     assert.equal(passive(seed, 1).winner, 0, `seed ${seed}, idle top`);
   }
 });
+
+test('advance stops to fight on the way; march walks straight past', () => {
+  const run = kind => {
+    const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 120 }], [{ type: 'line', x: 58, y: 85 }]] });
+    step(s, [{ side: 0, unit: 0, kind, x: 50, y: 40 }]);
+    let fired = false;
+    for (let i = 0; i < 12 * TICK_HZ && s.winner === null; i++) { step(s); if (s.units[0].firing) fired = true; }
+    return { fired, y: s.units[0].y };
+  };
+  const adv = run('advance'), march = run('move');
+  assert.equal(adv.fired, true);
+  assert.ok(adv.y > 85, `advance should have halted near the enemy, at y=${adv.y}`);
+  assert.equal(march.fired, false);
+  assert.ok(march.y < 60, `march should have kept going, at y=${march.y}`);
+});
