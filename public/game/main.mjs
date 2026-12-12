@@ -1,9 +1,9 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
-import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
-import { createAi } from './ai.mjs';
+import { createNestBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
+import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'battle test 8';
+const BUILD = 'nest test 1';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -11,6 +11,10 @@ const INFO = {
   line: 'Tough, with a shield wall at the front. Short range. Weak when hit from the side or behind.',
   siege: 'Very long range, but must be set up to fire and cannot hit anything close. Moving means packing up first.',
   flanker: 'Fast and light. Deadly against siege mechs and from behind. Loses a head-on fight.',
+  grazer: 'Small, fast and many. They run in and bite, even on the move. Weak one by one; dangerous once they get around you.',
+  hauler: 'Huge and slow, with thick armour at the front. They crush whatever they reach.',
+  tender: 'Stand back and spit from a distance, outranging everything of yours except siege mechs. Fragile up close.',
+  nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
 const GLYPH = {
   line: '<svg width="26" height="26" viewBox="-13 -13 26 26"><g fill="#58c4f6"><rect x="-11" y="-9" width="6" height="6"/><rect x="-3" y="-9" width="6" height="6"/><rect x="5" y="-9" width="6" height="6"/><rect x="-11" y="2" width="6" height="6"/><rect x="-3" y="2" width="6" height="6"/><rect x="5" y="2" width="6" height="6"/></g></svg>',
@@ -24,7 +28,7 @@ const stage = $('stage');
 
 let battle, ai, phase = 'intro', paused = false;
 let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
-let outbox = [], effects = [], wrecks = [], lastAlert = {};
+let outbox = [], effects = [], wrecks = [], lastAlert = {}, kills = 0;
 let view = { sc: 1, ox: 0, oy: 0, dpr: 1 };
 let acc = 0, last = performance.now(), alpha = 1, frameNo = 0;
 
@@ -51,8 +55,9 @@ function toWorld(e) {
 // ---------- game flow ----------
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
-  ai = createAi(FOE);
+  battle = createNestBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
+  ai = createSwarm(FOE);
+  kills = 0;
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
   phase = 'playing';
@@ -62,19 +67,20 @@ function newBattle() {
   updateTop(); updateBottom();
 }
 
+const nestOf = () => battle.units.find(u => TYPES[u.type].core);
+
 function showIntro() {
   $('card').innerHTML = `
-    <h1>Battle test</h1>
-    <p>Mechs against mechs, to find out whether the fighting feels right. You are blue, at the bottom. Destroy every orange battalion.</p>
+    <h1>Take the nest</h1>
+    <p>You are blue, at the bottom. The orange nest at the top keeps producing creatures and sends them at you in waves. <b>Destroy the nest to win.</b> You lose if every battalion falls, or if the nest still stands after 12 minutes.</p>
     <ul>
       <li>${GLYPH.line}<span><b>Line mechs.</b> ${INFO.line}</span></li>
-      <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege}</span></li>
+      <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege} Their shells also hit everything near where they land.</span></li>
       <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
     </ul>
-    <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind, or drag a box around a group. An enemy you have ordered an attack on is marked TARGET.</p>
-    <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. <b>Stop</b> halts them where they are. Battalions cannot fire while moving.</p>
-    <p>Pale patches are high ground: longer range and some cover.</p>
-    <button id="go">Start battle</button>
+    <p><b>Creatures.</b> Small dots are grazers: many, fast, they bite. Big discs are haulers: slow and armoured. Diamonds are tenders: they spit from a distance. Tap any of them to read about it.</p>
+    <p><b>To command:</b> tap your battalions, then tap the ground, an enemy or the nest. Mechs cannot fire while moving, and lost mechs do not come back.</p>
+    <button id="go">Start</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
   $('go').onclick = newBattle;
@@ -85,12 +91,12 @@ function showResult() {
   const title = w === HUMAN ? 'Victory' : w === FOE ? 'Defeat' : 'Draw';
   const mine = battle.units.filter(u => u.side === HUMAN);
   const kept = mine.filter(u => u.alive).length;
-  const foes = battle.units.filter(u => u.side === FOE);
-  const killed = foes.filter(u => !u.alive).length;
+  const nest = nestOf(), nestPct = Math.round(100 * nest.hp / TYPES[nest.type].hpPer);
+  const why = w === HUMAN ? 'The nest is destroyed.' : kept === 0 ? 'Every battalion was lost.' : 'Time ran out with the nest still standing.';
   $('card').innerHTML = `
     <h1>${title}</h1>
-    <p>Battle lasted ${clock(battle.tick)}.</p>
-    <p>You kept <b>${kept} of ${mine.length}</b> battalions and destroyed <b>${killed} of ${foes.length}</b>.</p>
+    <p>${why} The battle lasted ${clock(battle.tick)}.</p>
+    <p>You kept <b>${kept} of ${mine.length}</b> battalions and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
@@ -113,8 +119,11 @@ function toast(msg, ms = 2600) {
 function updateTop() {
   const total = n => battle.units.filter(u => u.side === n).length || 1;
   $('barYou').firstElementChild.style.width = (100 * strength(battle, HUMAN) / total(HUMAN)) + '%';
-  $('barFoe').firstElementChild.style.width = (100 * strength(battle, FOE) / total(FOE)) + '%';
-  $('clock').textContent = clock(battle.tick);
+  const nest = nestOf();
+  $('barFoe').firstElementChild.style.width = (100 * nest.hp / TYPES[nest.type].hpPer) + '%';
+  const leftTicks = Math.max(0, battle.timeCap * TICK_HZ - battle.tick);
+  $('clock').textContent = clock(leftTicks) + ' left';
+  $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
 }
 
 function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }
@@ -127,7 +136,9 @@ function updateBottom() {
     const u = battle.units[inspected];
     if (u && u.alive) {
       const T = TYPES[u.type];
-      b.innerHTML = `<b>Enemy ${T.name.toLowerCase()}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`;
+      b.innerHTML = T.structure
+        ? `<b>The nest</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${INFO[u.type]}</div>`
+        : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`;
     } else {
       b.innerHTML = '<b>Your move.</b> Tap your blue battalions to select them.<div class="info">Tap several, or drag a box around them, to move them together. Double-tap one to pick all of its kind.</div>';
     }
@@ -180,8 +191,10 @@ function pick(w, side) {
   let best = null, bd = Infinity;
   for (const u of battle.units) {
     if (!u.alive || u.side !== side) continue;
-    const d = Math.hypot(u.x - w.x, u.y - w.y);
-    const reach = Math.max(TYPES[u.type].radius + 3, (side === FOE ? 36 : 28) / view.sc);
+    let d = Math.hypot(u.x - w.x, u.y - w.y);
+    for (const m of u.models) if (m.alive) d = Math.min(d, Math.hypot(m.x - w.x, m.y - w.y));      // creatures scatter, so go by the nearest one
+    if (TYPES[u.type].structure) d = Math.max(0, d - TYPES[u.type].modelR);
+    const reach = Math.max(TYPES[u.type].radius + 3, (side === FOE ? 30 : 28) / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
   }
   return best;
@@ -280,10 +293,12 @@ function tick() {
     if (ev.type === 'down') {
       effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side });
       wrecks.push({ x: ev.x, y: ev.y, side: ev.side, type: ev.unitType });
+      if (wrecks.length > 500) wrecks.shift();
+      if (ev.side === FOE) kills++;
     } else if (ev.type === 'destroyed') {
       const u = battle.units[ev.unit];
       effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
-      toast(u.side === HUMAN ? `Your ${TYPES[u.type].name.toLowerCase()} were destroyed` : `Enemy ${TYPES[u.type].name.toLowerCase()} destroyed`);
+      if (u.side === HUMAN) toast(`Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
       if (inspected === u.id) inspected = null;
       updateBottom();
     } else if (ev.type === 'over') {
@@ -305,7 +320,12 @@ function tick() {
 
 // ---------- drawing ----------
 function drawMech(type, mx, my, set) {
-  if (type === 'line') ctx.fillRect(mx - 1.4, my - 1.4, 2.8, 2.8);
+  if (type === 'grazer') { ctx.beginPath(); ctx.ellipse(mx, my, 1.15, 0.85, 0, 0, Math.PI * 2); ctx.fill(); }
+  else if (type === 'hauler') {
+    ctx.beginPath(); ctx.arc(mx, my, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 0.9; ctx.strokeStyle = '#ffd0bd'; ctx.beginPath(); ctx.arc(mx, my, 2.3, -1, 1); ctx.stroke();      // armoured front
+  } else if (type === 'tender') { ctx.beginPath(); ctx.moveTo(mx + 1.7, my); ctx.lineTo(mx, my - 1.1); ctx.lineTo(mx - 1.3, my); ctx.lineTo(mx, my + 1.1); ctx.closePath(); ctx.fill(); }
+  else if (type === 'line') ctx.fillRect(mx - 1.4, my - 1.4, 2.8, 2.8);
   else if (type === 'siege') {
     ctx.fillRect(mx - 1.7, my - 1.5, 3.4, 3);
     ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + (set ? 5.2 : 3), my); ctx.stroke();
@@ -318,7 +338,41 @@ const mechAt = m => ({ x: m.px + (m.x - m.px) * alpha, y: m.py + (m.y - m.py) * 
 
 function drawUnit(u, x, y, f, now) {
   const T = TYPES[u.type], col = COLORS[u.side];
-  const shieldPct = u.shield / T.shield;
+  const shieldPct = T.shield ? u.shield / T.shield : 0;
+  const hpPct = u.hp / (T.models * T.hpPer);
+
+  if (T.structure) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 600);
+    ctx.fillStyle = '#5a2414'; ctx.beginPath(); ctx.arc(x, y, T.modelR, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = col; ctx.globalAlpha = 0.35 + 0.3 * pulse;
+    ctx.beginPath(); ctx.arc(x, y, T.modelR * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.arc(x + Math.cos(a) * T.modelR, y + Math.sin(a) * T.modelR, 1.3, 0, Math.PI * 2); ctx.fill(); }
+    const bw = 22, bx = x - bw / 2, by = y - T.modelR - 5;
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.2);
+    ctx.fillStyle = '#ff7a4d'; ctx.fillRect(bx, by, bw * hpPct, 1.6);
+    ctx.fillStyle = '#ffb59c'; ctx.font = 'bold 3px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('NEST', x, y + 1);
+    return;
+  }
+  if (T.creature) {
+    // creatures: just the animals, and a small bar once the pack is hurt
+    for (const m of u.models) {
+      if (!m.alive) continue;
+      const q = mechAt(m);
+      const a = m.busy || T.swarm && (m.x !== m.px || m.y !== m.py) ? Math.atan2(m.y - m.py, m.x - m.px) || f : f;
+      ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(a);
+      ctx.fillStyle = col; ctx.globalAlpha = 0.5 + 0.5 * (m.hp / T.hpPer);
+      drawMech(u.type, 0, 0, false);
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+    if (hpPct < 0.999 && u.type !== 'grazer') {
+      const bw = 8, bx = x - bw / 2, by = y - T.radius - 2;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 1.4);
+      ctx.fillStyle = '#ff9a7a'; ctx.fillRect(bx, by, bw * hpPct, 0.8);
+    }
+    return;
+  }
 
   // faint battalion circle (what you tap); line mechs show their front wall
   ctx.lineWidth = 0.35;
@@ -351,7 +405,7 @@ function drawUnit(u, x, y, f, now) {
   const bw = 11, bx = x - bw / 2, by = y - T.radius - 4.6;
   ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.9);
   ctx.fillStyle = '#cfefff'; ctx.fillRect(bx, by, bw * shieldPct, 1);
-  ctx.fillStyle = '#7ddc7d'; ctx.fillRect(bx, by + 1.3, bw * (u.hp / (T.models * T.hpPer)), 1);
+  ctx.fillStyle = '#7ddc7d'; ctx.fillRect(bx, by + 1.3, bw * hpPct, 1);
 
   // siege set-up / pack-up progress
   if (u.type === 'siege' && (u.mode === 'deploying' || u.mode === 'undeploying')) {
@@ -474,6 +528,7 @@ function draw(now) {
   // wrecks stay where mechs fell
   for (const w of wrecks) {
     ctx.fillStyle = COLORS[w.side]; ctx.globalAlpha = 0.22;
+    if (w.side === FOE) { const r = w.type === 'hauler' ? 2 : 0.8; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; continue; }
     ctx.fillRect(w.x - 1.2, w.y - 1.2, 2.4, 2.4);
     ctx.strokeStyle = '#000'; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.3;
     ctx.beginPath(); ctx.moveTo(w.x - 1.2, w.y - 1.2); ctx.lineTo(w.x + 1.2, w.y + 1.2); ctx.moveTo(w.x - 1.2, w.y + 1.2); ctx.lineTo(w.x + 1.2, w.y - 1.2); ctx.stroke();

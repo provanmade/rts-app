@@ -26,6 +26,13 @@ export const HIGH_GROUND_COVER = 0.8;   // direct damage taken on a ridge from b
 export const ENGAGE = 0.8;              // battalions close to this × range before stopping to fire
 export const CATCH_UP = 1.4;            // mechs may move this × battalion speed to regain their place
 
+export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
+export const NEST_HP = 4000;
+export const SPAWN_EVERY = 12;          // seconds between new packs from a nest
+export const SPAWN_FIRST = 12;          // seconds before the first one
+export const SPAWN_CAP = 80;            // a nest stops producing while its side has this many creatures alive
+export const NEST_TIME_CAP = 12 * 60;   // an attack on a nest fails if the nest still stands after this long
+
 const DEG = Math.PI / 180;
 
 // flank multipliers: [front, side, rear]. `form` = each mech's place, x forward, y to the right.
@@ -38,8 +45,9 @@ export const TYPES = {
   },
   siege: {
     name: 'Siege mechs', models: 3, hpPer: 110, shield: 120, speed: 4, turn: 60 * DEG,
-    range: 48, minRange: 20, dps: 15, arc: 30 * DEG, radius: 6, modelR: 1.8,
+    range: 48, minRange: 20, dps: SIEGE_DPS, arc: 30 * DEG, radius: 6, modelR: 1.8,
     frontArmor: 1, flank: [1, 1, 1], indirect: true, deploy: 3, undeploy: 2.5,
+    splash: 4.5, splashDamage: 0.5,      // shells also hit everything close to where they land
     form: [[0, -3.9], [0, 0], [0, 3.9]],
   },
   flanker: {
@@ -48,7 +56,48 @@ export const TYPES = {
     frontArmor: 1, flank: [1, 1.5, 2.5], indirect: false, vsSiege: 1.5,
     form: [[2.8, 0], [-0.2, -2.7], [-0.2, 2.7], [-3.1, 0]],
   },
+
+  // ---- creatures. No shields. `swarm` types break formation and run at the enemy
+  // one by one, and they bite while moving; `reach` is how close the pack gets
+  // before its members do that.
+  grazer: {
+    name: 'Grazers', models: 10, hpPer: 32, shield: 0, speed: 10, turn: 300 * DEG,
+    range: 3.6, reach: 11, minRange: 0, dps: 4, arc: Math.PI, radius: 6, modelR: 1.05,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true,
+    form: grid(10, 4, 2.6),
+  },
+  hauler: {
+    name: 'Haulers', models: 3, hpPer: 420, shield: 0, speed: 5, turn: 90 * DEG,
+    range: 5.2, reach: 11, minRange: 0, dps: 16, arc: Math.PI, radius: 6, modelR: 2.3,
+    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true,
+    form: [[0, -5], [0, 0], [0, 5]],
+  },
+  tender: {
+    name: 'Tenders', models: 5, hpPer: 55, shield: 0, speed: 6, turn: 180 * DEG,
+    range: 22, minRange: 0, dps: 5, arc: 50 * DEG, radius: 5, modelR: 1.2,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true,
+    form: grid(5, 5, 2.8),
+  },
+  // The nest: does not move or fight. It keeps producing packs, and the side that
+  // owns it loses when it is destroyed.
+  nest: {
+    name: 'Nest', models: 1, hpPer: NEST_HP, shield: 0, speed: 0, turn: 0,
+    range: 0, minRange: 0, dps: 0, arc: 0, radius: 7, modelR: 6,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, structure: true, core: true, creature: true,
+    form: [[0, 0]],
+    spawn: { every: SPAWN_EVERY, first: SPAWN_FIRST, cap: SPAWN_CAP, cycle: ['grazer', 'grazer', 'tender', 'grazer', 'hauler'] },
+  },
 };
+
+// n places in rows of `cols`, front row first, centred.
+function grid(n, cols, gap) {
+  const out = [], rows = Math.ceil(n / cols);
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols), c = i % cols;
+    out.push([((rows - 1) / 2 - r) * gap, (c - (inRow - 1) / 2) * gap]);
+  }
+  return out;
+}
 
 export function angDiff(a, b) {
   let d = a - b;
@@ -84,19 +133,31 @@ export function makeUnit(id, side, type, x, y, facing) {
     hp: T.models * T.hpPer, shield: T.shield, lastHitTick: -9999, alive: true,
     order: null, pending: null, orderReadyTick: 0,
     mode: type === 'siege' ? 'deployed' : 'mobile', modeTicks: 0,
+    spawnTick: T.spawn ? Math.round(T.spawn.first * TICK_HZ) : 0, spawned: 0,
     moving: false, wasMoving: false, target: -1, focus: -1, aimed: false, firing: false, hitSide: null,
     models: [],
   };
   for (let i = 0; i < T.models; i++) {
     const p = slotPos(u, T.form[i]);
-    u.models.push({ x: p.x, y: p.y, px: p.x, py: p.y, hp: T.hpPer, shield: T.shield / T.models, lastHit: -9999, alive: true, tu: -1, tm: -1 });
+    u.models.push({ x: p.x, y: p.y, px: p.x, py: p.y, hp: T.hpPer, shield: T.shield / T.models, busy: false, lastHit: -9999, alive: true, tu: -1, tm: -1 });
   }
   return u;
 }
 
-export function createBattle({ seed = 1, armies } = {}) {
+const NEST_ARMY = [
+  { type: 'nest', x: 50, y: 15 },
+  { type: 'grazer', x: 30, y: 36 }, { type: 'grazer', x: 50, y: 40 }, { type: 'grazer', x: 70, y: 36 },
+  { type: 'tender', x: 40, y: 30 }, { type: 'hauler', x: 60, y: 30 },
+];
+
+// The game proper: your mechs at the bottom, a nest and its creatures at the top.
+export function createNestBattle({ seed = 1 } = {}) {
+  return createBattle({ seed, armies: [DEFAULT_ARMY, NEST_ARMY], timeCap: NEST_TIME_CAP });
+}
+
+export function createBattle({ seed = 1, armies, timeCap = TIME_CAP } = {}) {
   const state = {
-    tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [],
+    tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap,
     sides: [{ id: 0 }, { id: 1 }],
     ridges: [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
     units: [],
@@ -106,12 +167,14 @@ export function createBattle({ seed = 1, armies } = {}) {
   const top = (armies && armies[1]) || bottom.map(u => ({ type: u.type, x: MAP.w - u.x, y: MAP.h - u.y }));
   for (const u of bottom) state.units.push(makeUnit(state.units.length, 0, u.type, u.x, u.y, -Math.PI / 2));
   for (const u of top) state.units.push(makeUnit(state.units.length, 1, u.type, u.x, u.y, Math.PI / 2));
+  for (const sd of state.sides) sd.hasCore = state.units.some(u => u.side === sd.id && TYPES[u.type].core);
   return state;
 }
 
 export function aliveModels(u) { let n = 0; for (const m of u.models) if (m.alive) n++; return n; }
 export function onRidge(state, p) { return state.ridges.some(r => Math.hypot(p.x - r.x, p.y - r.y) <= r.r); }
-export function rangeOf(state, u) { return TYPES[u.type].range * (onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
+// How far a battalion engages from. For a swarm that is the distance at which its members break and run in.
+export function rangeOf(state, u) { const T = TYPES[u.type]; return (T.reach || T.range) * (onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
 export function strength(state, side) {
   let s = 0;
   for (const u of state.units) if (u.alive && u.side === side) s += (u.hp + u.shield) / (TYPES[u.type].models * TYPES[u.type].hpPer + TYPES[u.type].shield);
@@ -127,7 +190,7 @@ export function hitSide(ap, tp, facing) {
 function validOrder(state, o) {
   if (!o || state.winner !== null) return false;
   const u = state.units[o.unit];
-  if (!u || !u.alive || u.side !== o.side) return false;
+  if (!u || !u.alive || u.side !== o.side || TYPES[u.type].structure) return false;
   // 'move' = march: go there and do not stop to fight. 'advance' = go there, but stop and fight anything that comes into range.
   if (o.kind === 'move' || o.kind === 'advance') return Number.isFinite(o.x) && Number.isFinite(o.y);
   if (o.kind === 'stop') return true;       // halt here; siege mechs set up on the spot
@@ -145,8 +208,16 @@ function clampTo(p, r) {
 // use that, so the order units are processed in gives nobody an advantage.
 function canTarget(state, u, t, old = false) {
   if (!t || !t.alive || t.side === u.side) return false;
-  const d = old ? Math.hypot(u.x - t.px, u.y - t.py) : dist(u, t);
+  if (!TYPES[u.type].dps) return false;
+  const d = (old ? Math.hypot(u.x - t.px, u.y - t.py) : dist(u, t)) - (TYPES[t.type].structure ? TYPES[t.type].modelR : 0);
   return d <= rangeOf(state, u) && d >= TYPES[u.type].minRange;
+}
+
+// How close an attacker walks before it stands and fights. Never closer than the
+// two bodies allow, or it would push against its target forever.
+function stopDistance(state, u, t) {
+  const blocked = TYPES[u.type].swarm || TYPES[t.type].swarm ? 0 : TYPES[u.type].radius + TYPES[t.type].radius + 0.5;
+  return Math.max(rangeOf(state, u) * ENGAGE, blocked);
 }
 
 function turnToward(u, ang) {
@@ -188,6 +259,7 @@ function behave(state, u) {
   const T = TYPES[u.type];
   u.moving = false;
   u.aimed = false;
+  if (T.structure) return;
 
   if (u.type === 'siege') {
     if (u.mode === 'deploying') { if (--u.modeTicks <= 0) u.mode = 'deployed'; return; }
@@ -216,7 +288,7 @@ function behave(state, u) {
         }
         if (t) { u.order = { kind: 'attack', target: t.id }; u.focus = t.id; } else { u.order = null; u.focus = -1; }
       }
-      if (t && Math.hypot(u.x - t.px, u.y - t.py) > rangeOf(state, u) * ENGAGE) dest = { x: t.px, y: t.py };
+      if (t && Math.hypot(u.x - t.px, u.y - t.py) > stopDistance(state, u, t)) dest = { x: t.px, y: t.py };
     }
   }
 
@@ -279,6 +351,8 @@ function behave(state, u) {
 // what lets line mechs screen the guns). Friends only spread out once both have
 // stopped, so a moving battalion can pass through a friendly one; their mechs
 // weave past each other instead.
+const isFixed = u => TYPES[u.type].structure || (u.type === 'siege' && u.mode !== 'mobile');
+
 function separateAnchors(state) {
   const us = state.units;
   const push = us.map(() => [0, 0]);
@@ -286,14 +360,13 @@ function separateAnchors(state) {
     const a = us[i]; if (!a.alive) continue;
     for (let j = i + 1; j < us.length; j++) {
       const b = us[j]; if (!b.alive) continue;
-      if (a.side === b.side && (a.moving || b.moving)) continue;
+      if (a.side === b.side ? (a.moving || b.moving) : (TYPES[a.type].swarm || TYPES[b.type].swarm)) continue;
       const min = TYPES[a.type].radius + TYPES[b.type].radius;
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       if (d >= min) continue;
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
       const over = min - d;
-      const aFixed = a.type === 'siege' && a.mode !== 'mobile';
-      const bFixed = b.type === 'siege' && b.mode !== 'mobile';
+      const aFixed = isFixed(a), bFixed = isFixed(b);
       const wa = aFixed ? 0 : bFixed ? 1 : 0.5, wb = bFixed ? 0 : aFixed ? 1 : 0.5;
       push[i][0] -= dx / d * over * wa; push[i][1] -= dy / d * over * wa;
       push[j][0] += dx / d * over * wb; push[j][1] += dy / d * over * wb;
@@ -315,14 +388,31 @@ function moveModels(state) {
   for (const u of state.units) {
     if (!u.alive) continue;
     const T = TYPES[u.type];
-    const fixed = u.type === 'siege' && u.mode !== 'mobile';
+    const fixed = isFixed(u);
+    // A swarm that has stopped next to an enemy breaks formation: each member runs at the nearest enemy.
+    const loose = T.swarm && !u.moving && u.target >= 0;
+    const leash = rangeOf(state, u) + 8;
     let k = 0;
     for (const m of u.models) {
       if (!m.alive) continue;
-      const want = slotPos(u, T.form[k++]);
+      let want = slotPos(u, T.form[k++]), hold = 0;
+      m.busy = false;
+      if (loose) {
+        let best = Infinity, q = null, qr = 0;
+        for (const e of state.units) {
+          if (!e.alive || e.side === u.side || Math.hypot(e.px - u.x, e.py - u.y) > leash + 8) continue;
+          const er = TYPES[e.type].structure ? TYPES[e.type].modelR : 0;
+          for (const em of e.models) {
+            if (!em.alive) continue;
+            const d = Math.hypot(em.px - m.x, em.py - m.y) - er;
+            if (d < best && Math.hypot(em.px - u.x, em.py - u.y) - er <= leash) { best = d; q = em; qr = er; }
+          }
+        }
+        if (q) { want = { x: q.px, y: q.py }; hold = T.range * 0.8 + qr; m.busy = true; }
+      }
       const dx = want.x - m.x, dy = want.y - m.y, d = Math.hypot(dx, dy);
-      if (d > 1e-9) {
-        const stepLen = Math.min(T.speed * CATCH_UP * DT, d);
+      if (d > hold + 1e-9) {
+        const stepLen = Math.min(T.speed * CATCH_UP * DT, d - hold);
         m.x += dx / d * stepLen; m.y += dy / d * stepLen;
       }
       list.push({ m, u, r: T.modelR, fixed, px: 0, py: 0 });
@@ -355,7 +445,7 @@ function moveModels(state) {
 // battalion `t` standing at `tm`, and which side of the target it is hitting.
 export function modelDamage(state, u, m, t, tm) {
   const T = TYPES[u.type], TT = TYPES[t.type];
-  const side = hitSide(m, tm, t.facing);
+  const side = TT.structure ? 0 : hitSide(m, tm, t.facing);
   let dmg = T.dps * T.flank[side];
   if (!T.indirect && side === 0) dmg *= TT.frontArmor;
   if (T.vsSiege && t.type === 'siege') dmg *= T.vsSiege;
@@ -368,29 +458,44 @@ export function modelDamage(state, u, m, t, tm) {
 function pickTargets(state, u, hits) {
   const T = TYPES[u.type];
   u.firing = false;
-  const ready = !u.moving && u.aimed && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed');
-  const main = ready ? state.units[u.target] : null;
+  if (!T.dps) return;
+  // Mechs and tenders must be standing still and facing their target. Swarm creatures bite whatever is next to them, even on the move.
+  const ready = T.swarm || (!u.moving && u.aimed && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
+  const main = ready && u.target >= 0 ? state.units[u.target] : null;
   for (const m of u.models) {
     if (!m.alive) continue;
     m.tu = -1; m.tm = -1;
-    if (!main || !main.alive) continue;
+    if (!ready || (!T.swarm && (!main || !main.alive))) continue;
     const reach = T.range * (onRidge(state, m) ? HIGH_GROUND_RANGE : 1);
     let best = Infinity, bu = null, bm = -1;
     const scan = t => {
+      const tr = TYPES[t.type].structure ? TYPES[t.type].modelR : 0;
       for (let k = 0; k < t.models.length; k++) {
         const tm = t.models[k];
         if (!tm.alive) continue;
-        const d = Math.hypot(tm.x - m.x, tm.y - m.y);
+        const d = Math.hypot(tm.x - m.x, tm.y - m.y) - tr;
         if (d <= reach && d >= T.minRange && d < best) { best = d; bu = t; bm = k; }
       }
     };
-    scan(main);
+    if (main && main.alive) scan(main);
     if (!bu) for (const t of state.units) if (t.alive && t.side !== u.side && t !== main) scan(t);
     if (!bu) continue;
     m.tu = bu.id; m.tm = bm;
     u.firing = true;
     const { dmg, side } = modelDamage(state, u, m, bu, bu.models[bm]);
     hits.push([bu, bu.models[bm], dmg * DT, side]);
+    if (T.splash) {
+      // The shell also catches every enemy standing close to where it lands.
+      const c = bu.models[bm];
+      for (const t of state.units) {
+        if (!t.alive || t.side === u.side || Math.hypot(t.x - c.x, t.y - c.y) > T.splash + 16) continue;
+        for (const tm of t.models) {
+          if (!tm.alive || tm === c || Math.hypot(tm.x - c.x, tm.y - c.y) > T.splash) continue;
+          const r = modelDamage(state, u, m, t, tm);
+          hits.push([t, tm, r.dmg * T.splashDamage * DT, r.side]);
+        }
+      }
+    }
   }
 }
 
@@ -398,6 +503,24 @@ function refresh(u) {
   let hp = 0, sh = 0;
   for (const m of u.models) if (m.alive) { hp += m.hp; sh += m.shield; }
   u.hp = hp; u.shield = sh;
+}
+
+// Nests produce a new pack every so often, unless their side already has plenty.
+function spawn(state) {
+  for (const u of state.units.slice()) {
+    const sp = TYPES[u.type].spawn;
+    if (!sp || !u.alive || --u.spawnTick > 0) continue;
+    u.spawnTick = Math.round(sp.every * TICK_HZ);
+    let have = 0;
+    for (const o of state.units) if (o.alive && o.side === u.side && !TYPES[o.type].structure) have += aliveModels(o);
+    if (have >= sp.cap) continue;
+    const type = sp.cycle[u.spawned++ % sp.cycle.length];
+    const a = u.facing + (rand(state) - 0.5) * 2.2, r = TYPES[u.type].radius + 8;
+    const n = makeUnit(state.units.length, u.side, type, u.x + Math.cos(a) * r, u.y + Math.sin(a) * r, u.facing);
+    clampTo(n, TYPES[type].radius);
+    state.units.push(n);
+    state.events.push({ type: 'spawn', unit: n.id, side: n.side, unitType: type });
+  }
 }
 
 export function step(state, orders = []) {
@@ -415,6 +538,7 @@ export function step(state, orders = []) {
     u.px = u.x; u.py = u.y; u.pf = u.facing; u.hitSide = null; u.wasMoving = u.moving;
     for (const m of u.models) if (m.alive) { m.px = m.x; m.py = m.y; }
   }
+  spawn(state);
   for (const u of state.units) if (u.alive && u.pending && state.tick >= u.orderReadyTick) activateOrder(state, u);
   for (const u of state.units) if (u.alive) behave(state, u);
   separateAnchors(state);
@@ -450,14 +574,19 @@ export function step(state, orders = []) {
     }
   }
 
-  const left = state.sides.map(s => state.units.some(u => u.alive && u.side === s.id));
+  // A side is out when it has nothing left, or when it had a nest and the nest is gone.
+  const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
+  const left = state.sides.map((sd, i) => (sd.hasCore ? core[i] : state.units.some(u => u.alive && u.side === sd.id)));
   const standing = left.filter(Boolean).length;
   if (standing === 0) state.winner = -1;                       // draw
   else if (standing === 1) state.winner = left.indexOf(true);
-  else if (state.tick >= TIME_CAP * TICK_HZ) {
-    const s = state.sides.map(sd => strength(state, sd.id));
-    const top = Math.max(...s);
-    state.winner = s.filter(v => v === top).length > 1 ? -1 : s.indexOf(top);
+  else if (state.tick >= state.timeCap * TICK_HZ) {
+    if (core.filter(Boolean).length === 1) state.winner = core.indexOf(true);      // the nest held out
+    else {
+      const s = state.sides.map(sd => strength(state, sd.id));
+      const top = Math.max(...s);
+      state.winner = s.filter(v => v === top).length > 1 ? -1 : s.indexOf(top);
+    }
   }
   if (state.winner !== null) state.events.push({ type: 'over', winner: state.winner });
   return state;
