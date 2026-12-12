@@ -2,7 +2,12 @@
 
 ## Current state (2026-12-12)
 
-- **What exists:** foundations only. A dependency-free Node 24 server (`server.js`) serving `public/` plus `/health`, SQLite through built-in `node:sqlite` (`lib/db.js`), nightly backup, deploy script, tests. The page shows a placeholder and a live server status. **No game code yet.**
+- **What exists:** foundations (dependency-free Node 24 server `server.js`, SQLite via `node:sqlite`, nightly backup, deploy script) plus **battle test 1**: a portrait, real-time mirror battle, mechs against mechs, fixed armies, no economy. Awaiting Ben's feedback on whether the fighting feels right.
+  - `public/game/sim.mjs`: all rules. Pure, fixed 20 ticks/s, seeded, changed only by `step(state, orders)`. Unit numbers are in `TYPES` at the top.
+  - `public/game/ai.mjs`: computer opponent; returns orders like a human does.
+  - `public/game/main.mjs` + `public/index.html`: canvas drawing, touch input, HUD. `window.__rts.advance(n)` fast-forwards n ticks for checks.
+  - `scripts/matchups.mjs`: prints measured 1v1 results, computer-vs-computer and do-nothing results. Run it after changing any number.
+  - Battle rules now: 6 battalions a side (2 line, 2 siege, 2 flanker). Tap a battalion then ground (move) or enemy (attack), or drag. Battalions fire on their own when stationary, never while moving. 1.5 s between orders per battalion. Siege mechs fire only when set up (3 s to set up, 2.5 s to pack up), range 48, cannot hit inside 20. Line mechs halve direct fire from the front. Side hits ×1.25, rear ×1.5 (flankers ×1.5 / ×2.5, and ×1.5 against siege). Shields recharge after 5 s without damage. Two high-ground patches: +20% range, 20% cover. Pause stops time; no orders while paused.
 - **Game direction (Ben, 2026-12-12; not final, "by no means perfect clarity"):**
   - **Length:** a typical game is 5–20 minutes. Hard design constraint (he plays in 10–30 minute gaps as a dad).
   - **Battles:** much more nuanced than Polytopia, closer to StarCraft, but **no reward for fast clicking or micromanagement**. He commands battalions/groups (Age of Empires-like), setting placement and high-level direction; units fight on their own. Leans **real-time with pause**; open to a more turn-based "set conditions, then it plays out" form.
@@ -26,7 +31,7 @@
     - Claude's suggestions still on the table: the mesh can be cut or jammed; old terraforming stations are the outposts; humans supplied by orbital drop; recharging shields; an emergent collective mind arising from the mesh. Draft creature roster: grazers (soil-layers, cheap mass), borers (tunnel behind lines), floaters (clouds that blind ranged units), haulers (armoured heavies), tenders (primate-like, repair and ranged), relays (mesh nodes), hunters (later generation, no terraforming role).
   - **Future multiplayer (1v1, maybe more):** keep the door open. Rules for all game code: the simulation is separate from drawing and input, runs on a fixed tick with a seeded random source, and changes only through "order" records tagged with a side; the computer opponent issues orders through the same path as a human; sides are a list, never hard-coded "player" and "enemy".
 - **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
-- **What's next:** settle the world/factions with Ben → build the battle-feel prototype (portrait, fixed armies, no economy).
+- **What's next:** Ben plays battle test 1 on his phone and reports what feels right and wrong → tune. Then replace the mirror opponent with the first creature units (stage 3), then outposts and the single resource (stage 4).
 - **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
@@ -62,3 +67,11 @@
 
 ### 2026-12-12 — Git LFS
 - Installed git-lfs 3.8.1 (13 MB, checksum matched the published one) to `~/.local/bin/git-lfs`; `git lfs install` created `~/.gitconfig` with the LFS filter. Added `.gitattributes` for image/audio/video/font/model types. No LFS files exist yet.
+
+### 2026-12-12 — battle test 1
+- Built the first playable battle (see "What exists"). Design choices: battalions not individuals; movement stops fire and exposes the rear, so retreating costs something; orders have a cooldown so tapping faster gains nothing.
+- Fairness fix: unit decisions now use start-of-tick positions and unit separation is computed from one snapshot, because processing order was giving the bottom side about 65% of computer-vs-computer wins. A forced-mirror battle now ends in an exact draw.
+- Opponent fix: the first version walked into deployed guns, so a player who did nothing won. It now keeps its screen outside enemy siege range, creeps its guns forward, and sends flankers when siege mechs are exposed.
+- Verified: `npm test` 11/11 (determinism, replay from order log, side ownership, order cooldown, unit roles, flank damage, do-nothing always loses). In a 375×812 browser: intro, select, tap and drag orders, orders refused while paused, victory and defeat screens, play again; no console errors. Not verified: real finger feel and pace on an iPhone (the test browser was throttled, so speed was not judged by eye).
+- Measured (`scripts/matchups.mjs`): computer vs computer over 200 battles 78 / 69 / 53 draws, average 105 s; doing nothing loses 50 of 50 in about 62 s.
+- Multiplayer note: the simulation is deterministic within one JavaScript engine. Different engines can differ in the last digit of trig functions, so a future multiplayer mode should run the simulation on the server rather than trust two phones to agree.

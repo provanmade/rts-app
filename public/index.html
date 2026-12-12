@@ -2,34 +2,72 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#11151c">
 <title>RTS App</title>
 <style>
-  html, body { height: 100%; margin: 0; }
-  body { background: #11151c; color: #e8ecf1; font: 17px/1.5 -apple-system, system-ui, sans-serif;
-         display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
-  h1 { font-size: 28px; margin: 0 0 8px; }
-  p { margin: 6px 0; color: #9aa7b8; }
-  #status { margin-top: 20px; font-weight: 600; }
-  .ok { color: #6fd08c; } .bad { color: #ef6b6b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; background: #11151c; color: #e8ecf1;
+         font: 15px/1.35 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column;
+         -webkit-user-select: none; user-select: none; }
+  #top { flex: none; display: flex; align-items: center; gap: 10px;
+         padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; background: #161c26; border-bottom: 1px solid #263042; }
+  #score { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+  .bar { flex: 1; height: 8px; background: #0b0e13; border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transition: width .3s; }
+  #barYou i { background: #58c4f6; float: right; }
+  #barFoe i { background: #ff7a4d; }
+  #clock { font-variant-numeric: tabular-nums; color: #9aa7b8; font-size: 13px; }
+  button { font: inherit; color: #e8ecf1; background: #2a3548; border: 1px solid #3b4a63; border-radius: 10px;
+           padding: 8px 14px; min-height: 40px; }
+  button:active { background: #364560; }
+  #stage { flex: 1; position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  #toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); max-width: 92%;
+           background: rgba(10,13,18,.88); border: 1px solid #3b4a63; border-radius: 999px; padding: 6px 14px;
+           font-size: 14px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #toast.on { opacity: 1; }
+  #pausedTag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 92%;
+           background: rgba(10,13,18,.9); border: 1px solid #e0b34d; color: #f3d48a; border-radius: 10px;
+           padding: 8px 14px; font-size: 14px; text-align: center; pointer-events: none; display: none; }
+  #bottom { flex: none; height: calc(env(safe-area-inset-bottom) + 112px); overflow: hidden; padding: 8px 14px calc(env(safe-area-inset-bottom) + 8px);
+            background: #161c26; border-top: 1px solid #263042; font-size: 14px; color: #c3ccd9; }
+  #bottom b { color: #fff; }
+  #bottom .do { color: #8fd3f7; display: block; margin-top: 2px; }
+  #overlay { position: absolute; inset: 0; background: rgba(8,10,14,.82); display: flex; align-items: center;
+             justify-content: center; padding: 18px; z-index: 5; }
+  #overlay.off { display: none; }
+  .card { background: #1a212d; border: 1px solid #2f3b50; border-radius: 16px; padding: 18px; max-width: 380px; width: 100%;
+          max-height: 100%; overflow: auto; }
+  .card h1 { margin: 0 0 6px; font-size: 22px; }
+  .card p { margin: 6px 0; color: #c3ccd9; }
+  .card ul { margin: 8px 0; padding: 0; list-style: none; }
+  .card li { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; color: #c3ccd9; }
+  .card li svg { flex: none; margin-top: 2px; }
+  .card li b { color: #fff; }
+  .card button { width: 100%; margin-top: 12px; background: #2b78a8; border-color: #3a93c9; font-weight: 600; font-size: 17px; min-height: 48px; }
+  .small { font-size: 12px; color: #7f8b9c; margin-top: 10px; text-align: center; }
 </style>
 </head>
 <body>
-<main>
-  <h1>RTS App</h1>
-  <p>The foundations are in place. No game yet.</p>
-  <p id="status">Checking the server…</p>
-</main>
-<script>
-  fetch('/health').then(r => r.json()).then(h => {
-    const el = document.getElementById('status');
-    el.textContent = h.ok ? 'Server and database are running' : 'Server problem: ' + h.error;
-    el.className = h.ok ? 'ok' : 'bad';
-  }).catch(() => {
-    const el = document.getElementById('status');
-    el.textContent = 'Cannot reach the server'; el.className = 'bad';
-  });
-</script>
+  <div id="top">
+    <div id="score">
+      <span>You</span><div class="bar" id="barYou"><i></i></div>
+      <div class="bar" id="barFoe"><i></i></div><span>Enemy</span>
+    </div>
+    <span id="clock">0:00</span>
+    <button id="pause">Pause</button>
+  </div>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="toast"></div>
+    <div id="pausedTag">Paused. Look around freely; orders wait until you resume.</div>
+    <div id="overlay"><div class="card" id="card"></div></div>
+  </div>
+  <div id="bottom"></div>
+  <script type="module" src="/game/main.mjs"></script>
 </body>
 </html>

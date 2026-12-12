@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { createBattle, step, fingerprint, damagePerSecond, TICK_HZ, ORDER_COOLDOWN } from '../public/game/sim.mjs';
+import { createAi } from '../public/game/ai.mjs';
+import { duel, passive } from '../scripts/matchups.mjs';
+
+function play(seed) {
+  const s = createBattle({ seed });
+  const ais = [createAi(0), createAi(1)];
+  while (s.winner === null) step(s, [...ais[0](s), ...ais[1](s)]);
+  return s;
+}
+
+test('same seed and same orders give exactly the same battle', () => {
+  assert.equal(fingerprint(play(7)), fingerprint(play(7)));
+  assert.notEqual(fingerprint(play(7)), fingerprint(play(8)));
+});
+
+test('a battle can be replayed from its order log alone', () => {
+  const a = play(3);
+  const b = createBattle({ seed: 3 });
+  const byTick = new Map();
+  for (const o of a.orderLog) { if (!byTick.has(o.tick)) byTick.set(o.tick, []); byTick.get(o.tick).push(o); }
+  while (b.winner === null) step(b, byTick.get(b.tick) || []);
+  assert.equal(fingerprint(a), fingerprint(b));
+});
+
+test('computer-vs-computer battles always finish, well inside the time cap', () => {
+  for (let seed = 1; seed <= 20; seed++) assert.ok(play(seed).tick / TICK_HZ < 400, `seed ${seed}`);
+});
+
+test('a side cannot give orders to the other side\'s battalions', () => {
+  const s = createBattle();
+  step(s, [{ side: 1, unit: 0, kind: 'move', x: 50, y: 50 }]);
+  assert.equal(s.units[0].pending, null);
+  assert.equal(s.units[0].order, null);
+});
+
+test('orders cannot be spammed: a second order waits out the cooldown', () => {
+  const s = createBattle();
+  step(s, [{ side: 0, unit: 4, kind: 'move', x: 12, y: 100 }]);
+  step(s, [{ side: 0, unit: 4, kind: 'move', x: 80, y: 138 }]);
+  assert.equal(s.units[4].order.x, 12, 'first order is still the active one');
+  for (let i = 0; i < ORDER_COOLDOWN * TICK_HZ; i++) step(s);
+  assert.equal(s.units[4].order.x, 80, 'second order took over after the cooldown');
+});
+
+test('unit roles hold: flankers kill lone siege, line beats flankers head-on, guns hurt on the way in', () => {
+  assert.equal(duel('flanker', 'siege').winner, 0);
+  assert.equal(duel('flanker', 'line').winner, 1);
+  // A deployed siege battalion strips well over half of an approaching line battalion's shield.
+  const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 115 }], [{ type: 'siege', x: 50, y: 55 }]] });
+  step(s, [{ side: 0, unit: 0, kind: 'attack', target: 1 }]);
+  while (!s.units[0].firing && s.winner === null) step(s);
+  assert.ok(s.units[0].shield < 300 * 0.4, `shield left ${s.units[0].shield}`);
+});
+
+test('hitting the rear hurts more than hitting the front', () => {
+  const s = createBattle({ armies: [[{ type: 'flanker', x: 50, y: 100 }], [{ type: 'line', x: 50, y: 90 }]] });
+  const [f, l] = s.units;
+  l.facing = Math.PI / 2;               // facing the flanker
+  const front = damagePerSecond(s, f, l).dmg;
+  l.facing = -Math.PI / 2;              // back turned
+  const rear = damagePerSecond(s, f, l).dmg;
+  assert.ok(rear >= front * 4, `${rear} vs ${front}`);
+});
+
+test('doing nothing never wins against the computer', () => {
+  for (let seed = 1; seed <= 15; seed++) {
+    assert.equal(passive(seed, 0).winner, 1, `seed ${seed}, idle bottom`);
+    assert.equal(passive(seed, 1).winner, 0, `seed ${seed}, idle top`);
+  }
+});
