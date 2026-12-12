@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { createBattle, step, fingerprint, damagePerSecond, TICK_HZ, ORDER_COOLDOWN } from '../public/game/sim.mjs';
+import { createBattle, step, fingerprint, modelDamage, aliveModels, TYPES, TICK_HZ, ORDER_COOLDOWN } from '../public/game/sim.mjs';
 import { createAi } from '../public/game/ai.mjs';
 import { duel, passive } from '../scripts/matchups.mjs';
 
@@ -48,21 +48,54 @@ test('orders cannot be spammed: a second order waits out the cooldown', () => {
 test('unit roles hold: flankers kill lone siege, line beats flankers head-on, guns hurt on the way in', () => {
   assert.equal(duel('flanker', 'siege').winner, 0);
   assert.equal(duel('flanker', 'line').winner, 1);
-  // A deployed siege battalion strips well over half of an approaching line battalion's shield.
+  // A deployed siege battalion takes a real bite out of a line battalion walking in.
   const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 115 }], [{ type: 'siege', x: 50, y: 55 }]] });
   step(s, [{ side: 0, unit: 0, kind: 'attack', target: 1 }]);
   while (!s.units[0].firing && s.winner === null) step(s);
-  assert.ok(s.units[0].shield < 300 * 0.4, `shield left ${s.units[0].shield}`);
+  const lost = 900 - s.units[0].hp - s.units[0].shield;
+  assert.ok(lost > 150, `lost only ${lost}`);
 });
 
 test('hitting the rear hurts more than hitting the front', () => {
   const s = createBattle({ armies: [[{ type: 'flanker', x: 50, y: 100 }], [{ type: 'line', x: 50, y: 90 }]] });
   const [f, l] = s.units;
   l.facing = Math.PI / 2;               // facing the flanker
-  const front = damagePerSecond(s, f, l).dmg;
+  const front = modelDamage(s, f, f.models[0], l, l.models[1]).dmg;
   l.facing = -Math.PI / 2;              // back turned
-  const rear = damagePerSecond(s, f, l).dmg;
+  const rear = modelDamage(s, f, f.models[0], l, l.models[1]).dmg;
   assert.ok(rear >= front * 4, `${rear} vs ${front}`);
+});
+
+test('mechs are individuals: the ones nearest the enemy fall first, the rest close ranks', () => {
+  const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 100 }], [{ type: 'line', x: 50, y: 84 }]] });
+  const me = s.units[0];
+  let firstDown = null;
+  for (let i = 0; i < 3000 && s.winner === null && !firstDown; i++) { step(s); firstDown = s.events.find(e => e.type === 'down' && e.side === 0) || null; }
+  assert.ok(firstDown, 'someone fell');
+  assert.ok(firstDown.y < me.y, `first loss was in the front rank (fell at y=${firstDown.y}, battalion at ${me.y})`);
+  assert.ok(me.models.slice(3).every(m => m.alive), 'the rear rank was untouched');
+  // Survivors re-form: after a moment the front rank is full again.
+  for (let i = 0; i < 40 && s.winner === null; i++) step(s);
+  const front = me.models.filter(m => m.alive && m.y < me.y).length;
+  assert.ok(front >= Math.min(3, aliveModels(me)), `front rank refilled (${front})`);
+});
+
+test('enemy mechs never end up standing on top of each other', () => {
+  const s = createBattle({ seed: 5 });
+  const ais = [createAi(0), createAi(1)];
+  let worst = Infinity;
+  while (s.winner === null) {
+    step(s, [...ais[0](s), ...ais[1](s)]);
+    if (s.tick % 10) continue;
+    const all = [];
+    for (const u of s.units) if (u.alive) for (const m of u.models) if (m.alive) all.push([u, m]);
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      if (all[i][0].side === all[j][0].side) continue;       // friends may brush past each other while both are moving
+      const gap = Math.hypot(all[i][1].x - all[j][1].x, all[i][1].y - all[j][1].y) - TYPES[all[i][0].type].modelR - TYPES[all[j][0].type].modelR;
+      if (gap < worst) worst = gap;
+    }
+  }
+  assert.ok(worst > -0.4, `deepest overlap ${worst.toFixed(2)}`);
 });
 
 test('doing nothing never wins against the computer', () => {
@@ -118,4 +151,14 @@ test('stop halts a battalion where it is, and siege mechs set up on the spot', (
   for (let i = 0; i < 4 * TICK_HZ; i++) step(s);
   assert.equal(me.y, y);
   assert.equal(me.mode, 'deployed');
+});
+
+test('a battalion walks around a friend that is standing still', () => {
+  const s = createBattle({ armies: [[{ type: 'flanker', x: 50, y: 150 }, { type: 'line', x: 50, y: 120 }], [{ type: 'siege', x: 50, y: 5 }]] });
+  step(s, [{ side: 0, unit: 0, kind: 'move', x: 50, y: 90 }]);
+  let closest = Infinity;
+  for (let i = 0; i < 10 * TICK_HZ; i++) { step(s); closest = Math.min(closest, Math.hypot(s.units[0].x - s.units[1].x, s.units[0].y - s.units[1].y)); }
+  assert.ok(closest > 9, `passed ${closest.toFixed(1)} from the friend's centre`);
+  assert.ok(Math.hypot(s.units[0].x - 50, s.units[0].y - 90) < 1.5, 'and still arrived');
+  assert.ok(Math.abs(s.units[1].y - 120) < 0.01, 'without shoving the friend');
 });

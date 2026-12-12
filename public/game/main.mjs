@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 6';
+const BUILD = 'battle test 7';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -24,7 +24,7 @@ const stage = $('stage');
 
 let battle, ai, phase = 'intro', paused = false;
 let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
-let outbox = [], effects = [], lastAlert = {};
+let outbox = [], effects = [], wrecks = [], lastAlert = {};
 let view = { sc: 1, ox: 0, oy: 0, dpr: 1 };
 let acc = 0, last = performance.now(), alpha = 1, frameNo = 0;
 
@@ -53,7 +53,7 @@ function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   battle = createBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
   ai = createAi(FOE);
-  sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; lastAlert = {};
+  sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
   phase = 'playing';
   $('overlay').classList.add('off');
@@ -275,7 +275,10 @@ function tick() {
   step(battle, orders);
   const now = performance.now();
   for (const ev of battle.events) {
-    if (ev.type === 'destroyed') {
+    if (ev.type === 'down') {
+      effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side });
+      wrecks.push({ x: ev.x, y: ev.y, side: ev.side, type: ev.unitType });
+    } else if (ev.type === 'destroyed') {
       const u = battle.units[ev.unit];
       effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
       toast(u.side === HUMAN ? `Your ${TYPES[u.type].name.toLowerCase()} were destroyed` : `Enemy ${TYPES[u.type].name.toLowerCase()} destroyed`);
@@ -299,19 +302,25 @@ function tick() {
 }
 
 // ---------- drawing ----------
-const FORM = {
-  line: [[1.9, -3.5], [1.9, 0], [1.9, 3.5], [-2.1, -3.5], [-2.1, 0], [-2.1, 3.5]],
-  siege: [[0, -3.9], [0, 0], [0, 3.9]],
-  flanker: [[2.8, 0], [-0.2, -2.7], [-0.2, 2.7], [-3.1, 0]],
-};
+function drawMech(type, mx, my, set) {
+  if (type === 'line') ctx.fillRect(mx - 1.4, my - 1.4, 2.8, 2.8);
+  else if (type === 'siege') {
+    ctx.fillRect(mx - 1.7, my - 1.5, 3.4, 3);
+    ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + (set ? 5.2 : 3), my); ctx.stroke();
+    if (set) { ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(mx - 2.6, my - 2.4); ctx.lineTo(mx + 2.6, my + 2.4); ctx.moveTo(mx - 2.6, my + 2.4); ctx.lineTo(mx + 2.6, my - 2.4); ctx.stroke(); }
+  } else {
+    ctx.beginPath(); ctx.moveTo(mx + 1.9, my); ctx.lineTo(mx - 1.3, my - 1.4); ctx.lineTo(mx - 1.3, my + 1.4); ctx.closePath(); ctx.fill();
+  }
+}
+const mechAt = m => ({ x: m.px + (m.x - m.px) * alpha, y: m.py + (m.y - m.py) * alpha });
 
 function drawUnit(u, x, y, f, now) {
-  const T = TYPES[u.type], col = COLORS[u.side], n = aliveModels(u);
+  const T = TYPES[u.type], col = COLORS[u.side];
   const shieldPct = u.shield / T.shield;
 
-  // shield bubble; line mechs show their front wall
-  ctx.lineWidth = 0.45;
-  ctx.strokeStyle = col; ctx.globalAlpha = 0.12 + 0.5 * shieldPct;
+  // faint battalion circle (what you tap); line mechs show their front wall
+  ctx.lineWidth = 0.35;
+  ctx.strokeStyle = col; ctx.globalAlpha = 0.1 + 0.3 * shieldPct;
   ctx.beginPath(); ctx.arc(x, y, T.radius + 1.2, 0, Math.PI * 2); ctx.stroke();
   if (u.type === 'line') {
     ctx.lineWidth = 1.1; ctx.globalAlpha = 0.9;
@@ -319,22 +328,22 @@ function drawUnit(u, x, y, f, now) {
   }
   ctx.globalAlpha = 1;
 
-  ctx.save(); ctx.translate(x, y); ctx.rotate(f);
-  ctx.fillStyle = col; ctx.strokeStyle = col;
-  const slots = FORM[u.type];
-  for (let i = 0; i < n; i++) {
-    const [mx, my] = slots[i];
-    if (u.type === 'line') ctx.fillRect(mx - 1.4, my - 1.4, 2.8, 2.8);
-    else if (u.type === 'siege') {
-      const set = u.mode === 'deployed';
-      ctx.fillRect(mx - 1.7, my - 1.5, 3.4, 3);
-      ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + (set ? 5.2 : 3), my); ctx.stroke();
-      if (set) { ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(mx - 2.6, my - 2.4); ctx.lineTo(mx + 2.6, my + 2.4); ctx.moveTo(mx - 2.6, my + 2.4); ctx.lineTo(mx + 2.6, my - 2.4); ctx.stroke(); }
-    } else {
-      ctx.beginPath(); ctx.moveTo(mx + 1.9, my); ctx.lineTo(mx - 1.3, my - 1.4); ctx.lineTo(mx - 1.3, my + 1.4); ctx.closePath(); ctx.fill();
+  // every mech where it really stands; hurt ones dim, shields show as a thin ring
+  const per = T.shield / T.models;
+  for (const m of u.models) {
+    if (!m.alive) continue;
+    const q = mechAt(m);
+    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(f);
+    ctx.fillStyle = col; ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.45 + 0.55 * (m.hp / T.hpPer);
+    drawMech(u.type, 0, 0, u.mode === 'deployed');
+    ctx.restore();
+    if (m.shield > 1) {
+      ctx.strokeStyle = '#cfefff'; ctx.lineWidth = 0.25; ctx.globalAlpha = 0.25 + 0.6 * (m.shield / per);
+      ctx.beginPath(); ctx.arc(q.x, q.y, T.modelR + 0.5, 0, Math.PI * 2); ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
-  ctx.restore();
 
   // bars (always upright)
   const bw = 11, bx = x - bw / 2, by = y - T.radius - 4.6;
@@ -460,24 +469,35 @@ function draw(now) {
     }
   }
 
-  // fire
+  // wrecks stay where mechs fell
+  for (const w of wrecks) {
+    ctx.fillStyle = COLORS[w.side]; ctx.globalAlpha = 0.22;
+    ctx.fillRect(w.x - 1.2, w.y - 1.2, 2.4, 2.4);
+    ctx.strokeStyle = '#000'; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.3;
+    ctx.beginPath(); ctx.moveTo(w.x - 1.2, w.y - 1.2); ctx.lineTo(w.x + 1.2, w.y + 1.2); ctx.moveTo(w.x - 1.2, w.y + 1.2); ctx.lineTo(w.x + 1.2, w.y - 1.2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // fire: every mech shoots at the mech it has picked
   for (const u of battle.units) {
     if (!u.alive || !u.firing) continue;
-    const t = battle.units[u.target]; if (!t || !t.alive) continue;
-    const a = P[u.id], b = P[t.id];
     ctx.strokeStyle = COLORS[u.side];
-    if (u.type === 'siege') {
-      ctx.globalAlpha = 0.5; ctx.lineWidth = 0.5; ctx.setLineDash([2.5, 3]); ctx.lineDashOffset = -(now / 28) % 5.5;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
-      const pulse = (now / 450 + u.id * 0.37) % 1;
-      ctx.globalAlpha = 0.8 * (1 - pulse); ctx.lineWidth = 0.7;
-      ctx.beginPath(); ctx.arc(b.x, b.y, 1.5 + pulse * 6, 0, Math.PI * 2); ctx.stroke();
-    } else if ((frameNo + u.id) % 3 !== 0) {
-      ctx.globalAlpha = 0.8; ctx.lineWidth = 0.3;
-      const j = ((frameNo * 7 + u.id * 13) % 9) / 9 - 0.5;
-      ctx.beginPath(); ctx.moveTo(a.x - j * 3, a.y + j * 3); ctx.lineTo(b.x + j * 5, b.y - j * 5); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+    u.models.forEach((m, i) => {
+      if (!m.alive || m.tu < 0) return;
+      const t = battle.units[m.tu], tm = t && t.models[m.tm]; if (!tm || !tm.alive) return;
+      const a = mechAt(m), b = mechAt(tm);
+      if (u.type === 'siege') {
+        ctx.globalAlpha = 0.45; ctx.lineWidth = 0.4; ctx.setLineDash([2.5, 3]); ctx.lineDashOffset = -(now / 28) % 5.5;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+        const pulse = (now / 450 + u.id * 0.37 + i * 0.31) % 1;
+        ctx.globalAlpha = 0.8 * (1 - pulse); ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 1 + pulse * 4, 0, Math.PI * 2); ctx.stroke();
+      } else if ((frameNo + u.id + i * 2) % 4 < 2) {
+        ctx.globalAlpha = 0.85; ctx.lineWidth = 0.3;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
   }
 
   for (const u of battle.units) if (u.alive) { const p = P[u.id]; drawUnit(u, p.x, p.y, p.f, now); }
@@ -487,7 +507,9 @@ function draw(now) {
   for (const e of effects) {
     const k = (now - e.t) / 700;
     ctx.globalAlpha = 1 - k;
-    if (e.kind === 'boom') {
+    if (e.kind === 'pop') {
+      ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(e.x, e.y, 0.8 + k * 3, 0, Math.PI * 2); ctx.fill();
+    } else if (e.kind === 'boom') {
       ctx.strokeStyle = COLORS[e.side]; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(e.x, e.y, 2 + k * 12, 0, Math.PI * 2); ctx.stroke();
     } else {
