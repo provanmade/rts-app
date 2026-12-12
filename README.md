@@ -4,7 +4,7 @@ A single-player mobile strategy game (working title). Plain Node server, static 
 
 ## Run it anywhere (fresh clone, cloud session, any machine)
 
-Needs Node 24 or newer. Nothing else.
+Needs Node 24 or newer. Image and audio files are stored with Git LFS: if `git lfs version` fails, install git-lfs and run `git lfs install && git lfs pull`, otherwise assets are small pointer files. Code and tests work without it.
 
 ```bash
 npm test     # runs anywhere: temp folders, no real data, no keys

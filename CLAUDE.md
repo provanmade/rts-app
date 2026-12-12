@@ -5,8 +5,8 @@
 - **What exists:** foundations only. A dependency-free Node 24 server (`server.js`) serving `public/` plus `/health`, SQLite through built-in `node:sqlite` (`lib/db.js`), nightly backup, deploy script, tests. The page shows a placeholder and a live server status. **No game code yet.**
 - **Game direction: not chosen.** Ben wants a single-player, phone-first strategy game: closer to Polytopia (turn-based) than StarCraft, less economy, more emphasis on battles, and an opponent that stays hard. Gameplay before graphics. Five candidate directions were proposed on 2026-12-12 (simultaneous-turn "plan then watch" battles; front-line/supply war; small elite squad with a draft; asymmetric siege/survival against an escalating enemy; short real-time-with-pause skirmishes). Waiting for Ben to pick or mix before any game code.
 - **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
-- **What's next:** Ben chooses a direction → build the thinnest playable slice. Before the first image/audio asset: install git-lfs (not installed yet, needs Ben's OK to download) and add `.gitattributes`.
-- **Not done yet:** GitHub repo `provanmade/rts-app` must be created empty by Ben, then first push (only when he says). Claude GitHub app must be connected to it for cloud sessions.
+- **What's next:** Ben chooses a direction → build the thinnest playable slice.
+- **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
 
@@ -38,3 +38,6 @@
 - Why a wait-loop launcher instead of launchd `PathState`: it can log *why* the service is not running, and it resumes by itself.
 - Verified: `npm test` 3/3 pass. LaunchAgent (not a terminal) created and wrote `data/rts.db` and `data/logs` on the external drive with no macOS privacy prompt. Health OK locally and over the Tailscale URL. Backup job run through launchd produced a gzip in the internal backups folder. Drive-missing **simulated** by moving `repo/` away for 30 s: service logged "NOT RUNNING: external drive is not mounted", stayed in one waiting run (no crash loop), and came back by itself when the folder returned. A real unplug was not tested.
 - Measured: server 43–50 MB RAM; internal-drive footprint 20 KB.
+
+### 2026-12-12 — Git LFS
+- Installed git-lfs 3.8.1 (13 MB, checksum matched the published one) to `~/.local/bin/git-lfs`; `git lfs install` created `~/.gitconfig` with the LFS filter. Added `.gitattributes` for image/audio/video/font/model types. No LFS files exist yet.
