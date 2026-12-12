@@ -1,9 +1,12 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
-import { createNestBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
+import {
+  createGame, step, TYPES, TICK_HZ, DT, GAME_MAP, aliveModels, rangeOf, strength, angDiff, maxShield,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
+} from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'nest test 4';
+const BUILD = 'economy test 1';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -16,6 +19,13 @@ const INFO = {
   tender: 'Stand back and spit from a distance, outranging everything of yours except siege mechs. Fragile up close.',
   nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
+const POST_INFO = {
+  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 supplies a second.',
+  pump: 'Pays 2 supplies a second to whoever holds it.',
+  foundry: 'A forward base: builds and refits battalions right here. Pays 0.5 a second.',
+  lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
+};
+const NEUTRAL = '#8a8f98';
 const GLYPH = {
   line: '<svg width="26" height="26" viewBox="-13 -13 26 26"><g fill="#58c4f6"><rect x="-11" y="-9" width="6" height="6"/><rect x="-3" y="-9" width="6" height="6"/><rect x="5" y="-9" width="6" height="6"/><rect x="-11" y="2" width="6" height="6"/><rect x="-3" y="2" width="6" height="6"/><rect x="5" y="2" width="6" height="6"/></g></svg>',
   siege: '<svg width="26" height="26" viewBox="-13 -13 26 26"><g fill="#58c4f6" stroke="#58c4f6" stroke-width="2"><rect x="-11" y="0" width="6" height="7"/><rect x="-3" y="0" width="6" height="7"/><rect x="5" y="0" width="6" height="7"/><path d="M-8 0V-10M0 0V-10M8 0V-10"/></g></svg>',
@@ -29,7 +39,11 @@ const stage = $('stage');
 let battle, ai, phase = 'intro', paused = false;
 let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
 let outbox = [], effects = [], wrecks = [], lastAlert = {}, kills = 0;
-let view = { sc: 1, ox: 0, oy: 0, dpr: 1 };
+let MAP = GAME_MAP, panelPost = null, alerts = new Map(), lastHtml = '';
+// The camera: `sc` screen pixels per map unit, centred on (cx, cy).
+let view = { sc: 0, cx: MAP.w / 2, cy: MAP.h / 2, dpr: 1, w: 1, h: 1, base: 1, min: 1, max: 1 };
+const touches = new Map();
+let gesture = null, swallow = false, mmDrag = false;
 let acc = 0, last = performance.now(), alpha = 1, frameNo = 0;
 
 // ---------- layout ----------
@@ -38,24 +52,40 @@ function resize() {
   view.dpr = Math.min(3, window.devicePixelRatio || 1);
   canvas.width = Math.round(r.width * view.dpr);
   canvas.height = Math.round(r.height * view.dpr);
-  const pad = 6;
-  view.sc = Math.min((r.width - pad * 2) / MAP.w, (r.height - pad * 2) / MAP.h);
-  view.ox = (r.width - MAP.w * view.sc) / 2;
-  view.oy = (r.height - MAP.h * view.sc) / 2;
+  view.w = r.width; view.h = r.height;
+  view.base = Math.min((r.width - 12) / 100, (r.height - 12) / 170);      // the usual zoom: about 100 map units across
+  view.min = Math.min(r.width / (MAP.w + 8), r.height / (MAP.h + 8));       // zoomed right out: the whole map
+  view.max = view.base * 2.2;
+  if (!view.sc) view.sc = view.base;
+  clampCam();
 }
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function clampCam() {
+  view.sc = clamp(view.sc, view.min, view.max);
+  const vw = view.w / view.sc, vh = view.h / view.sc, m = 6;
+  view.cx = vw >= MAP.w + 2 * m ? MAP.w / 2 : clamp(view.cx, vw / 2 - m, MAP.w - vw / 2 + m);
+  view.cy = vh >= MAP.h + 2 * m ? MAP.h / 2 : clamp(view.cy, vh / 2 - m, MAP.h - vh / 2 + m);
+}
+function lookAt(x, y) { view.cx = x; view.cy = y; clampCam(); }
+const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const worldOf = l => ({ x: (l.x - view.w / 2) / view.sc + view.cx, y: (l.y - view.h / 2) / view.sc + view.cy });
+const screenOf = p => ({ x: (p.x - view.cx) * view.sc + view.w / 2, y: (p.y - view.cy) * view.sc + view.h / 2 });
+// The mini-map sits in the top right corner of the battlefield.
+function miniRect() { const h = 108, w = h * MAP.w / MAP.h; return { x: view.w - w - 6, y: 6, w, h, k: h / MAP.h }; }
+function lookFromMini(l) { const r = miniRect(); lookAt((l.x - r.x) / r.k, (l.y - r.y) / r.k); }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 new ResizeObserver(resize).observe(stage);
 
-function toWorld(e) {
-  const r = canvas.getBoundingClientRect();
-  return { x: (e.clientX - r.left - view.ox) / view.sc, y: (e.clientY - r.top - view.oy) / view.sc };
-}
+const toWorld = e => worldOf(local(e));
 
 // ---------- game flow ----------
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createNestBattle({ seed: (Date.now() & 0x7fffffff) || 1 });
+  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1 });
+  MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
+  const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
+  resize(); view.sc = view.base; lookAt(home.x, home.y - 22);
   ai = createSwarm(FOE);
   kills = 0;
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
@@ -72,14 +102,11 @@ const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 function showIntro() {
   $('card').innerHTML = `
     <h1>Take the nest</h1>
-    <p>You are blue, at the bottom. The orange nest at the top keeps producing creatures and sends them at you in waves. <b>Destroy the nest to win.</b> You lose if every battalion falls, or if the nest still stands after 12 minutes.</p>
-    <ul>
-      <li>${GLYPH.line}<span><b>Line mechs.</b> ${INFO.line}</span></li>
-      <li>${GLYPH.siege}<span><b>Siege mechs.</b> ${INFO.siege} Their shells also hit everything near where they land.</span></li>
-      <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
-    </ul>
-    <p><b>Creatures.</b> Small dots are grazers: many, fast, they bite. Big discs are haulers: slow and armoured. Diamonds are tenders: they spit from a distance. Tap any of them to read about it.</p>
-    <p><b>To command:</b> tap your battalions, then tap the ground, an enemy or the nest. Mechs cannot fire while moving, and lost mechs do not come back.</p>
+    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, or after 20 minutes.</p>
+    <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
+    <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
+    <p><b>The map.</b> Two fingers scroll, a pinch zooms, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
+    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station.</p>
     <button id="go">Start</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
@@ -96,7 +123,7 @@ function showResult() {
   $('card').innerHTML = `
     <h1>${title}</h1>
     <p>${why} The battle lasted ${clock(battle.tick)}.</p>
-    <p>You kept <b>${kept} of ${mine.length}</b> battalions and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
+    <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
@@ -124,23 +151,54 @@ function updateTop() {
   const leftTicks = Math.max(0, battle.timeCap * TICK_HZ - battle.tick);
   $('clock').textContent = clock(leftTicks) + ' left';
   $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
+  const me = battle.sides[HUMAN];
+  $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${MAX_BATTALIONS} battalions`;
 }
 
 function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }
 
+function setBottom(html) { if (html !== lastHtml) { lastHtml = html; $('bottom').innerHTML = html; } }
+const btn = (act, arg, title, sub, cls = '') => `<button data-act="${act}" data-arg="${arg}" class="${cls}"><b>${title}</b><small>${sub}</small></button>`;
+const roman = n => 'I'.repeat(n);
+const postName = p => POST_KINDS[p.kind].name;
+
+function postPanel(p) {
+  const K = POST_KINDS[p.kind], me = battle.sides[HUMAN];
+  const close = btn('close', '', 'Close', 'back', 'none');
+  if (p.owner !== HUMAN) {
+    const who = p.owner < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
+    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
+  }
+  if (K.builds) {
+    const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
+    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}: ${Math.ceil(p.build.ticks / TICK_HZ)} s.` : `You have ${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
+    return `<b>${K.name}</b> · build a battalion <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
+  }
+  if (K.research) {
+    const row = Object.keys(TECH).map(t => {
+      const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
+      return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
+    }).join('');
+    return `<b>${K.name}</b> · research <span class="go">applies to every battalion at once</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each.</div>`;
+  }
+  return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
+}
+
 function updateBottom() {
-  const b = $('bottom');
-  if (!battle) { b.innerHTML = ''; return; }
+  if (!battle) { setBottom(''); return; }
   const ids = liveSel();
   if (!ids.length) {
-    const u = battle.units[inspected];
-    if (u && u.alive) {
+    const u = battle.units[inspected], p = battle.posts[panelPost];
+    if (p) setBottom(postPanel(p));
+    else if (u && u.alive) {
       const T = TYPES[u.type];
-      b.innerHTML = T.structure
+      setBottom(T.structure
         ? `<b>The nest</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${INFO[u.type]}</div>`
-        : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`;
+        : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`);
     } else {
-      b.innerHTML = '<b>Your move.</b> Tap your blue battalions to select them.<div class="info">Tap several, or drag a box around them, to move them together. Double-tap one to pick all of its kind.</div>';
+      const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
+      const row = mine.map(q => btn('post', q.id, postName(q), POST_KINDS[q.kind].builds ? 'build' : 'research')).join('');
+      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">Two fingers scroll the map, a pinch zooms. Take stations to earn supplies.</div>`);
     }
     return;
   }
@@ -155,27 +213,62 @@ function updateBottom() {
     head = `<b>${ids.length} battalions selected</b>`;
     info = Object.entries(kinds).map(([t, n]) => `${n} × ${TYPES[t].name.toLowerCase()}`).join(', ') + '. Tap one again to drop it.';
   }
-  const go = paused ? 'Paused: resume to give orders.' : 'Now tap the ground, or tap an enemy to attack it.';
-  b.innerHTML = `${head} <span class="go">${go}</span>
+  // Refit: offered when any selected battalion is damaged; says why not when it cannot be done.
+  const hurt = ids.map(id => battle.units[id]).filter(u => refitCost(battle, u) > 0);
+  let foot = `<div class="info">${info}</div>`;
+  if (hurt.length) {
+    const ready = hurt.filter(u => !whyNotRefit(battle, u));
+    const cost = (ready.length ? ready : hurt).reduce((n, u) => n + refitCost(battle, u), 0);
+    foot = ready.length
+      ? `<button data-act="refit" class="wide buy"><b>Refit</b> · replace losses and repair armour · ${cost} supplies</button>`
+      : `<div class="info">Refit (${cost} supplies): ${whyNotRefit(battle, hurt[0])}</div>`;
+  }
+  const go = paused ? 'Paused: resume to give orders.' : 'Now tap the ground, an enemy or a station.';
+  setBottom(`${head} <span class="go">${go}</span>
     <div class="modes">
-      <button id="mAdv" class="${march ? '' : 'on'}"><b>Advance</b><small>fight on the way</small></button>
-      <button id="mMar" class="${march ? 'on' : ''}"><b>March</b><small>don't stop to fight</small></button>
-      <button id="mStop" class="stop"><b>Stop</b><small>${ids.every(id => battle.units[id].type === 'siege') ? 'set up' : 'stay here'}</small></button>
-      <button id="mNone" class="none"><b>Deselect</b><small>no order</small></button>
-    </div>
-    <div class="info">${info}</div>`;
-  $('mAdv').onclick = () => { march = false; updateBottom(); };
-  $('mMar').onclick = () => { march = true; updateBottom(); };
-  $('mNone').onclick = () => { sel = []; march = false; updateBottom(); };
-  $('mStop').onclick = () => {
-    if (paused) { toast('Paused. Resume to give orders.'); return; }
+      ${btn('adv', '', 'Advance', 'fight on the way', march ? '' : 'on')}
+      ${btn('mar', '', 'March', "don't stop to fight", march ? 'on' : '')}
+      ${btn('stop', '', 'Stop', ids.every(id => battle.units[id].type === 'siege') ? 'set up' : 'stay here', 'stop')}
+      ${btn('none', '', 'Deselect', 'no order', 'none')}
+    </div>${foot}`);
+}
+
+// Every button in the bottom panel acts the moment it is touched. (The panel is
+// redrawn as numbers change, and a slower tap could land on a replaced button.)
+function act(a, arg) {
+  const blocked = () => { if (paused) toast('Paused. Resume to give orders.'); return paused; };
+  if (a === 'adv') march = false;
+  else if (a === 'mar') march = true;
+  else if (a === 'none') { sel = []; march = false; }
+  else if (a === 'close') panelPost = null;
+  else if (a === 'post') { const p = battle.posts[+arg]; panelPost = p.id; inspected = null; lookAt(p.x, p.y); }
+  else if (a === 'stop') {
+    if (blocked()) return;
     for (const id of liveSel()) {
       outbox.push({ side: HUMAN, unit: id, kind: 'stop' });
       effects.push({ kind: 'march', x: battle.units[id].x, y: battle.units[id].y, t: performance.now() });
     }
-    sel = []; march = false; updateBottom();
-  };
+    sel = []; march = false;
+  } else if (a === 'refit') {
+    if (blocked()) return;
+    for (const id of liveSel()) if (!whyNotRefit(battle, battle.units[id])) outbox.push({ side: HUMAN, kind: 'refit', unit: id });
+  } else if (a === 'build') {
+    if (blocked()) return;
+    const why = whyNotBuild(battle, HUMAN, panelPost, arg);
+    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'build', post: panelPost, type: arg });
+  } else if (a === 'tech') {
+    if (blocked()) return;
+    const why = whyNotResearch(battle, HUMAN, arg);
+    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'research', tech: arg });
+  }
+  updateBottom();
 }
+$('bottom').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || phase !== 'playing') return;
+  e.preventDefault();
+  act(b.dataset.act, b.dataset.arg);
+});
 
 $('pause').onclick = () => {
   if (phase !== 'playing') return;
@@ -207,6 +300,37 @@ function pickAt(w, side) {
   return best && { u: best, d: bd };
 }
 const pick = (w, side) => { const p = pickAt(w, side); return p ? p.u : null; };
+function postAt(w) {
+  let best = null, bd = Math.max(7, 24 / view.sc);
+  for (const p of battle.posts) { const d = Math.hypot(p.x - w.x, p.y - w.y); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+
+// Two fingers on the map: drag to scroll, pinch to zoom. Whatever the first finger started is dropped.
+function startGesture() {
+  if (drag && !drag.had) sel = sel.filter(id => id !== drag.id);
+  drag = press = null; mmDrag = false;
+  const [a, b] = [...touches.values()];
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  gesture = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, sc0: view.sc, w: worldOf(mid) };
+  updateBottom();
+}
+function moveGesture() {
+  const [a, b] = [...touches.values()];
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  view.sc = clamp(gesture.sc0 * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d0, view.min, view.max);
+  // keep the map point that was between the fingers between the fingers
+  view.cx = gesture.w.x - (mid.x - view.w / 2) / view.sc;
+  view.cy = gesture.w.y - (mid.y - view.h / 2) / view.sc;
+  clampCam();
+}
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const l = local(e), w = worldOf(l);
+  view.sc = clamp(view.sc * Math.exp(-e.deltaY / 400), view.min, view.max);
+  view.cx = w.x - (l.x - view.w / 2) / view.sc; view.cy = w.y - (l.y - view.h / 2) / view.sc;
+  clampCam();
+}, { passive: false });
 
 function issue(w, forceMarch = false) {
   const ids = liveSel();
@@ -237,8 +361,15 @@ function issue(w, forceMarch = false) {
 canvas.addEventListener('pointerdown', e => {
   if (phase !== 'playing') return;
   e.preventDefault();
-  const w = toWorld(e), now = performance.now();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
+  const l = local(e);
+  touches.set(e.pointerId, l);
+  if (touches.size >= 2) { startGesture(); return; }
+  if (swallow) return;
+  const mr = miniRect();
+  if (l.x >= mr.x - 4 && l.y <= mr.y + mr.h + 4) { mmDrag = true; lookFromMini(l); return; }
+  for (const a of alerts.values()) if (a.sx !== undefined && Math.hypot(a.sx - l.x, a.sy - l.y) < 28) { lookAt(a.x, a.y); swallow = true; return; }
+  const w = toWorld(e), now = performance.now();
   let mine = pick(w, HUMAN);
   if (mine && liveSel().length) {
     // With battalions already selected, a tap that lands on or right beside a creature is an attack order, even inside one of your own circles.
@@ -246,7 +377,7 @@ canvas.addEventListener('pointerdown', e => {
     if (foe && foe.d <= Math.max(2.5, 16 / view.sc)) mine = null;
   }
   if (mine) {
-    inspected = null;
+    inspected = null; panelPost = null;
     const had = sel.includes(mine.id);
     if (lastTap.id === mine.id && now - lastTap.t < 380) {
       // double-tap: every battalion of this kind
@@ -265,6 +396,9 @@ canvas.addEventListener('pointerdown', e => {
   press = { sx: e.clientX, sy: e.clientY, w0: w, w, t: now, box: false, hasSel: liveSel().length > 0 };
 });
 canvas.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
+  if (gesture) { if (touches.size >= 2) moveGesture(); return; }
+  if (mmDrag) { lookFromMini(local(e)); return; }
   if (drag) {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 14) drag.moved = true;
     drag.w = toWorld(e);
@@ -276,6 +410,10 @@ canvas.addEventListener('pointermove', e => {
 });
 function endPointer(e) {
   const up = e.type === 'pointerup';
+  touches.delete(e.pointerId);
+  if (gesture) { if (touches.size < 2) { gesture = null; swallow = touches.size > 0; } return; }
+  if (swallow) { if (!touches.size) swallow = false; drag = press = null; return; }
+  if (mmDrag) { mmDrag = false; return; }
   if (drag) {
     const d = drag; drag = null;
     if (d.moved && up) issue(toWorld(e));
@@ -288,10 +426,14 @@ function endPointer(e) {
     if (p.box) {
       const x0 = Math.min(p.w0.x, w.x), x1 = Math.max(p.w0.x, w.x), y0 = Math.min(p.w0.y, w.y), y1 = Math.max(p.w0.y, w.y);
       sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1).map(u => u.id);
-      inspected = null;
+      inspected = null; if (sel.length) panelPost = null;
       updateBottom();
     } else if (p.hasSel) issue(w, performance.now() - p.t >= HOLD_MS);
-    else { const foe = pick(w, FOE); inspected = foe ? foe.id : null; updateBottom(); }
+    else {
+      const foe = pick(w, FOE), post = foe ? null : postAt(w);
+      inspected = foe ? foe.id : null; panelPost = post ? post.id : null;
+      updateBottom();
+    }
   }
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -314,6 +456,20 @@ function tick() {
       if (u.side === HUMAN) toast(`Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
       if (inspected === u.id) inspected = null;
       updateBottom();
+    } else if (ev.type === 'captured') {
+      const p = battle.posts[ev.post], K = POST_KINDS[p.kind];
+      if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
+      else if (ev.from === HUMAN) { toast(`The creatures took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
+      updateBottom();
+    } else if (ev.type === 'built' && ev.side === HUMAN) {
+      const u = battle.units[ev.unit];
+      toast(`New ${TYPES[ev.unitType].name.toLowerCase()} ready at the ${postName(battle.posts[ev.post]).toLowerCase()}`);
+      ping('b' + u.id, u.x, u.y, COLORS[HUMAN]);
+    } else if (ev.type === 'research' && ev.side === HUMAN) {
+      toast(`${TECH[ev.tech].name} ${roman(ev.level)} researched: +${Math.round(TECH[ev.tech].per * 100 * ev.level)}% ${TECH[ev.tech].what}`);
+    } else if (ev.type === 'refit' && ev.side === HUMAN) {
+      const u = battle.units[ev.unit];
+      effects.push({ kind: 'go', x: u.x, y: u.y, t: now });
     } else if (ev.type === 'over') {
       phase = 'over';
       setTimeout(showResult, 900);
@@ -322,14 +478,17 @@ function tick() {
   // Alerts stand in for the auto-pause: say when something needs attention.
   for (const u of battle.units) {
     if (!u.alive || u.side !== HUMAN) continue;
+    if (u.lastHitTick === battle.tick) ping('u' + u.id, u.x, u.y, '#ff5a4d');
     const key = u.id, since = battle.tick - (lastAlert[key] ?? -9999);
     if (since < 8 * TICK_HZ) continue;
     if (u.hitSide >= 1) { lastAlert[key] = battle.tick; toast(`Your ${TYPES[u.type].name.toLowerCase()} are being hit from ${u.hitSide === 2 ? 'behind' : 'the side'}`); }
     else if (u.type === 'siege' && battle.tick - u.lastHitTick <= 1 && u.target < 0) { lastAlert[key] = battle.tick; toast('Your siege mechs are under attack and cannot fire back'); }
   }
   if (battle.tick % 5 === 0) updateTop();
-  if (battle.tick % 10 === 0 && inspected != null && !sel.length) updateBottom();
+  if (battle.tick % 5 === 0) updateBottom();
 }
+// Marks a place that needs attention: flashes on the mini-map, and shows as an arrow at the screen edge when it is out of view.
+function ping(key, x, y, col) { const a = alerts.get(key) || {}; alerts.set(key, Object.assign(a, { x, y, col, t: performance.now() })); }
 
 // ---------- drawing ----------
 function drawMech(type, mx, my, set) {
@@ -351,7 +510,7 @@ const mechAt = m => ({ x: m.px + (m.x - m.px) * alpha, y: m.py + (m.y - m.py) * 
 
 function drawUnit(u, x, y, f, now) {
   const T = TYPES[u.type], col = COLORS[u.side];
-  const shieldPct = T.shield ? u.shield / T.shield : 0;
+  const shieldPct = T.shield ? Math.min(1, u.shield / maxShield(battle, u)) : 0;
   const hpPct = u.hp / (T.models * T.hpPer);
 
   if (T.structure) {
@@ -393,7 +552,7 @@ function drawUnit(u, x, y, f, now) {
   ctx.globalAlpha = 1;
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
-  const per = T.shield / T.models;
+  const per = maxShield(battle, u) / T.models;
   for (const m of u.models) {
     if (!m.alive) continue;
     const q = mechAt(m);
@@ -404,7 +563,7 @@ function drawUnit(u, x, y, f, now) {
     if (u.type === 'line') { ctx.globalAlpha = 0.95; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.arc(0, 0, 2.3, -0.95, 0.95); ctx.stroke(); }      // each one's own shield wall
     ctx.restore();
     if (m.shield > 1) {
-      ctx.strokeStyle = '#cfefff'; ctx.lineWidth = 0.25; ctx.globalAlpha = 0.25 + 0.6 * (m.shield / per);
+      ctx.strokeStyle = '#cfefff'; ctx.lineWidth = 0.25; ctx.globalAlpha = 0.25 + 0.6 * Math.min(1, m.shield / per);
       ctx.beginPath(); ctx.arc(q.x, q.y, T.modelR + 0.5, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -429,10 +588,10 @@ function drawUnit(u, x, y, f, now) {
 
 function draw(now) {
   frameNo++;
-  const { sc, ox, oy, dpr } = view;
+  const { sc, dpr } = view;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.translate(ox, oy); ctx.scale(sc, sc);
+  ctx.translate(view.w / 2 - view.cx * sc, view.h / 2 - view.cy * sc); ctx.scale(sc, sc);
 
   // ground
   ctx.fillStyle = '#2b1c16'; ctx.fillRect(0, 0, MAP.w, MAP.h);
@@ -443,6 +602,32 @@ function draw(now) {
     ctx.strokeStyle = '#6b4b39'; ctx.lineWidth = 0.4; ctx.stroke();
     ctx.fillStyle = '#8c6a55'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('high ground', r.x, r.y + 1);
+  }
+
+  // stations: a ring to stand in, a building, a label that stays readable when zoomed out
+  for (const p of battle.posts) {
+    const K = POST_KINDS[p.kind], col = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
+    ctx.fillStyle = col; ctx.globalAlpha = 0.07; ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = 0.4; ctx.setLineDash([1.5, 1.5]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    if (p.prog > 0 && p.by >= 0) {
+      ctx.strokeStyle = COLORS[p.by]; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.prog); ctx.stroke();
+    }
+    if (panelPost === p.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS + 1.6, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = '#1a1512'; ctx.strokeStyle = col; ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    if (p.kind === 'pump') ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+    else if (p.kind === 'lab') { ctx.moveTo(p.x, p.y - 4.4); ctx.lineTo(p.x + 4.2, p.y + 3.2); ctx.lineTo(p.x - 4.2, p.y + 3.2); ctx.closePath(); }
+    else if (p.kind === 'foundry') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(p.x + Math.cos(a) * 4.2, p.y + Math.sin(a) * 4.2); } ctx.closePath(); }
+    else ctx.rect(p.x - 4, p.y - 4, 8, 8);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2); ctx.fill();
+    const fs = Math.max(2.8, 10 / sc);
+    ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+    const label = p.build ? `${K.name.toUpperCase()} · building ${Math.ceil(p.build.ticks / TICK_HZ)}s` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
+    ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
+    ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
   }
 
   const pos = u => ({
@@ -584,6 +769,51 @@ function draw(now) {
     }
     ctx.globalAlpha = 1;
   }
+  drawOverlay(now);
+}
+
+// Drawn in screen pixels on top of the map: edge arrows and the mini-map.
+function drawOverlay(now) {
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  const mr = miniRect();
+  for (const [key, a] of alerts) {
+    const age = now - a.t;
+    if (age > 3500) { alerts.delete(key); continue; }
+    const s = screenOf(a);
+    a.sx = a.sy = undefined;
+    if (s.x > 0 && s.x < view.w && s.y > 0 && s.y < view.h) continue;          // in view: nothing to point at
+    const x = clamp(s.x, 22, view.w - 22), y = clamp(s.y, 22, view.h - 22), ang = Math.atan2(s.y - y, s.x - x);
+    a.sx = x; a.sy = y;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 130);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.globalAlpha = 0.55 + 0.45 * pulse; ctx.fillStyle = a.col; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-8, -12); ctx.lineTo(-3, 0); ctx.lineTo(-8, 12); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
+  const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
+  for (const p of battle.posts) {
+    ctx.fillStyle = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
+    ctx.fillRect(mx(p) - 3, my(p) - 3, 6, 6);
+    ctx.fillStyle = '#0b0e13'; ctx.fillRect(mx(p) - 1.2, my(p) - 1.2, 2.4, 2.4);
+  }
+  for (const u of battle.units) {
+    if (!u.alive) continue;
+    ctx.fillStyle = COLORS[u.side];
+    const r = TYPES[u.type].structure ? 4 : u.side === HUMAN ? 2 : 1.4;
+    ctx.beginPath(); ctx.arc(mx(u), my(u), r, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const a of alerts.values()) {
+    const k = ((now - a.t) % 700) / 700;
+    ctx.strokeStyle = a.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mx(a), my(a), 2 + k * 7, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  const vw = view.w / view.sc, vh = view.h / view.sc;
+  ctx.save(); ctx.beginPath(); ctx.rect(mr.x, mr.y, mr.w, mr.h); ctx.clip();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(mr.x + (view.cx - vw / 2) * mr.k, mr.y + (view.cy - vh / 2) * mr.k, vw * mr.k, vh * mr.k);
+  ctx.restore();
+  ctx.strokeStyle = '#3b4a63'; ctx.lineWidth = 1; ctx.strokeRect(mr.x - 0.5, mr.y - 0.5, mr.w + 1, mr.h + 1);
 }
 
 function frame(now) {
@@ -627,6 +857,6 @@ checkVersion();
 
 // Small hook so a browser console (or an automated check) can inspect the battle.
 window.__rts = {
-  get battle() { return battle; }, get phase() { return phase; }, get version() { return loadedVersion; }, checkVersion,
+  get battle() { return battle; }, get view() { return view; }, act, lookAt, screenOf, miniRect, get sel() { return sel; }, get outbox() { return outbox; }, get phase() { return phase; }, get version() { return loadedVersion; }, checkVersion,
   advance(n) { for (let i = 0; i < n && phase === 'playing'; i++) tick(); },
 };

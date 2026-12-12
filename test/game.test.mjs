@@ -1,0 +1,164 @@
+// The economy: stations, supplies, building, research, refits, and the bigger map.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createBattle, createGame, step, fingerprint, modelDamage, maxShield, speedOf, aliveModels, battalions, refitCost,
+  whyNotBuild, whyNotResearch, whyNotRefit,
+  TYPES, TICK_HZ, GAME_MAP, POST_KINDS, COST, TECH, CAPTURE_TIME, BUILD_TIME, MAX_BATTALIONS, FEED_STEP, SPAWN_EVERY,
+} from '../public/game/sim.mjs';
+import { createSwarm } from '../public/game/swarm.mjs';
+
+const run = (s, seconds, orders = () => []) => { for (let i = 0; i < seconds * TICK_HZ && s.winner === null; i++) step(s, orders(s)); return s; };
+// A quiet map: my battalions where I put them, a nest far away that never gets to produce.
+function quiet({ mine = [{ type: 'line', x: 50, y: 250 }], foes = [], posts = [], supplies = 0 } = {}) {
+  const s = createBattle({ armies: [mine, [{ type: 'nest', x: 100, y: 20 }, ...foes]], map: GAME_MAP, posts, supplies, timeCap: 3600 });
+  s.units.find(u => u.type === 'nest').spawnTick = 1e9;
+  return s;
+}
+
+test('the game map is bigger than one screen and units can use all of it', () => {
+  const s = createGame({ seed: 3 });
+  assert.deepEqual(s.map, GAME_MAP);
+  assert.ok(s.map.w >= 200 && s.map.h >= 300);
+  const q = quiet();
+  run(q, 60, st => (st.tick === 0 ? [{ side: 0, unit: 0, kind: 'move', x: 190, y: 300 }] : []));
+  assert.ok(q.units[0].x > 150, 'walked past the old 100-wide map');
+});
+
+test('the same seed and orders give the same game, supplies and stations included', () => {
+  const play = () => {
+    const s = createGame({ seed: 11 }), swarm = createSwarm(1);
+    for (let i = 0; i < 90 * TICK_HZ; i++) {
+      const mine = i === 5 ? s.units.filter(u => u.side === 0).map(u => ({ side: 0, unit: u.id, kind: 'advance', x: 45, y: 232 })) : [];
+      if (i === 40) mine.push({ side: 0, kind: 'build', post: 0, type: 'flanker' });
+      step(s, [...mine, ...swarm(s)]);
+    }
+    return fingerprint(s);
+  };
+  assert.equal(play(), play());
+});
+
+test('standing alone on a station takes it; a creature nearby stops that', () => {
+  const posts = [{ kind: 'pump', x: 50, y: 250, owner: 1 }];
+  const s = quiet({ posts });
+  run(s, CAPTURE_TIME - 1);
+  assert.equal(s.posts[0].owner, 1, 'not yet');
+  assert.ok(s.posts[0].prog > 0.8);
+  let took = false;
+  for (let i = 0; i < 2 * TICK_HZ; i++) { step(s); if (s.events.some(e => e.type === 'captured' && e.side === 0)) took = true; }
+  assert.equal(s.posts[0].owner, 0);
+  assert.ok(took, 'announced');
+
+  const c = quiet({ posts, mine: [{ type: 'siege', x: 50, y: 250 }], foes: [{ type: 'hauler', x: 56, y: 250 }] });
+  run(c, 3);      // siege mechs cannot hit anything this close, so the hauler stays
+  assert.equal(c.posts[0].prog, 0, 'contested: no progress');
+});
+
+test('a station left alone part-way goes back to its owner', () => {
+  const s = quiet({ posts: [{ kind: 'pump', x: 50, y: 250, owner: 1 }] });
+  run(s, 4);
+  assert.ok(s.posts[0].prog > 0.4);
+  run(s, 20, st => (st.units[0].order ? [] : [{ side: 0, unit: 0, kind: 'move', x: 120, y: 250 }]));
+  assert.equal(s.posts[0].prog, 0);
+  assert.equal(s.posts[0].owner, 1);
+});
+
+test('stations pay supplies to whoever holds them', () => {
+  const s = quiet({ posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 200, owner: 1 }] });
+  run(s, 10);
+  const want = (POST_KINDS.base.income + POST_KINDS.pump.income) * 10;
+  assert.ok(Math.abs(s.sides[0].res - want) < 0.01, `got ${s.sides[0].res}, wanted ${want}`);
+  assert.equal(s.sides[0].income, POST_KINDS.base.income + POST_KINDS.pump.income);
+});
+
+test('building costs supplies, takes time, and is refused when it should be', () => {
+  const posts = [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 250, owner: 0 }, { kind: 'foundry', x: 150, y: 150, owner: 1 }];
+  const s = quiet({ posts, supplies: COST.line + 10 });
+  assert.match(whyNotBuild(s, 0, 1, 'line'), /cannot build/);
+  assert.match(whyNotBuild(s, 0, 2, 'line'), /do not hold/);
+  assert.match(whyNotBuild(s, 0, 0, 'siege'), /Not enough/);
+  assert.equal(whyNotBuild(s, 0, 0, 'line'), '');
+  step(s, [{ side: 0, kind: 'build', post: 0, type: 'line' }, { side: 1, kind: 'build', post: 0, type: 'line' }]);
+  assert.ok(s.sides[0].res < 12, 'paid once');
+  assert.equal(battalions(s, 0), 2, 'the one being built counts');
+  assert.match(whyNotBuild(s, 0, 0, 'flanker'), /Already building/);
+  run(s, BUILD_TIME - 1);
+  assert.equal(s.units.filter(u => u.side === 0).length, 1);
+  run(s, 1.5);
+  const built = s.units.filter(u => u.side === 0);
+  assert.equal(built.length, 2);
+  assert.equal(built[1].type, 'line');
+  assert.ok(Math.hypot(built[1].x - 50, built[1].y - 250) < 30, 'appears beside the station');
+});
+
+test('no more than the battalion limit', () => {
+  const mine = Array.from({ length: MAX_BATTALIONS }, (_, i) => ({ type: 'flanker', x: 20 + i * 20, y: 280 }));
+  const s = quiet({ mine, posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }], supplies: 1000 });
+  assert.match(whyNotBuild(s, 0, 0, 'line'), /already have/);
+  step(s, [{ side: 0, kind: 'build', post: 0, type: 'line' }]);
+  assert.equal(s.posts[0].build, null);
+});
+
+test('research needs a lab and makes every battalion better', () => {
+  const s = quiet({ posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'lab', x: 150, y: 250, owner: 1 }], supplies: 2000 });
+  assert.match(whyNotResearch(s, 0, 'weapons'), /lab/);
+  step(s, [{ side: 0, kind: 'research', tech: 'weapons' }]);
+  assert.equal(s.sides[0].tech.weapons, 0);
+  s.posts[1].owner = 0;
+  const u = s.units[0], foe = s.units.find(x => x.type === 'nest');
+  const before = { dmg: modelDamage(s, u, u.models[0], foe, foe.models[0]).dmg, shield: maxShield(s, u), speed: speedOf(s, u) };
+  step(s, ['weapons', 'shields', 'engines'].map(tech => ({ side: 0, kind: 'research', tech })));
+  assert.ok(Math.abs(modelDamage(s, u, u.models[0], foe, foe.models[0]).dmg / before.dmg - (1 + TECH.weapons.per)) < 1e-9);
+  assert.ok(Math.abs(maxShield(s, u) / before.shield - (1 + TECH.shields.per)) < 1e-9);
+  assert.ok(Math.abs(speedOf(s, u) / before.speed - (1 + TECH.engines.per)) < 1e-9);
+  assert.ok(Math.abs(2000 - s.sides[0].res - (TECH.weapons.costs[0] + TECH.shields.costs[0] + TECH.engines.costs[0])) < 5);
+  run(s, 20);
+  assert.ok(u.shield > before.shield + 1, 'shields fill up to the new maximum');
+  step(s, [{ side: 0, kind: 'research', tech: 'weapons' }]);
+  assert.match(whyNotResearch(s, 0, 'weapons'), /Fully/);
+});
+
+test('a refit at a station brings back lost mechs; elsewhere or under fire it is refused', () => {
+  const s = quiet({ mine: [{ type: 'line', x: 50, y: 262 }, { type: 'line', x: 150, y: 100 }], posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }], supplies: 500 });
+  for (const u of s.units.filter(x => x.side === 0)) { u.models[0].alive = false; u.models[0].hp = 0; u.models[1].hp = 40; u.hp = 440; }
+  const [near, far] = s.units;
+  assert.equal(refitCost(s, near), Math.round(COST.line * 0.6 * (160 / 600)));
+  assert.match(whyNotRefit(s, far), /landing site or a foundry/);
+  near.lastHitTick = s.tick;
+  assert.match(whyNotRefit(s, near), /under fire/);
+  near.lastHitTick = -9999;
+  assert.equal(whyNotRefit(s, near), '');
+  const cost = refitCost(s, near);
+  step(s, [{ side: 0, kind: 'refit', unit: near.id }, { side: 0, kind: 'refit', unit: far.id }]);
+  assert.equal(aliveModels(near), 6);
+  assert.equal(near.hp, 600);
+  assert.equal(aliveModels(far), 5);
+  assert.ok(Math.abs(500 - s.sides[0].res - cost) < 1, 'paid for one refit only');
+});
+
+test('every station the creatures lose slows the nest', () => {
+  const s = createGame({ seed: 5 });
+  const nest = s.units.find(u => u.type === 'nest');
+  const next = () => { nest.spawnTick = 1; step(s); return nest.spawnTick / TICK_HZ; };
+  assert.equal(next(), SPAWN_EVERY);
+  s.posts[1].owner = 0; s.posts[3].owner = 0;
+  assert.equal(next(), SPAWN_EVERY + 2 * FEED_STEP);
+});
+
+test('the swarm guards its stations and sends packs to take back a lost one', () => {
+  const s = createGame({ seed: 7 }), swarm = createSwarm(1);
+  const post = s.posts[3];                                   // the foundry in the middle
+  const guards = s.units.filter(u => u.side === 1 && Math.hypot(u.x - post.x, u.y - post.y) < 14).map(u => u.id);
+  run(s, 20, st => swarm(st));
+  for (const id of guards) assert.ok(Math.hypot(s.units[id].x - post.x, s.units[id].y - post.y) < 16, 'garrison stays put');
+  for (const id of guards) for (const m of s.units[id].models) { m.alive = false; m.hp = 0; }
+  post.owner = 0;
+  run(s, 120, st => swarm(st));
+  assert.equal(post.owner, 1, 'taken back');
+});
+
+test('doing nothing in the full game never wins', () => {
+  const s = createGame({ seed: 2 }), swarm = createSwarm(1);
+  while (s.winner === null) step(s, swarm(s));
+  assert.equal(s.winner, 1);
+});

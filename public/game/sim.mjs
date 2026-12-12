@@ -36,6 +36,34 @@ export const SPAWN_FIRST = 12;          // seconds before the first one
 export const SPAWN_CAP = 80;            // a nest stops producing while its side has this many creatures alive
 export const NEST_TIME_CAP = 12 * 60;   // an attack on a nest fails if the nest still stands after this long
 
+// ---- the economy (only in battles that have stations; see createGame)
+export const GAME_MAP = { w: 200, h: 320 };
+export const GAME_TIME_CAP = 20 * 60;
+export const GAME_SPAWN_CAP = 120;
+export const START_SUPPLIES = 100;
+export const POST_RADIUS = 12;          // stand inside this to capture a station
+export const CAPTURE_TIME = 8;          // seconds alone on a station before it changes hands
+export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
+export const MAX_BATTALIONS = 8;
+export const BUILD_TIME = 12;           // seconds to build a battalion
+export const REFIT_RADIUS = 16;         // a battalion this close to a station that builds can be refitted
+export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
+export const REFIT_PRICE = 0.6;         // refitting costs this share of a new battalion, in proportion to what is missing
+export const COST = { line: 180, siege: 240, flanker: 140 };
+// What each kind of station gives the side that holds it. `income` is supplies per second.
+export const POST_KINDS = {
+  base: { name: 'Landing site', income: 1.5, builds: true },
+  pump: { name: 'Extractor', income: 2 },
+  foundry: { name: 'Foundry', income: 0.5, builds: true },
+  lab: { name: 'Lab', income: 0.5, research: true },
+};
+// Research: each level costs the next entry in `costs` and adds `per` to the multiplier.
+export const TECH = {
+  weapons: { name: 'Weapons', costs: [150, 250], per: 0.15, what: 'damage' },
+  shields: { name: 'Shields', costs: [150, 250], per: 0.3, what: 'shield strength' },
+  engines: { name: 'Engines', costs: [120, 200], per: 0.15, what: 'speed' },
+};
+
 const DEG = Math.PI / 180;
 
 // flank multipliers: [front, side, rear]. `form` = each mech's place, x forward, y to the right.
@@ -159,11 +187,49 @@ export function createNestBattle({ seed = 1 } = {}) {
   return createBattle({ seed, armies: [DEFAULT_ARMY, NEST_ARMY], timeCap: NEST_TIME_CAP });
 }
 
-export function createBattle({ seed = 1, armies, timeCap = TIME_CAP } = {}) {
+// The game proper: a map four screens big, your landing site at the bottom, the
+// nest at the top, and five old terraforming stations in between. Stations pay
+// supplies to whoever holds them; the creatures hold them all at the start, and
+// every one they hold keeps the nest producing faster.
+const GAME_POSTS = [
+  { kind: 'base', x: 100, y: 292, owner: 0 },
+  { kind: 'pump', x: 45, y: 228, owner: 1 },
+  { kind: 'lab', x: 156, y: 214, owner: 1 },
+  { kind: 'foundry', x: 100, y: 158, owner: 1 },
+  { kind: 'pump', x: 40, y: 104, owner: 1 },
+  { kind: 'pump', x: 162, y: 96, owner: 1 },
+];
+const GAME_MECHS = [
+  { type: 'line', x: 85, y: 268 }, { type: 'line', x: 115, y: 268 },
+  { type: 'siege', x: 88, y: 284 }, { type: 'siege', x: 112, y: 284 },
+  { type: 'flanker', x: 64, y: 278 }, { type: 'flanker', x: 136, y: 278 },
+];
+const GAME_CREATURES = [
+  { type: 'nest', x: 100, y: 24 },
+  { type: 'grazer', x: 80, y: 45 }, { type: 'grazer', x: 100, y: 49 }, { type: 'grazer', x: 120, y: 45 },
+  { type: 'tender', x: 90, y: 39 }, { type: 'hauler', x: 110, y: 39 }, { type: 'grazer', x: 100, y: 37 },
+  // garrisons
+  { type: 'grazer', x: 45, y: 228 }, { type: 'grazer', x: 156, y: 214 },
+  { type: 'grazer', x: 100, y: 160 }, { type: 'tender', x: 100, y: 150 },
+  { type: 'grazer', x: 40, y: 106 }, { type: 'hauler', x: 40, y: 96 },
+  { type: 'grazer', x: 162, y: 98 }, { type: 'hauler', x: 162, y: 88 },
+];
+const GAME_RIDGES = [{ x: 70, y: 196, r: 13 }, { x: 138, y: 168, r: 12 }, { x: 62, y: 142, r: 12 }, { x: 128, y: 82, r: 13 }, { x: 100, y: 246, r: 11 }];
+
+export function createGame({ seed = 1 } = {}) {
+  return createBattle({
+    seed, armies: [GAME_MECHS, GAME_CREATURES], timeCap: GAME_TIME_CAP, map: GAME_MAP, ridges: GAME_RIDGES,
+    posts: GAME_POSTS, supplies: START_SUPPLIES, spawnCap: GAME_SPAWN_CAP,
+  });
+}
+
+export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, posts = [], supplies = 0, spawnCap = 0 } = {}) {
   const state = {
-    tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap,
-    sides: [{ id: 0 }, { id: 1 }],
-    ridges: [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
+    tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
+    map: { w: map.w, h: map.h },
+    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, tech: { weapons: 0, shields: 0, engines: 0 } })),
+    ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
+    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, by: -1, prog: 0, build: null })),
     units: [],
   };
   const bottom = (armies && armies[0]) || DEFAULT_ARMY;
@@ -179,10 +245,130 @@ export function aliveModels(u) { let n = 0; for (const m of u.models) if (m.aliv
 export function onRidge(state, p) { return state.ridges.some(r => Math.hypot(p.x - r.x, p.y - r.y) <= r.r); }
 // How far a battalion engages from. For a swarm that is the distance at which its members break and run in.
 export function rangeOf(state, u) { const T = TYPES[u.type]; return (T.reach || T.range) * (onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
+// Research multipliers for the side a battalion belongs to.
+const tech = (state, side) => state.sides[side].tech;
+export function maxShield(state, u) { return TYPES[u.type].shield * (1 + TECH.shields.per * tech(state, u.side).shields); }
+export function speedOf(state, u) { return TYPES[u.type].speed * (1 + TECH.engines.per * tech(state, u.side).engines); }
 export function strength(state, side) {
   let s = 0;
-  for (const u of state.units) if (u.alive && u.side === side) s += (u.hp + u.shield) / (TYPES[u.type].models * TYPES[u.type].hpPer + TYPES[u.type].shield);
+  for (const u of state.units) if (u.alive && u.side === side) s += (u.hp + u.shield) / (TYPES[u.type].models * TYPES[u.type].hpPer + maxShield(state, u));
   return s;
+}
+
+// ---- the economy: everything a side can buy. Each `why...` returns '' when the
+// purchase is allowed, otherwise a short reason a person can read.
+export function battalions(state, side) {
+  let n = 0;
+  for (const u of state.units) if (u.alive && u.side === side && !TYPES[u.type].structure) n++;
+  for (const p of state.posts) if (p.build && p.owner === side) n++;
+  return n;
+}
+export function whyNotBuild(state, side, postId, type) {
+  const p = state.posts[postId];
+  if (!p || p.owner !== side) return 'You do not hold that station.';
+  if (!POST_KINDS[p.kind].builds) return 'That station cannot build.';
+  if (!COST[type]) return 'Unknown battalion.';
+  if (p.build) return 'Already building here.';
+  if (battalions(state, side) >= MAX_BATTALIONS) return `You already have ${MAX_BATTALIONS} battalions.`;
+  if (state.sides[side].res < COST[type]) return `Not enough supplies: needs ${COST[type]}.`;
+  return '';
+}
+export function techCost(state, side, name) {
+  const T = TECH[name];
+  return T ? T.costs[tech(state, side)[name]] : undefined;      // undefined once fully researched
+}
+export function whyNotResearch(state, side, name) {
+  if (!TECH[name]) return 'Unknown research.';
+  if (!state.posts.some(p => p.owner === side && POST_KINDS[p.kind].research)) return 'You need to hold a lab.';
+  const c = techCost(state, side, name);
+  if (c === undefined) return 'Fully researched.';
+  if (state.sides[side].res < c) return `Not enough supplies: needs ${c}.`;
+  return '';
+}
+export function refitCost(state, u) {
+  const T = TYPES[u.type];
+  if (!COST[u.type]) return 0;
+  const missing = 1 - u.hp / (T.models * T.hpPer);
+  return missing < 0.005 ? 0 : Math.max(5, Math.round(COST[u.type] * REFIT_PRICE * missing));
+}
+export function whyNotRefit(state, u) {
+  if (!u || !u.alive || !COST[u.type]) return 'Cannot be refitted.';
+  const cost = refitCost(state, u);
+  if (!cost) return 'Nothing to repair.';
+  if (!state.posts.some(p => p.owner === u.side && POST_KINDS[p.kind].builds && Math.hypot(p.x - u.x, p.y - u.y) <= REFIT_RADIUS)) return 'Take them to your landing site or a foundry.';
+  if (state.tick - u.lastHitTick <= REFIT_QUIET * TICK_HZ) return 'Not while under fire.';
+  if (state.sides[u.side].res < cost) return `Not enough supplies: needs ${cost}.`;
+  return '';
+}
+
+// Orders that belong to a side rather than a battalion. Applied at once.
+function sideOrder(state, o) {
+  const sd = state.sides[o.side];
+  if (!sd) return false;
+  if (o.kind === 'build') {
+    if (whyNotBuild(state, o.side, o.post, o.type)) return false;
+    sd.res -= COST[o.type];
+    state.posts[o.post].build = { type: o.type, ticks: BUILD_TIME * TICK_HZ };
+    return true;
+  }
+  if (o.kind === 'research') {
+    if (whyNotResearch(state, o.side, o.tech)) return false;
+    sd.res -= techCost(state, o.side, o.tech);
+    sd.tech[o.tech]++;
+    state.events.push({ type: 'research', side: o.side, tech: o.tech, level: sd.tech[o.tech] });
+    return true;
+  }
+  if (o.kind === 'refit') {
+    const u = state.units[o.unit];
+    if (!u || u.side !== o.side || whyNotRefit(state, u)) return false;
+    sd.res -= refitCost(state, u);
+    const T = TYPES[u.type];
+    let k = 0;
+    for (const m of u.models) {
+      const slot = slotPos(u, T.form[k++]);
+      if (!m.alive) Object.assign(m, { alive: true, x: slot.x, y: slot.y, px: slot.x, py: slot.y, f: u.facing, shield: 0, lastHit: state.tick, tu: -1, tm: -1 });
+      m.hp = T.hpPer;
+    }
+    refresh(u);
+    state.events.push({ type: 'refit', unit: u.id, side: u.side });
+    return true;
+  }
+  return false;
+}
+const SIDE_ORDERS = { build: 1, research: 1, refit: 1 };
+
+// Stations change hands, pay out, and finish what they are building.
+function economy(state) {
+  if (!state.posts.length) return;
+  for (const sd of state.sides) sd.income = 0;
+  for (const p of state.posts) {
+    const here = state.sides.map(() => false);
+    for (const u of state.units) if (u.alive && !TYPES[u.type].structure && Math.hypot(u.x - p.x, u.y - p.y) <= POST_RADIUS) here[u.side] = true;
+    const n = here.filter(Boolean).length, who = here.indexOf(true);
+    if (n === 1 && who !== p.owner) {
+      if (p.by !== who) { p.by = who; p.prog = 0; }
+      p.prog += DT / CAPTURE_TIME;
+      if (p.prog >= 1) {
+        state.events.push({ type: 'captured', post: p.id, side: who, from: p.owner });
+        p.owner = who; p.by = -1; p.prog = 0; p.build = null;
+      }
+    } else if (n !== 2 && p.prog > 0) {
+      p.prog = Math.max(0, p.prog - DT / CAPTURE_TIME);
+      if (!p.prog) p.by = -1;
+    }
+    if (p.owner < 0) continue;
+    const sd = state.sides[p.owner];
+    sd.income += POST_KINDS[p.kind].income;
+    if (p.build && --p.build.ticks <= 0) {
+      const type = p.build.type, away = p.owner === 0 ? 1 : -1;
+      p.build = null;
+      const u = makeUnit(state.units.length, p.owner, type, p.x + (rand(state) - 0.5) * 18, p.y + away * (POST_RADIUS + 4), -away * Math.PI / 2);
+      clampTo(state, u, TYPES[type].radius);
+      state.units.push(u);
+      state.events.push({ type: 'built', unit: u.id, side: u.side, unitType: type, post: p.id });
+    }
+  }
+  for (const sd of state.sides) sd.res += sd.income * DT;
 }
 
 // Which part of a target facing `facing` at `tp` is turned toward `ap`: 0 front, 1 side, 2 rear.
@@ -202,9 +388,9 @@ function validOrder(state, o) {
   return false;
 }
 
-function clampTo(p, r) {
-  p.x = Math.min(MAP.w - r, Math.max(r, p.x));
-  p.y = Math.min(MAP.h - r, Math.max(r, p.y));
+function clampTo(state, p, r) {
+  p.x = Math.min(state.map.w - r, Math.max(r, p.x));
+  p.y = Math.min(state.map.h - r, Math.max(r, p.y));
 }
 
 // Battalion-level "can I engage that battalion", measured anchor to anchor.
@@ -336,9 +522,9 @@ function behave(state, u) {
     mx /= ml; my /= ml;
     const off = turnToward(u, Math.atan2(my, mx));
     if (off < 35 * DEG) {               // has to face roughly the right way before it walks
-      const stepLen = Math.min(T.speed * DT, d);
+      const stepLen = Math.min(speedOf(state, u) * DT, d);
       u.x += mx * stepLen; u.y += my * stepLen;
-      clampTo(u, T.radius);
+      clampTo(state, u, T.radius);
     }
     return;
   }
@@ -397,7 +583,7 @@ function separateAnchors(state) {
   for (let i = 0; i < us.length; i++) {
     if (!us[i].alive || (!push[i][0] && !push[i][1])) continue;
     us[i].x += push[i][0]; us[i].y += push[i][1];
-    clampTo(us[i], TYPES[us[i].type].radius);
+    clampTo(state, us[i], TYPES[us[i].type].radius);
   }
 }
 
@@ -444,7 +630,7 @@ function moveModels(state) {
       }
       const dx = want.x - m.x, dy = want.y - m.y, d = Math.hypot(dx, dy);
       if (d > hold + 1e-9) {
-        const stepLen = Math.min(T.speed * CATCH_UP * DT, d - hold);
+        const stepLen = Math.min(speedOf(state, u) * CATCH_UP * DT, d - hold);
         m.x += dx / d * stepLen; m.y += dy / d * stepLen;
         if (T.swarm && m.busy) m.f = Math.atan2(dy, dx);
       }
@@ -472,7 +658,7 @@ function moveModels(state) {
   }
   for (const e of list) {
     if (e.px || e.py) { e.m.x += e.px; e.m.y += e.py; }
-    clampTo(e.m, e.r);
+    clampTo(state, e.m, e.r);
   }
 }
 
@@ -481,7 +667,7 @@ function moveModels(state) {
 export function modelDamage(state, u, m, t, tm) {
   const T = TYPES[u.type], TT = TYPES[t.type];
   const side = TT.structure ? 0 : hitSide(m, tm, tm.f);
-  let dmg = T.dps * T.flank[side];
+  let dmg = T.dps * T.flank[side] * (1 + TECH.weapons.per * tech(state, u.side).weapons);
   if (!T.indirect && side === 0) dmg *= TT.frontArmor;
   if (T.vsSiege && t.type === 'siege') dmg *= T.vsSiege;
   if (!T.indirect && onRidge(state, tm) && !onRidge(state, m)) dmg *= HIGH_GROUND_COVER;
@@ -554,14 +740,17 @@ function spawn(state) {
   for (const u of state.units.slice()) {
     const sp = TYPES[u.type].spawn;
     if (!sp || !u.alive || --u.spawnTick > 0) continue;
-    u.spawnTick = Math.round(sp.every * TICK_HZ);
+    // Every station the nest's side has lost slows it down.
+    const feeders = state.posts.filter(p => p.kind !== 'base');
+    const lost = feeders.filter(p => p.owner !== u.side).length;
+    u.spawnTick = Math.round((sp.every + FEED_STEP * lost) * TICK_HZ);
     let have = 0;
     for (const o of state.units) if (o.alive && o.side === u.side && !TYPES[o.type].structure) have += aliveModels(o);
-    if (have >= sp.cap) continue;
+    if (have >= (state.spawnCap || sp.cap)) continue;
     const type = sp.cycle[u.spawned++ % sp.cycle.length];
     const a = u.facing + (rand(state) - 0.5) * 2.2, r = TYPES[u.type].radius + 8;
     const n = makeUnit(state.units.length, u.side, type, u.x + Math.cos(a) * r, u.y + Math.sin(a) * r, u.facing);
-    clampTo(n, TYPES[type].radius);
+    clampTo(state, n, TYPES[type].radius);
     state.units.push(n);
     state.events.push({ type: 'spawn', unit: n.id, side: n.side, unitType: type });
   }
@@ -571,6 +760,7 @@ export function step(state, orders = []) {
   if (state.winner !== null) return state;
   state.events = [];
   for (const o of orders) {
+    if (o && SIDE_ORDERS[o.kind]) { if (sideOrder(state, o)) state.orderLog.push({ tick: state.tick, ...o }); continue; }
     if (!validOrder(state, o)) continue;
     state.units[o.unit].pending = o;
     state.orderLog.push({ tick: state.tick, ...o });
@@ -601,7 +791,7 @@ export function step(state, orders = []) {
   }
   for (const u of state.units) {
     if (!u.alive) continue;
-    const T = TYPES[u.type], per = T.shield / T.models;
+    const T = TYPES[u.type], per = maxShield(state, u) / T.models;
     for (const m of u.models) {
       if (!m.alive) continue;
       if (m.hp <= 0) {
@@ -621,6 +811,8 @@ export function step(state, orders = []) {
       state.events.push({ type: 'destroyed', unit: u.id, side: u.side, unitType: u.type });
     }
   }
+
+  economy(state);
 
   // A side is out when it has nothing left, or when it had a nest and the nest is gone.
   const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
@@ -644,5 +836,6 @@ export function step(state, orders = []) {
 export function fingerprint(state) {
   return state.tick + '|' + state.units.map(u =>
     [u.alive ? 1 : 0, u.x.toFixed(4), u.y.toFixed(4), u.hp.toFixed(3), u.shield.toFixed(3),
-      u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';');
+      u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';') +
+    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech)).join(',');
 }

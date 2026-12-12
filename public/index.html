@@ -26,8 +26,12 @@
   button:active { background: #364560; }
   #stage { flex: 1; position: relative; min-height: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
-  #toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); max-width: 92%;
-           background: rgba(10,13,18,.88); border: 1px solid #3b4a63; border-radius: 999px; padding: 6px 14px;
+  #res { position: absolute; left: 6px; top: 6px; background: rgba(10,13,18,.82); border: 1px solid #263042; border-radius: 8px;
+         padding: 4px 9px; font-size: 13px; color: #c3ccd9; pointer-events: none; font-variant-numeric: tabular-nums; }
+  #res b { color: #ffe08a; font-size: 15px; }
+  #res span { color: #7ddc7d; }
+  #toast { position: absolute; left: 6px; right: 84px; top: 40px; width: fit-content; max-width: calc(100% - 90px); margin: 0 auto;
+           background: rgba(10,13,18,.88); border: 1px solid #3b4a63; border-radius: 14px; padding: 6px 14px;
            font-size: 14px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
   #toast.on { opacity: 1; }
   #pausedTag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 92%;
@@ -47,6 +51,13 @@
   .modes button b { display: block; color: inherit; font-size: 15px; }
   .modes button small { font-size: 11.5px; }
   .modes button.on { background: #24506e; border-color: #58c4f6; color: #fff; }
+  .modes button.buy, button.wide.buy { background: #23422c; border-color: #4f9a5f; color: #e8ecf1; }
+  .modes button.off { opacity: .45; }
+  button.wide { width: 100%; margin-top: 6px; min-height: 34px; padding: 4px 8px; font-size: 13.5px; }
+  .modes:empty { display: none; }
+  .modes.slim button { min-height: 38px; }
+  .modes.slim button b { display: inline; }
+  .modes.slim button small { margin-left: 6px; }
   #overlay { position: absolute; inset: 0; background: rgba(8,10,14,.82); display: flex; align-items: center;
              justify-content: center; padding: 18px; z-index: 5; }
   #overlay.off { display: none; }
@@ -73,6 +84,7 @@
   </div>
   <div id="stage">
     <canvas id="c"></canvas>
+    <div id="res"></div>
     <div id="toast"></div>
     <div id="pausedTag">Paused. Look around freely; orders wait until you resume.</div>
     <button id="update">New version ready. Tap to update.</button>
