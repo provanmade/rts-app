@@ -31,7 +31,7 @@ export function passive(seed, idleSide = 0) {
 }
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  const names = Object.keys(TYPES);
+  const names = ['line', 'siege', 'flanker'];      // the mech types; creatures are measured by scripts/nest.mjs
   console.log('1v1, both ordered to attack, 60 apart (winner, seconds, winner strength left):');
   for (const a of names) for (const b of names) {
     if (a >= b) continue;

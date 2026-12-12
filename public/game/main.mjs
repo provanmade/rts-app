@@ -3,7 +3,7 @@
 import { createNestBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'nest test 1';
+const BUILD = 'nest test 2';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -160,7 +160,7 @@ function updateBottom() {
     <div class="modes">
       <button id="mAdv" class="${march ? '' : 'on'}"><b>Advance</b><small>fight on the way</small></button>
       <button id="mMar" class="${march ? 'on' : ''}"><b>March</b><small>don't stop to fight</small></button>
-      <button id="mStop" class="stop"><b>Stop</b><small>${ids.every(id => battle.units[id].type === 'siege') ? 'set up here' : 'stay here'}</small></button>
+      <button id="mStop" class="stop"><b>Stop</b><small>${ids.every(id => battle.units[id].type === 'siege') ? 'set up' : 'stay here'}</small></button>
       <button id="mNone" class="none"><b>Deselect</b><small>no order</small></button>
     </div>
     <div class="info">${info}</div>`;
@@ -187,18 +187,26 @@ $('pause').onclick = () => {
 };
 
 // ---------- input ----------
-function pick(w, side) {
+// Distance from a tap to the nearest living member of a battalion (or to the nest's edge).
+function tapDistance(u, w) {
+  let d = Infinity;
+  for (const m of u.models) if (m.alive) d = Math.min(d, Math.hypot(m.x - w.x, m.y - w.y));
+  return TYPES[u.type].structure ? Math.max(0, d - TYPES[u.type].modelR) : d;
+}
+// Your own battalions are picked by their circle, no wider: the swarm gets in
+// among them, and a generous reach kept selecting mechs when an attack was meant.
+// Enemies get a finger-sized reach around each creature.
+function pickAt(w, side) {
   let best = null, bd = Infinity;
   for (const u of battle.units) {
     if (!u.alive || u.side !== side) continue;
-    let d = Math.hypot(u.x - w.x, u.y - w.y);
-    for (const m of u.models) if (m.alive) d = Math.min(d, Math.hypot(m.x - w.x, m.y - w.y));      // creatures scatter, so go by the nearest one
-    if (TYPES[u.type].structure) d = Math.max(0, d - TYPES[u.type].modelR);
-    const reach = Math.max(TYPES[u.type].radius + 3, (side === FOE ? 30 : 28) / view.sc);
+    const d = side === HUMAN ? Math.hypot(u.x - w.x, u.y - w.y) : tapDistance(u, w);
+    const reach = side === HUMAN ? Math.max(TYPES[u.type].radius + 1.2, 20 / view.sc) : Math.max(3, 30 / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
   }
-  return best;
+  return best && { u: best, d: bd };
 }
+const pick = (w, side) => { const p = pickAt(w, side); return p ? p.u : null; };
 
 function issue(w, forceMarch = false) {
   const ids = liveSel();
@@ -231,7 +239,12 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   const w = toWorld(e), now = performance.now();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  const mine = pick(w, HUMAN);
+  let mine = pick(w, HUMAN);
+  if (mine && liveSel().length) {
+    // With battalions already selected, a tap that lands on or right beside a creature is an attack order, even inside one of your own circles.
+    const foe = pickAt(w, FOE);
+    if (foe && foe.d <= Math.max(2.5, 16 / view.sc)) mine = null;
+  }
   if (mine) {
     inspected = null;
     const had = sel.includes(mine.id);
@@ -360,8 +373,7 @@ function drawUnit(u, x, y, f, now) {
     for (const m of u.models) {
       if (!m.alive) continue;
       const q = mechAt(m);
-      const a = m.busy || T.swarm && (m.x !== m.px || m.y !== m.py) ? Math.atan2(m.y - m.py, m.x - m.px) || f : f;
-      ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(a);
+      ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
       ctx.fillStyle = col; ctx.globalAlpha = 0.5 + 0.5 * (m.hp / T.hpPer);
       drawMech(u.type, 0, 0, false);
       ctx.restore(); ctx.globalAlpha = 1;
@@ -378,10 +390,6 @@ function drawUnit(u, x, y, f, now) {
   ctx.lineWidth = 0.35;
   ctx.strokeStyle = col; ctx.globalAlpha = 0.1 + 0.3 * shieldPct;
   ctx.beginPath(); ctx.arc(x, y, T.radius + 1.2, 0, Math.PI * 2); ctx.stroke();
-  if (u.type === 'line') {
-    ctx.lineWidth = 1.1; ctx.globalAlpha = 0.9;
-    ctx.beginPath(); ctx.arc(x, y, T.radius + 1.2, f - 1.05, f + 1.05); ctx.stroke();
-  }
   ctx.globalAlpha = 1;
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
@@ -389,10 +397,11 @@ function drawUnit(u, x, y, f, now) {
   for (const m of u.models) {
     if (!m.alive) continue;
     const q = mechAt(m);
-    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(f);
+    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
     ctx.fillStyle = col; ctx.strokeStyle = col;
     ctx.globalAlpha = 0.45 + 0.55 * (m.hp / T.hpPer);
     drawMech(u.type, 0, 0, u.mode === 'deployed');
+    if (u.type === 'line') { ctx.globalAlpha = 0.95; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.arc(0, 0, 2.3, -0.95, 0.95); ctx.stroke(); }      // each one's own shield wall
     ctx.restore();
     if (m.shield > 1) {
       ctx.strokeStyle = '#cfefff'; ctx.lineWidth = 0.25; ctx.globalAlpha = 0.25 + 0.6 * (m.shield / per);

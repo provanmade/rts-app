@@ -59,9 +59,9 @@ test('unit roles hold: flankers kill lone siege, line beats flankers head-on, gu
 test('hitting the rear hurts more than hitting the front', () => {
   const s = createBattle({ armies: [[{ type: 'flanker', x: 50, y: 100 }], [{ type: 'line', x: 50, y: 90 }]] });
   const [f, l] = s.units;
-  l.facing = Math.PI / 2;               // facing the flanker
+  l.models[1].f = Math.PI / 2;          // facing the flanker
   const front = modelDamage(s, f, f.models[0], l, l.models[1]).dmg;
-  l.facing = -Math.PI / 2;              // back turned
+  l.models[1].f = -Math.PI / 2;         // back turned
   const rear = modelDamage(s, f, f.models[0], l, l.models[1]).dmg;
   assert.ok(rear >= front * 4, `${rear} vs ${front}`);
 });

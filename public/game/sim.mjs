@@ -24,6 +24,7 @@ export const HIGH_GROUND_RANGE = 1.2;   // range multiplier when standing on a r
 export const CHAIN_REACH = 1.6;         // after a kill, attackers go for the next enemy within this × their range
 export const HIGH_GROUND_COVER = 0.8;   // direct damage taken on a ridge from below
 export const ENGAGE = 0.8;              // battalions close to this × range before stopping to fire
+export const STEP_OUT = 4;               // how far a mech will step out of formation to get a shot
 export const CATCH_UP = 1.4;            // mechs may move this × battalion speed to regain their place
 
 export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
@@ -139,7 +140,7 @@ export function makeUnit(id, side, type, x, y, facing) {
   };
   for (let i = 0; i < T.models; i++) {
     const p = slotPos(u, T.form[i]);
-    u.models.push({ x: p.x, y: p.y, px: p.x, py: p.y, hp: T.hpPer, shield: T.shield / T.models, busy: false, lastHit: -9999, alive: true, tu: -1, tm: -1 });
+    u.models.push({ x: p.x, y: p.y, px: p.x, py: p.y, f: facing, hp: T.hpPer, shield: T.shield / T.models, busy: false, lastHit: -9999, alive: true, tu: -1, tm: -1 });
   }
   return u;
 }
@@ -218,6 +219,11 @@ function canTarget(state, u, t, old = false) {
 function stopDistance(state, u, t) {
   const blocked = TYPES[u.type].swarm || TYPES[t.type].swarm ? 0 : TYPES[u.type].radius + TYPES[t.type].radius + 0.5;
   return Math.max(rangeOf(state, u) * ENGAGE, blocked);
+}
+
+function turnAngle(from, to, max) {
+  const diff = angDiff(to, from);
+  return Math.abs(diff) <= max ? to : from + Math.sign(diff) * max;
 }
 
 function turnToward(u, ang) {
@@ -409,12 +415,25 @@ function moveModels(state) {
           }
         }
         if (q) { want = { x: q.px, y: q.py }; hold = T.range * 0.8 + qr; m.busy = true; }
+      } else if (!T.swarm && !fixed && !u.moving && u.target >= 0 && T.speed) {
+        // A mech whose place in the formation is out of reach steps forward a little to get a shot.
+        const t = state.units[u.target], tr = TYPES[t.type].structure ? TYPES[t.type].modelR : 0;
+        let best = Infinity, q = null;
+        for (const em of t.models) { if (!em.alive) continue; const d = Math.hypot(em.px - want.x, em.py - want.y) - tr; if (d < best) { best = d; q = em; } }
+        const reach = T.range * (onRidge(state, want) ? HIGH_GROUND_RANGE : 1) * 0.92;
+        if (q && best > reach) {
+          const k = Math.min(STEP_OUT, best - reach) / (best + tr);
+          want = { x: want.x + (q.px - want.x) * k, y: want.y + (q.py - want.y) * k };
+        }
       }
       const dx = want.x - m.x, dy = want.y - m.y, d = Math.hypot(dx, dy);
       if (d > hold + 1e-9) {
         const stepLen = Math.min(T.speed * CATCH_UP * DT, d - hold);
         m.x += dx / d * stepLen; m.y += dy / d * stepLen;
+        if (T.swarm && m.busy) m.f = Math.atan2(dy, dx);
       }
+      // With nothing to aim at, an individual turns back to face the way its group faces.
+      if (T.turn && !m.busy && (u.moving || m.tu < 0)) m.f = turnAngle(m.f, u.facing, T.turn * DT);
       list.push({ m, u, r: T.modelR, fixed, px: 0, py: 0 });
     }
   }
@@ -445,7 +464,7 @@ function moveModels(state) {
 // battalion `t` standing at `tm`, and which side of the target it is hitting.
 export function modelDamage(state, u, m, t, tm) {
   const T = TYPES[u.type], TT = TYPES[t.type];
-  const side = TT.structure ? 0 : hitSide(m, tm, t.facing);
+  const side = TT.structure ? 0 : hitSide(m, tm, tm.f);
   let dmg = T.dps * T.flank[side];
   if (!T.indirect && side === 0) dmg *= TT.frontArmor;
   if (T.vsSiege && t.type === 'siege') dmg *= T.vsSiege;
@@ -453,14 +472,14 @@ export function modelDamage(state, u, m, t, tm) {
   return { dmg, side };
 }
 
-// Each mech of a stationary, aimed battalion picks the nearest enemy mech it can
+// Each mech of a stationary battalion picks the nearest enemy mech it can
 // reach: first within the battalion it was told to engage, otherwise anyone.
 function pickTargets(state, u, hits) {
   const T = TYPES[u.type];
   u.firing = false;
   if (!T.dps) return;
   // Mechs and tenders must be standing still and facing their target. Swarm creatures bite whatever is next to them, even on the move.
-  const ready = T.swarm || (!u.moving && u.aimed && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
+  const ready = T.swarm || (!u.moving && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
   const main = ready && u.target >= 0 ? state.units[u.target] : null;
   for (const m of u.models) {
     if (!m.alive) continue;
@@ -480,6 +499,13 @@ function pickTargets(state, u, hits) {
     if (main && main.alive) scan(main);
     if (!bu) for (const t of state.units) if (t.alive && t.side !== u.side && t !== main) scan(t);
     if (!bu) continue;
+    // Every individual turns to face its own target, and mechs must be pointing at it to fire.
+    const aim = Math.atan2(bu.models[bm].y - m.y, bu.models[bm].x - m.x);
+    if (T.swarm) m.f = aim;
+    else {
+      m.f = turnAngle(m.f, aim, T.turn * DT);
+      if (Math.abs(angDiff(aim, m.f)) > T.arc) { m.tu = bu.id; m.tm = -1; continue; }
+    }
     m.tu = bu.id; m.tm = bm;
     u.firing = true;
     const { dmg, side } = modelDamage(state, u, m, bu, bu.models[bm]);
