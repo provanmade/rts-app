@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 7';
+const BUILD = 'battle test 8';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -150,10 +150,12 @@ function updateBottom() {
       <button id="mAdv" class="${march ? '' : 'on'}"><b>Advance</b><small>fight on the way</small></button>
       <button id="mMar" class="${march ? 'on' : ''}"><b>March</b><small>don't stop to fight</small></button>
       <button id="mStop" class="stop"><b>Stop</b><small>${ids.every(id => battle.units[id].type === 'siege') ? 'set up here' : 'stay here'}</small></button>
+      <button id="mNone" class="none"><b>Deselect</b><small>no order</small></button>
     </div>
     <div class="info">${info}</div>`;
   $('mAdv').onclick = () => { march = false; updateBottom(); };
   $('mMar').onclick = () => { march = true; updateBottom(); };
+  $('mNone').onclick = () => { sel = []; march = false; updateBottom(); };
   $('mStop').onclick = () => {
     if (paused) { toast('Paused. Resume to give orders.'); return; }
     for (const id of liveSel()) {

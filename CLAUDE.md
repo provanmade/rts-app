@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-12)
 
-- **What exists:** foundations (dependency-free Node 24 server `server.js`, SQLite via `node:sqlite`, nightly backup, deploy script) plus **battle test 7**: a portrait, real-time mirror battle, mechs against mechs, fixed armies, no economy. Awaiting Ben's feedback on whether the fighting feels right.
+- **What exists:** foundations (dependency-free Node 24 server `server.js`, SQLite via `node:sqlite`, nightly backup, deploy script) plus **battle test 8**: a portrait, real-time mirror battle, mechs against mechs, fixed armies, no economy. Awaiting Ben's feedback on whether the fighting feels right.
   - `public/game/sim.mjs`: all rules. Pure, fixed 20 ticks/s, seeded, changed only by `step(state, orders)`. Unit numbers are in `TYPES` at the top.
   - **Two levels in the simulation (since test 7):** a battalion (`unit`) takes orders and has an anchor, facing and siege set-up state; its `models` are individual mechs, each with its own position, armour and shield. Mechs walk to their formation slot (`TYPES[..].form`), push apart from mechs of other battalions, pick the nearest enemy mech in reach (the ordered battalion first), and fall individually; survivors close ranks. Moving battalions steer around friendly battalions that are standing still; enemy battalions still block each other.
   - `public/game/ai.mjs`: computer opponent; returns orders like a human does.
@@ -38,7 +38,8 @@
 - **Ben on 2026-12-12 after test 6:** happy with the basics. Ideas he raised: (1) regeneration asymmetry: creatures regenerate health fairly quickly; mechs recover shields or repair armour. (2) Mechs lost from a battalion are not replaced in the field, only by taking the battalion back to a barracks-like place. He worries this is too complex for now. (3) 2D or 3D is undecided and he is happy to punt. Claude's advice given: keep both regeneration ideas but add them with the stages they belong to (creature healing with the creatures; replenishment at a production outpost with the economy); stay 2D top-down (readable in portrait, cheap to produce, the simulation is separate so the renderer can change later); next step is stage 3, the creatures, built on individual units simulated inside each battalion.
 - **Ben, 2026-12-12 (later):** agreed 2D true top-down, graphics stay conceptual blocks for now; said to start stage 3 and use Claude's judgment on whether to build individual-unit dynamics now. Claude chose to build them first (test 7) because the creature swarm depends on them.
 - **Stage 3 plan:** slice 1 individual mechs (done, test 7) → slice 2 first creature types pouring from a nest, win by destroying it (replaces the mirror opponent) → slice 3 creature healing and tuning for difficulty. Then stage 4: outposts, the single resource, replenishing battalions at a production outpost.
-- **What's next:** Ben plays battle test 7 and reports; then slice 2.
+- **Ben on test 7 (2026-12-12):** "generally still feels pretty good". Asked for a way to deselect (built, test 8). **Wants eventually:** maps bigger than one screen, scrolled around, with pinch zoom like Polytopia/StarCraft and a small thumbnail map; happy for it to be a later build. Claude's advice: later, with stage 4, because outposts are what need the room; one-finger gestures are already taken (tap = order, drag = box or order), so scrolling should be two-finger pan and pinch, plus a tappable mini-map. The simulation already works in map units, so only the camera in `main.mjs` (`view`, `toWorld`) and `MAP` size change.
+- **What's next:** slice 2 (creatures and a nest), on the current one-screen map.
 - **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
@@ -115,3 +116,7 @@
 - Fairness, measured over 600 computer-vs-computer battles: setups that are not exact mirrors split 218 bottom / 231 top. Exactly mirrored setups (both computers pick mirrored flank routes, about a quarter of battles) are knife-edge and rounding now tips a third of them to the top side instead of a draw (0 / 49 / 102 draws). This cannot occur against a human and was left alone; it is why the 200-battle matchup line now reads 63 / 94 / 43.
 - Performance note: mech-to-mech pushing checks every pair, fine for about 50 mechs. A swarm of hundreds needs a grid first (slice 2).
 - Verified: `npm test` 17/17 (new: front rank falls first and survivors close ranks; enemy mechs never overlap by more than 0.4; a battalion walks around a stationary friend without shoving it). In a 375×812 browser: battle runs, front-rank losses and wrecks visible, result screen appears, no console errors. Not verified: how it reads and feels on a real iPhone.
+
+### 2026-12-12 — battle test 8 (deselect)
+- Added a Deselect button beside Advance, March and Stop: clears the selection and sends no order. Works while paused.
+- Verified in a 375×812 browser: with two battalions selected the four buttons fit on one row; pressing Deselect cleared the selection and issued 0 orders; no console errors.
