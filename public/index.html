@@ -13,6 +13,8 @@
   body { position: fixed; inset: 0; background: #11151c; color: #e8ecf1;
          font: 15px/1.35 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column;
          -webkit-user-select: none; user-select: none; }
+  /* As a home-screen app, iOS reports a page shorter than the screen (by the status bar), which left an empty band at the bottom. */
+  @media (display-mode: standalone) { html { height: 100vh; } body { bottom: auto; height: 100vh; } }
   #top { flex: none; display: flex; align-items: center; gap: 10px;
          padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; background: #161c26; border-bottom: 1px solid #263042; }
   #score { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
@@ -39,7 +41,7 @@
            padding: 8px 14px; font-size: 14px; text-align: center; pointer-events: none; display: none; }
   #update { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 6; display: none;
             background: #2b78a8; border-color: #58c4f6; font-weight: 600; white-space: nowrap; }
-  #bottom { flex: none; height: calc(env(safe-area-inset-bottom) + 138px); overflow: hidden; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+  #bottom { flex: none; height: calc(env(safe-area-inset-bottom) + 124px); overflow: hidden; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
             background: #161c26; border-top: 1px solid #263042; font-size: 14px; color: #c3ccd9; }
   #bottom b { color: #fff; }
   #bottom .go { color: #8fd3f7; }

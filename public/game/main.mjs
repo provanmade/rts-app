@@ -6,7 +6,7 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 1';
+const BUILD = 'economy test 2';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -171,15 +171,15 @@ function postPanel(p) {
   }
   if (K.builds) {
     const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
-    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}: ${Math.ceil(p.build.ticks / TICK_HZ)} s.` : `You have ${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
-    return `<b>${K.name}</b> · build a battalion <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
+    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}: ${Math.ceil(p.build.ticks / TICK_HZ)} s.` : `${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
+    return `<b>${K.name}</b> · build <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
       return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
     }).join('');
-    return `<b>${K.name}</b> · research <span class="go">applies to every battalion at once</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each.</div>`;
+    return `<b>${K.name}</b> · research <span class="go">for every battalion</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each.</div>`;
   }
   return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
 }
@@ -223,7 +223,7 @@ function updateBottom() {
       ? `<button data-act="refit" class="wide buy"><b>Refit</b> · replace losses and repair armour · ${cost} supplies</button>`
       : `<div class="info">Refit (${cost} supplies): ${whyNotRefit(battle, hurt[0])}</div>`;
   }
-  const go = paused ? 'Paused: resume to give orders.' : 'Now tap the ground, an enemy or a station.';
+  const go = paused ? 'Paused: resume to give orders.' : 'Tap ground, enemy or station.';
   setBottom(`${head} <span class="go">${go}</span>
     <div class="modes">
       ${btn('adv', '', 'Advance', 'fight on the way', march ? '' : 'on')}
