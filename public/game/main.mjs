@@ -3,7 +3,7 @@
 import { createBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createAi } from './ai.mjs';
 
-const BUILD = 'battle test 3';
+const BUILD = 'battle test 4';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -71,7 +71,7 @@ function showIntro() {
       <li>${GLYPH.flanker}<span><b>Flankers.</b> ${INFO.flanker}</span></li>
     </ul>
     <p><b>To command:</b> tap one or more of your battalions, then tap the ground to send them or an enemy to attack. Double-tap a battalion to pick every one of its kind, or drag a box around a group.</p>
-    <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. Battalions cannot fire while moving.</p>
+    <p><b>Advance</b> stops to fight anything in range on the way. <b>March</b> does not stop for anything. <b>Stop</b> halts them where they are. Battalions cannot fire while moving.</p>
     <p>Pale patches are high ground: longer range and some cover.</p>
     <button id="go">Start battle</button>
     <div class="small">${BUILD}</div>`;
@@ -148,10 +148,19 @@ function updateBottom() {
     <div class="modes">
       <button id="mAdv" class="${march ? '' : 'on'}"><b>Advance</b><small>fight on the way</small></button>
       <button id="mMar" class="${march ? 'on' : ''}"><b>March</b><small>don't stop to fight</small></button>
+      <button id="mStop" class="stop"><b>Stop</b><small>${ids.every(id => battle.units[id].type === 'siege') ? 'set up here' : 'stay here'}</small></button>
     </div>
     <div class="info">${info}</div>`;
   $('mAdv').onclick = () => { march = false; updateBottom(); };
   $('mMar').onclick = () => { march = true; updateBottom(); };
+  $('mStop').onclick = () => {
+    if (paused) { toast('Paused. Resume to give orders.'); return; }
+    for (const id of liveSel()) {
+      outbox.push({ side: HUMAN, unit: id, kind: 'stop' });
+      effects.push({ kind: 'march', x: battle.units[id].x, y: battle.units[id].y, t: performance.now() });
+    }
+    sel = []; march = false; updateBottom();
+  };
 }
 
 $('pause').onclick = () => {
@@ -388,6 +397,7 @@ function draw(now) {
     if (!u.alive || u.side !== HUMAN) continue;
     const o = u.pending || u.order; if (!o) continue;
     const p = P[u.id];
+    if (o.kind === 'stop') continue;
     const t = o.kind === 'attack' ? P[o.target] : o;
     if (!t) continue;
     ctx.strokeStyle = o.kind === 'attack' ? '#ffd27a' : o.kind === 'move' ? '#ffffff' : '#8fd3f7'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;

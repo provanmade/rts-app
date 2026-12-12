@@ -104,3 +104,18 @@ test('an attack order sticks to its target, then carries on to the next enemy ne
   assert.equal(me.alive, true);
   assert.equal(me.order, null, 'does not chase the one far away');
 });
+
+test('stop halts a battalion where it is, and siege mechs set up on the spot', () => {
+  const s = createBattle({ armies: [[{ type: 'siege', x: 50, y: 150 }], [{ type: 'line', x: 50, y: 10 }]] });
+  const me = s.units[0];
+  step(s, [{ side: 0, unit: 0, kind: 'move', x: 50, y: 60 }]);
+  for (let i = 0; i < 8 * TICK_HZ; i++) step(s);
+  assert.equal(me.mode, 'mobile');
+  step(s, [{ side: 0, unit: 0, kind: 'stop' }]);
+  for (let i = 0; i < 5; i++) step(s);
+  const y = me.y;
+  assert.ok(y < 145 && y > 70, `stopped part-way, at y=${y}`);
+  for (let i = 0; i < 4 * TICK_HZ; i++) step(s);
+  assert.equal(me.y, y);
+  assert.equal(me.mode, 'deployed');
+});

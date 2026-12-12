@@ -107,6 +107,7 @@ function validOrder(state, o) {
   if (!u || !u.alive || u.side !== o.side) return false;
   // 'move' = march: go there and do not stop to fight. 'advance' = go there, but stop and fight anything that comes into range.
   if (o.kind === 'move' || o.kind === 'advance') return Number.isFinite(o.x) && Number.isFinite(o.y);
+  if (o.kind === 'stop') return true;       // halt here; siege mechs set up on the spot
   if (o.kind === 'attack') { const t = state.units[o.target]; return !!t && t.alive && t.side !== u.side; }
   return false;
 }
@@ -137,6 +138,7 @@ function activateOrder(state, u) {
   const o = u.pending;
   u.pending = null;
   u.orderReadyTick = state.tick + Math.round(ORDER_COOLDOWN * TICK_HZ);
+  if (o.kind === 'stop') { u.order = null; u.focus = -1; return; }
   if (o.kind === 'attack') {
     const t = state.units[o.target];
     if (!t || !t.alive) return;
