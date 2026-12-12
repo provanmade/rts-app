@@ -29,6 +29,8 @@ export const CATCH_UP = 1.4;            // mechs may move this × battalion spee
 
 export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
 export const NEST_HP = 5000;
+export const HEAL_DELAY = 4;            // seconds without damage before a creature starts to heal
+export const HEAL_RATE = 0.1;           // fraction of full health per second once it does
 export const SPAWN_EVERY = 12;          // seconds between new packs from a nest
 export const SPAWN_FIRST = 12;          // seconds before the first one
 export const SPAWN_CAP = 80;            // a nest stops producing while its side has this many creatures alive
@@ -64,19 +66,19 @@ export const TYPES = {
   grazer: {
     name: 'Grazers', models: 10, hpPer: 32, shield: 0, speed: 10, turn: 300 * DEG,
     range: 3.6, reach: 11, minRange: 0, dps: 4, arc: Math.PI, radius: 6, modelR: 1.05,
-    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true, heals: true,
     form: grid(10, 4, 2.6),
   },
   hauler: {
     name: 'Haulers', models: 3, hpPer: 420, shield: 0, speed: 5, turn: 90 * DEG,
     range: 5.2, reach: 11, minRange: 0, dps: 16, arc: Math.PI, radius: 6, modelR: 2.3,
-    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true,
+    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true, heals: true,
     form: [[0, -5], [0, 0], [0, 5]],
   },
   tender: {
     name: 'Tenders', models: 5, hpPer: 55, shield: 0, speed: 6, turn: 180 * DEG,
     range: 22, minRange: 0, dps: 5, arc: 50 * DEG, radius: 5, modelR: 1.2,
-    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true, heals: true,
     form: grid(5, 5, 2.8),
   },
   // The nest: does not move or fight. It keeps producing packs, and the side that
@@ -607,6 +609,10 @@ export function step(state, orders = []) {
         state.events.push({ type: 'down', x: m.x, y: m.y, side: u.side, unitType: u.type });
       } else if (state.tick - m.lastHit > SHIELD_DELAY * TICK_HZ && m.shield < per) {
         m.shield = Math.min(per, m.shield + per * SHIELD_REGEN * DT);
+      }
+      // Creatures have no shields; left alone for a few seconds, the living ones heal. The dead stay dead.
+      if (T.heals && m.alive && m.hp < T.hpPer && state.tick - m.lastHit > HEAL_DELAY * TICK_HZ) {
+        m.hp = Math.min(T.hpPer, m.hp + T.hpPer * HEAL_RATE * DT);
       }
     }
     refresh(u);

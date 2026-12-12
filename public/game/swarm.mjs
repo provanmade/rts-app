@@ -1,22 +1,27 @@
 // The creatures' mind. Like the mech opponent it only looks at the battle and
 // returns orders; it has no other way to affect anything.
 //
-// Behaviour, kept deliberately simple for now:
+// Behaviour:
 //  - packs gather in front of their nest;
 //  - anything that comes near the nest, or near a pack, is attacked by the packs close to it;
-//  - every so often all gathered packs except a small home guard go out as a wave
-//    and hunt the nearest mechs.
-import { TYPES, TICK_HZ, MAP } from './sim.mjs';
+//  - every so often all gathered packs except a small home guard go out as a wave.
+//    Most hunt the nearest mechs. Some grazer packs instead run down one edge of
+//    the map and come in at the siege mechs from the side;
+//  - a pack that has been badly mauled breaks off, goes home, heals, and comes back.
+import { TYPES, TICK_HZ, MAP, aliveModels } from './sim.mjs';
 
 export const WAVE_EVERY = 40;      // seconds between waves
 export const FIRST_WAVE = 25;      // seconds before the first
 export const HOME_GUARD = 2;       // packs that stay at the nest when a wave leaves
 export const NEST_ALARM = 58;      // mechs this close to the nest bring every guard out
 export const PACK_ALARM = 34;      // a guard pack goes for mechs this close to it
+export const FLANK_EVERY = 3;      // one grazer pack in this many goes round the side
+export const FLEE_BELOW = 0.3;     // a pack this hurt (health of its living members) breaks off to heal
+export const BACK_ABOVE = 0.9;     // and returns once healed to this
 
 export function createSwarm(side) {
-  const raiding = new Set();
-  let nextWave = FIRST_WAVE * TICK_HZ;
+  const role = new Map();          // pack id -> { kind: 'front' | 'flank' | 'heal', edge, arrived }
+  let nextWave = FIRST_WAVE * TICK_HZ, grazersSent = 0;
 
   return function think(state) {
     if (state.tick % 10 !== 0) return [];
@@ -34,9 +39,12 @@ export function createSwarm(side) {
 
     if (state.tick >= nextWave) {
       nextWave = state.tick + WAVE_EVERY * TICK_HZ;
-      const guards = mine.filter(u => !raiding.has(u.id));
+      const guards = mine.filter(u => !role.has(u.id));
       // The newest packs stay home; the rest go.
-      for (const u of guards.slice(0, Math.max(0, guards.length - HOME_GUARD))) raiding.add(u.id);
+      for (const u of guards.slice(0, Math.max(0, guards.length - HOME_GUARD))) {
+        const flank = u.type === 'grazer' && ++grazersSent % FLANK_EVERY === 0;
+        role.set(u.id, flank ? { kind: 'flank', edge: (grazersSent / FLANK_EVERY) % 2 ? 6 : MAP.w - 6, arrived: false } : { kind: 'front' });
+      }
     }
 
     const nearest = (p, list) => {
@@ -46,29 +54,49 @@ export function createSwarm(side) {
     };
     const intruder = nearest(home, foes);
     const alarm = intruder.d < NEST_ALARM;
+    const guns = foes.filter(e => e.type === 'siege');
+    const moveTo = (u, x, y) => {
+      if (Math.hypot(u.x - x, u.y - y) > 5 && !(u.order && u.order.kind === 'move' && Math.hypot(u.order.x - x, u.order.y - y) < 1)) orders.push({ side, unit: u.id, kind: 'move', x, y });
+    };
 
     let slot = 0;
     for (const u of mine) {
       if (u.pending) continue;
       const near = nearest(u, foes);
+      const r = role.get(u.id);
+      const health = u.hp / (aliveModels(u) * TYPES[u.type].hpPer);
+
+      // Badly hurt and away from home: break off and heal. (Not while the nest itself is threatened.)
+      if (r && r.kind !== 'heal' && health < FLEE_BELOW && !alarm) role.set(u.id, { kind: 'heal' });
+      if (r && r.kind === 'heal' && (health >= BACK_ABOVE || alarm)) role.set(u.id, { kind: 'front' });
+      const now = role.get(u.id);
+
       let target = null;
-      if (raiding.has(u.id)) target = near.e;
+      if (now && now.kind === 'heal') {
+        moveTo(u, home.x + (u.x < home.x ? -12 : 12), home.y + 16);
+        continue;
+      }
+      if (now && now.kind === 'flank' && !now.arrived && guns.length) {
+        // Run down the edge until level with the guns, then turn in on them.
+        const gun = nearest({ x: now.edge, y: u.y }, guns).e;
+        if (u.y >= gun.y - 6 || near.d < 12) now.arrived = true;
+        else if (Math.abs(u.x - now.edge) > 8) { moveTo(u, now.edge, Math.min(gun.y, home.y + 40)); continue; }      // first out to the edge
+        else { moveTo(u, now.edge, gun.y); continue; }                                                              // then down it
+      }
+      if (now && now.kind === 'flank' && guns.length) target = nearest(u, guns).e;
+      else if (now) target = near.e;
       else if (near.d < PACK_ALARM) target = near.e;
       else if (alarm) target = intruder.e;
 
       if (target) {
         const o = u.order;
-        // Leave a pack alone while it is still going for something alive and close enough to matter.
+        // Leave a pack alone while it is still going for something alive, and only reconsider now and then.
         if (o && o.kind === 'attack' && state.units[o.target].alive && (o.target === target.id || state.tick % 60 !== 0)) continue;
         orders.push({ side, unit: u.id, kind: 'attack', target: target.id });
       } else {
         // Wait in an arc in front of the nest.
         const i = slot++, row = Math.floor(i / 5), col = i % 5;
-        const gx = Math.min(MAP.w - 8, Math.max(8, home.x + (col - 2) * 15));
-        const gy = Math.min(MAP.h - 8, home.y + 20 + row * 12 - Math.abs(col - 2) * 3);
-        if (Math.hypot(u.x - gx, u.y - gy) > 5 && !(u.order && u.order.kind === 'move' && Math.hypot(u.order.x - gx, u.order.y - gy) < 1)) {
-          orders.push({ side, unit: u.id, kind: 'move', x: gx, y: gy });
-        }
+        moveTo(u, Math.min(MAP.w - 8, Math.max(8, home.x + (col - 2) * 15)), Math.min(MAP.h - 8, home.y + 20 + row * 12 - Math.abs(col - 2) * 3));
       }
     }
     return orders;

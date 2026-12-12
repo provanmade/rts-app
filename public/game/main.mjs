@@ -3,7 +3,7 @@
 import { createNestBattle, step, TYPES, TICK_HZ, DT, MAP, aliveModels, rangeOf, strength, angDiff } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'nest test 3';
+const BUILD = 'nest test 4';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];

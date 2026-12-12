@@ -99,3 +99,39 @@ test('a creature that has strayed from its pack can still be shot', () => {
   for (let i = 0; i < 8; i++) step(s);
   assert.ok(stray.hp < TYPES.grazer.hpPer, 'the flankers fired at it');
 });
+
+test('living creatures heal after a few quiet seconds; dead ones and mechs do not', () => {
+  const s = createBattle({ armies: [[{ type: 'line', x: 50, y: 160 }], [{ type: 'grazer', x: 50, y: 20 }]] });
+  const [mech, pack] = s.units;
+  pack.models[0].hp = 5; pack.models[0].lastHit = 0;
+  pack.models[1].alive = false; pack.models[1].hp = 0;
+  mech.models[0].hp = 40; mech.models[0].lastHit = 0;
+  for (let i = 0; i < 3 * TICK_HZ; i++) step(s);
+  assert.equal(pack.models[0].hp, 5, 'no healing yet');
+  for (let i = 0; i < 15 * TICK_HZ; i++) step(s);
+  assert.equal(pack.models[0].hp, TYPES.grazer.hpPer, 'healed to full');
+  assert.equal(pack.models[1].alive, false);
+  assert.equal(mech.models[0].hp, 40, 'mech armour does not repair itself');
+});
+
+test('part of each wave goes round the side instead of straight in', () => {
+  const s = createNestBattle({ seed: 7 });
+  const swarm = createSwarm(1);
+  let wide = false;
+  for (let i = 0; i < 150 * TICK_HZ && s.winner === null && !wide; i++) {
+    step(s, swarm(s));
+    wide = s.units.some(u => u.alive && u.type === 'grazer' && u.y > 70 && (u.x < 10 || u.x > 90));
+  }
+  assert.ok(wide, 'a grazer pack ran down an edge of the map');
+});
+
+test('a mauled pack breaks off and goes home to heal', () => {
+  const s = createNestBattle({ seed: 7 });
+  const swarm = createSwarm(1);
+  let fled = false;
+  for (let i = 0; i < 300 * TICK_HZ && s.winner === null && !fled; i++) {
+    step(s, swarm(s));
+    fled = s.units.some(u => u.alive && u.type === 'hauler' && u.hp < 0.5 * 3 * TYPES.hauler.hpPer && u.order && u.order.kind === 'move' && u.order.y < 40 && u.y > 60);
+  }
+  assert.ok(fled, 'a hurt hauler pack turned for home');
+});
