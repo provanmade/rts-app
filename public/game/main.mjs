@@ -6,7 +6,7 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 2';
+const BUILD = 'economy test 3';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];

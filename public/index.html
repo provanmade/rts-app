@@ -2,21 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#11151c">
 <title>RTS App</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
-  body { position: fixed; inset: 0; background: #11151c; color: #e8ecf1;
+  /* iPhone home-screen layout, copied from what was learned the hard way in the Me App (its CLAUDE.md, "iOS standalone layout"
+     and "top-bar blur"): no viewport-fit=cover, so iOS keeps the page inside the safe area itself; env(safe-area-inset-*)
+     then reads 0, so the clearance for the home indicator is set by hand; and a real fixed element (#ground) touching the
+     top edge gives iOS 26 a colour for the status-bar strip, which otherwise shows the page blurred through frosted glass. */
+  html { background: #161c26; }
+  html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+  #ground { position: fixed; inset: 0; z-index: 0; background: #161c26; pointer-events: none; }
+  #top, #stage, #bottom { position: relative; z-index: 1; }
+  body { height: 100vh; height: 100dvh; background: #161c26; color: #e8ecf1;
          font: 15px/1.35 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column;
          -webkit-user-select: none; user-select: none; }
-  /* As a home-screen app, iOS reports a page shorter than the screen (by the status bar), which left an empty band at the bottom. */
-  @media (display-mode: standalone) { html { height: 100vh; } body { bottom: auto; height: 100vh; } }
   #top { flex: none; display: flex; align-items: center; gap: 10px;
-         padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; background: #161c26; border-bottom: 1px solid #263042; }
+         padding: max(6px, env(safe-area-inset-top)) 12px 6px; background: #161c26; border-bottom: 1px solid #263042; }
   #score { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
   .bar { flex: 1; height: 8px; background: #0b0e13; border-radius: 4px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 100%; transition: width .3s; }
@@ -26,7 +31,7 @@
   button { font: inherit; color: #e8ecf1; background: #2a3548; border: 1px solid #3b4a63; border-radius: 10px;
            padding: 8px 14px; min-height: 40px; }
   button:active { background: #364560; }
-  #stage { flex: 1; position: relative; min-height: 0; }
+  #stage { flex: 1; min-height: 0; background: #11151c; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
   #res { position: absolute; left: 6px; top: 6px; background: rgba(10,13,18,.82); border: 1px solid #263042; border-radius: 8px;
          padding: 4px 9px; font-size: 13px; color: #c3ccd9; pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -41,7 +46,7 @@
            padding: 8px 14px; font-size: 14px; text-align: center; pointer-events: none; display: none; }
   #update { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 6; display: none;
             background: #2b78a8; border-color: #58c4f6; font-weight: 600; white-space: nowrap; }
-  #bottom { flex: none; height: calc(env(safe-area-inset-bottom) + 124px); overflow: hidden; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+  #bottom { --trim: max(20px, env(safe-area-inset-bottom)); flex: none; height: calc(var(--trim) + 116px); overflow: hidden; padding: 8px 12px var(--trim);
             background: #161c26; border-top: 1px solid #263042; font-size: 14px; color: #c3ccd9; }
   #bottom b { color: #fff; }
   #bottom .go { color: #8fd3f7; }
@@ -76,6 +81,7 @@
 </style>
 </head>
 <body>
+  <div id="ground"></div>
   <div id="top">
     <div id="score">
       <span>You</span><div class="bar" id="barYou"><i></i></div>
