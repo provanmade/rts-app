@@ -9,9 +9,11 @@
   - **Economy:** simple and short, but not absent. Likes outposts/cities and a real trade-off between investing in economy, research and unit production. Possibly a single resource.
   - **Theme (secondary, later):** leans sci-fi, space and robots.
   - **Single-player, phone-first, gameplay before graphics.** The opponent must stay hard (he always beats Polytopia's top difficulty).
-  - Claude's proposal, awaiting his answer: real-time with free pause (orders allowed while paused) plus auto-pause on key events; 4–8 battalions; orders have commitment; one resource earned from captured outposts, each outpost specialised as income, research or production; asymmetric escalating enemy. First slice = battle-feel prototype with fixed armies and no economy.
+  - **Agreed 2026-12-12:** real-time with free pause (orders allowed while paused) plus auto-pause on key events; 4–8 battalions; orders are commitments; one resource from captured outposts, each specialised as income, research or production; asymmetric escalating enemy. **Portrait orientation is a must.**
+  - **World:** being chosen with Ben before any build. He loves mechs (siege-tank style units) and a humans-versus-machines idea; at most two factions. World must be original (inspired by genres, not a copy of an existing game or film).
+  - **Future multiplayer (1v1, maybe more):** keep the door open. Rules for all game code: the simulation is separate from drawing and input, runs on a fixed tick with a seeded random source, and changes only through "order" records tagged with a side; the computer opponent issues orders through the same path as a human; sides are a list, never hard-coded "player" and "enemy".
 - **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
-- **What's next:** Ben confirms the proposal → build the battle-feel prototype.
+- **What's next:** settle the world/factions with Ben → build the battle-feel prototype (portrait, fixed armies, no economy).
 - **GitHub:** `provanmade/rts-app` (private), `main` pushed. Images, audio, fonts and models go through Git LFS (`.gitattributes`); git-lfs 3.8.1 is at `~/.local/bin/git-lfs` on the mini. Warn Ben if LFS storage passes ~7 GB.
 
 ## Where things live (mini)
