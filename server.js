@@ -1,0 +1,75 @@
+// RTS App server: static files + a small JSON API. No dependencies.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const paths = require('./lib/paths');
+const { openDb } = require('./lib/db');
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
+  '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+};
+
+function createApp({ dataDir = paths.DATA_DIR, dbPath = path.join(dataDir, 'rts.db') } = {}) {
+  const logDir = path.join(dataDir, 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  const db = openDb(dbPath);
+  const started = Date.now();
+
+  function log(msg) {
+    const line = `${new Date().toISOString()} ${msg}\n`;
+    try { fs.appendFileSync(path.join(logDir, 'server.log'), line); } catch {}
+    if (process.env.NODE_ENV !== 'test') process.stdout.write(line);
+  }
+
+  function json(res, code, body) {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  }
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/health') {
+      try {
+        const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+        return json(res, 200, {
+          ok: true, schemaVersion: Number(v.value),
+          uptimeSeconds: Math.round((Date.now() - started) / 1000),
+          memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+        });
+      } catch (e) {
+        log(`health check failed: ${e.message}`);
+        return json(res, 500, { ok: false, error: e.message });
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+
+    // Static files. Names are matched exactly (case-sensitive) on every platform.
+    let rel = decodeURIComponent(url.pathname);
+    if (rel.endsWith('/')) rel += 'index.html';
+    const file = path.join(PUBLIC_DIR, rel);
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) return json(res, 403, { error: 'forbidden' });
+    fs.readFile(file, (err, buf) => {
+      if (err) return json(res, 404, { error: 'not found' });
+      res.writeHead(200, {
+        'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
+        'cache-control': 'no-cache',
+      });
+      res.end(req.method === 'HEAD' ? undefined : buf);
+    });
+  });
+
+  return { server, db, log, close() { server.close(); db.close(); } };
+}
+
+if (require.main === module) {
+  const app = createApp();
+  app.server.listen(paths.PORT, () => app.log(`listening on :${paths.PORT}, data in ${paths.DATA_DIR}`));
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { app.log(`stopping (${sig})`); app.close(); process.exit(0); });
+}
+
+module.exports = { createApp };

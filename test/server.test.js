@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+
+process.env.NODE_ENV = 'test';
+const { createApp } = require('../server');
+const { runBackup } = require('../scripts/backup');
+
+function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'rts-test-')); }
+
+test('server starts on a fresh data dir, reports health, serves the page', async () => {
+  const dataDir = tmpDir();
+  const app = createApp({ dataDir });
+  await new Promise(r => app.server.listen(0, r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  try {
+    const health = await (await fetch(`${base}/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.schemaVersion, 1);
+    const page = await fetch(`${base}/`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /RTS App/);
+    assert.equal((await fetch(`${base}/nope.png`)).status, 404);
+    assert.notEqual((await fetch(`${base}/..%2fserver.js`)).status, 200);
+  } finally { app.close(); }
+});
+
+test('backup produces a restorable gzip and keeps only 7', () => {
+  const dataDir = tmpDir();
+  const app = createApp({ dataDir });
+  app.close();
+  const dbPath = path.join(dataDir, 'rts.db');
+  const backupDir = path.join(dataDir, 'backups');
+  let last;
+  for (let i = 0; i < 9; i++) last = runBackup({ dbPath, backupDir, now: new Date(2026, 0, 1 + i) });
+  assert.equal(fs.readdirSync(backupDir).length, 7);
+  const raw = zlib.gunzipSync(fs.readFileSync(last.file));
+  assert.equal(raw.subarray(0, 15).toString(), 'SQLite format 3');
+});
+
+test('every file name in the repo is lowercase (drive is case-sensitive, others are not)', () => {
+  const allowed = new Set(['README.md', 'CLAUDE.md', 'SETUP.md']);
+  const bad = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (['node_modules', '.git', 'data'].includes(e.name)) continue;
+      if (e.isDirectory()) walk(path.join(dir, e.name));
+      if (e.name !== e.name.toLowerCase() && !allowed.has(e.name)) bad.push(path.join(dir, e.name));
+    }
+  })(path.join(__dirname, '..'));
+  assert.deepEqual(bad, []);
+});

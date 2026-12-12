@@ -1,0 +1,10 @@
+config.json
+data/
+node_modules/
+.npm-cache/
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.log

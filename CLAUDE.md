@@ -1,0 +1,40 @@
+# RTS App — briefing
+
+## Current state (2026-12-12)
+
+- **What exists:** foundations only. A dependency-free Node 24 server (`server.js`) serving `public/` plus `/health`, SQLite through built-in `node:sqlite` (`lib/db.js`), nightly backup, deploy script, tests. The page shows a placeholder and a live server status. **No game code yet.**
+- **Game direction: not chosen.** Ben wants a single-player, phone-first strategy game: closer to Polytopia (turn-based) than StarCraft, less economy, more emphasis on battles, and an opponent that stays hard. Gameplay before graphics. Five candidate directions were proposed on 2026-12-12 (simultaneous-turn "plan then watch" battles; front-line/supply war; small elite squad with a draft; asymmetric siege/survival against an escalating enemy; short real-time-with-pause skirmishes). Waiting for Ben to pick or mix before any game code.
+- **Stack:** plain Node + static HTML/JS/canvas until the game needs more. No build step, no packages.
+- **What's next:** Ben chooses a direction → build the thinnest playable slice. Before the first image/audio asset: install git-lfs (not installed yet, needs Ben's OK to download) and add `.gitattributes`.
+- **Not done yet:** GitHub repo `provanmade/rts-app` must be created empty by Ben, then first push (only when he says). Claude GitHub app must be connected to it for cloud sessions.
+
+## Where things live (mini)
+
+| Path | What |
+|---|---|
+| `/Volumes/Mac Mini External SSD/Coding Projects/RTS App/repo/` | this repo |
+| `…/RTS App/data/` | live `rts.db`, `logs/server.log` (never in git) |
+| `…/RTS App/.npm-cache/` | npm cache (via `.npmrc`) |
+| `~/Library/LaunchAgents/com.benprovan.rts-app.plist` and `.backup.plist` | service + 03:50 nightly backup |
+| `~/Library/Application Support/rts-app/run.sh` | launcher (copy of `deploy/run.sh`; lives on the internal drive so it can wait for the external one) |
+| `~/Library/Application Support/rts-app/backups/` | gzip backups, newest 7 |
+| `~/Library/Logs/rts-app/service.log` | start/stop, drive-missing, backup results, crashes |
+
+## How to run and deploy
+
+- **Anywhere:** `npm test`, `npm start` (see README). Paths come from `PORT`, `DATA_DIR`, `BACKUP_DIR`, `CONFIG_PATH`; defaults work in a fresh clone.
+- **Mini:** app on port **3010**; phone URL **https://bens-mac-mini.tail1b9ecc.ts.net:14000** (Tailscale only). Tailscale CLI is `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
+- **Deploy:** `scripts/deploy.sh` (pulls `main`, installs if packages changed, restarts, checks health, says DEPLOY OK / DEPLOY FAILED).
+- **Restart only with:** `launchctl kickstart -k gui/$(id -u)/com.benprovan.rts-app`. Never start a second node by hand.
+- **Reinstall agents after editing `deploy/*.plist`:** `scripts/install-service.sh`.
+- `git pull` before starting work. Commit each working slice. Push only when Ben says. Cloud sessions use their own branch; the mini only runs `main`.
+- File names lowercase, imports exact (a test enforces lowercase).
+- Full setup brief: `docs/SETUP.md`.
+
+## Change log
+
+### 2026-12-12 — foundations
+- Created repo, server, db, backup, deploy and install scripts, LaunchAgents, Tailscale serve entry on :14000 → :3010.
+- Why a wait-loop launcher instead of launchd `PathState`: it can log *why* the service is not running, and it resumes by itself.
+- Verified: `npm test` 3/3 pass. LaunchAgent (not a terminal) created and wrote `data/rts.db` and `data/logs` on the external drive with no macOS privacy prompt. Health OK locally and over the Tailscale URL. Backup job run through launchd produced a gzip in the internal backups folder. Drive-missing **simulated** by moving `repo/` away for 30 s: service logged "NOT RUNNING: external drive is not mounted", stayed in one waiting run (no crash loop), and came back by itself when the folder returned. A real unplug was not tested.
+- Measured: server 43–50 MB RAM; internal-drive footprint 20 KB.

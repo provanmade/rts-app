@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>RTS App</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { background: #11151c; color: #e8ecf1; font: 17px/1.5 -apple-system, system-ui, sans-serif;
+         display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  p { margin: 6px 0; color: #9aa7b8; }
+  #status { margin-top: 20px; font-weight: 600; }
+  .ok { color: #6fd08c; } .bad { color: #ef6b6b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>RTS App</h1>
+  <p>The foundations are in place. No game yet.</p>
+  <p id="status">Checking the server…</p>
+</main>
+<script>
+  fetch('/health').then(r => r.json()).then(h => {
+    const el = document.getElementById('status');
+    el.textContent = h.ok ? 'Server and database are running' : 'Server problem: ' + h.error;
+    el.className = h.ok ? 'ok' : 'bad';
+  }).catch(() => {
+    const el = document.getElementById('status');
+    el.textContent = 'Cannot reach the server'; el.className = 'bad';
+  });
+</script>
+</body>
+</html>
