@@ -6,7 +6,7 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 3';
+const BUILD = 'economy test 4';
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -105,8 +105,8 @@ function showIntro() {
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, or after 20 minutes.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
-    <p><b>The map.</b> Two fingers scroll, a pinch zooms, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
-    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station.</p>
+    <p><b>The map.</b> Drag to scroll, pinch to zoom, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
+    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. To box-select, hold a finger down, then drag.</p>
     <button id="go">Start</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
@@ -198,7 +198,7 @@ function updateBottom() {
     } else {
       const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
       const row = mine.map(q => btn('post', q.id, postName(q), POST_KINDS[q.kind].builds ? 'build' : 'research')).join('');
-      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">Two fingers scroll the map, a pinch zooms. Take stations to earn supplies.</div>`);
+      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">Drag to scroll the map, pinch to zoom. Hold, then drag, to box-select.</div>`);
     }
     return;
   }
@@ -383,17 +383,19 @@ canvas.addEventListener('pointerdown', e => {
       // double-tap: every battalion of this kind
       sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.type === mine.type).map(u => u.id);
       lastTap = { id: -1, t: 0 };
-      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, moved: false, had: false };
+      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, l, moved: false, had: false };
     } else {
       if (!had) sel.push(mine.id);
       lastTap = { id: mine.id, t: now };
-      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, moved: false, had };
+      drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, l, moved: false, had };
     }
     updateBottom();
     return;
   }
-  // Empty ground: a tap is an order (or a look at an enemy), a drag draws a selection box.
-  press = { sx: e.clientX, sy: e.clientY, w0: w, w, t: now, box: false, hasSel: liveSel().length > 0 };
+  // Empty ground. A tap is an order (or a look at something). A drag scrolls the
+  // map. With nothing selected: hold, then drag, draws a selection box; holding
+  // near the edge of the map scrolls that way.
+  press = { sx: e.clientX, sy: e.clientY, w0: w, w, l, t: now, mode: 'tap', hasSel: liveSel().length > 0 };
 });
 canvas.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
@@ -401,11 +403,15 @@ canvas.addEventListener('pointermove', e => {
   if (mmDrag) { lookFromMini(local(e)); return; }
   if (drag) {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 14) drag.moved = true;
-    drag.w = toWorld(e);
+    drag.l = local(e); drag.w = worldOf(drag.l);
   }
   if (press) {
-    if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > 14) press.box = true;
-    press.w = toWorld(e);
+    const l = local(e);
+    if (press.mode === 'tap' && Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > 14) {
+      press.mode = !press.hasSel && performance.now() - press.t >= HOLD_MS ? 'box' : 'pan';
+    }
+    if (press.mode === 'pan') { view.cx -= (l.x - press.l.x) / view.sc; view.cy -= (l.y - press.l.y) / view.sc; clampCam(); }
+    press.l = l; press.w = worldOf(l);
   }
 });
 function endPointer(e) {
@@ -423,7 +429,8 @@ function endPointer(e) {
     const p = press; press = null;
     if (!up) return;
     const w = toWorld(e);
-    if (p.box) {
+    if (p.mode === 'pan' || p.mode === 'edge') return;
+    if (p.mode === 'box') {
       const x0 = Math.min(p.w0.x, w.x), x1 = Math.max(p.w0.x, w.x), y0 = Math.min(p.w0.y, w.y), y1 = Math.max(p.w0.y, w.y);
       sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1).map(u => u.id);
       inspected = null; if (sel.length) panelPost = null;
@@ -695,12 +702,20 @@ function draw(now) {
   }
 
   // holding a finger on the ground: ring fills, then the order becomes a march
-  if (press && press.box) {
+  if (press && press.mode === 'tap' && !press.hasSel && now - press.t >= HOLD_MS) {
+    // held long enough with nothing selected: say that a drag now draws a box
+    const R = 30 / sc, x = press.w.x, y = press.w.y;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / sc; ctx.setLineDash([5 / sc, 4 / sc]); ctx.strokeRect(x - R, y - R, R * 2, R * 2); ctx.setLineDash([]);
+    ctx.font = `bold ${14 / sc}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = 4 / sc; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText('drag to select', x, y - R - 10 / sc);
+    ctx.fillStyle = '#fff'; ctx.fillText('drag to select', x, y - R - 10 / sc);
+  }
+  if (press && press.mode === 'box') {
     ctx.strokeStyle = '#fff'; ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 0.4; ctx.setLineDash([2, 1.5]);
     const bx = Math.min(press.w0.x, press.w.x), by = Math.min(press.w0.y, press.w.y);
     const bw = Math.abs(press.w.x - press.w0.x), bh = Math.abs(press.w.y - press.w0.y);
     ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.setLineDash([]);
-  } else if (press && press.hasSel && !paused) {
+  } else if (press && press.mode === 'tap' && press.hasSel && !paused) {
     // Charge ring, drawn wider than a fingertip so it shows around the finger.
     const k = Math.min(1, (now - press.t) / HOLD_MS);
     const R = 40 / sc, x = press.w.x, y = press.w.y;
@@ -816,8 +831,34 @@ function drawOverlay(now) {
   ctx.strokeStyle = '#3b4a63'; ctx.lineWidth = 1; ctx.strokeRect(mr.x - 0.5, mr.y - 0.5, mr.w + 1, mr.h + 1);
 }
 
+// How hard a finger at `l` is pushing against the edge of the map view: 0 in the middle, up to 1 at the very edge.
+function edgePush(l) {
+  const m = 36, a = v => (v < m ? -(m - v) / m : 0), b = (v, max) => (v > max - m ? (v - (max - m)) / m : 0);
+  return { x: clamp(a(l.x) + b(l.x, view.w), -1, 1), y: clamp(a(l.y) + b(l.y, view.h), -1, 1) };
+}
+// The map slides when a finger is at its edge: while dragging an order or a
+// selection box, or (with nothing selected) simply held there.
+function edgeScroll(el, now) {
+  let l = null;
+  if (drag && drag.moved) l = drag.l;
+  else if (press && press.mode === 'box') l = press.l;
+  else if (press && !press.hasSel && (press.mode === 'edge' || (press.mode === 'tap' && now - press.t > 200))) {
+    const v = edgePush(press.l);
+    if (v.x || v.y) { press.mode = 'edge'; l = press.l; }
+  }
+  if (!l) return;
+  const v = edgePush(l);
+  if (!v.x && !v.y) return;
+  const speed = 110 * view.base / view.sc;              // map units a second at full push; the same on-screen speed at any zoom
+  view.cx += v.x * speed * el / 1000; view.cy += v.y * speed * el / 1000;
+  clampCam();
+  if (drag) drag.w = worldOf(drag.l);
+  if (press) press.w = worldOf(press.l);
+}
+
 function frame(now) {
   const el = Math.min(250, now - last); last = now;
+  if (phase === 'playing') edgeScroll(el, now);
   if (phase === 'playing' && !paused) {
     acc += el;
     let n = 0;

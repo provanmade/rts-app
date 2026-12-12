@@ -162,3 +162,34 @@ test('doing nothing in the full game never wins', () => {
   while (s.winner === null) step(s, swarm(s));
   assert.equal(s.winner, 1);
 });
+
+test('an idle battalion goes to help a friend under attack nearby, not one far away, and comes back', () => {
+  // A tender pack (range 22) shoots the left line battalion from beyond line range (18).
+  const mk = () => quiet({ mine: [{ type: 'line', x: 60, y: 250 }, { type: 'line', x: 78, y: 262 }, { type: 'line', x: 160, y: 262 }, { type: 'siege', x: 60, y: 296 }], foes: [{ type: 'tender', x: 60, y: 229 }] });
+  const s = mk();
+  const [victim, helper, distant, guns] = s.units;
+  const start = { x: helper.x, y: helper.y }, gunsAt = { x: guns.x, y: guns.y };
+  const tender = s.units.find(u => u.type === 'tender');
+  let closest = Infinity;
+  for (let i = 0; i < 40 * TICK_HZ && tender.alive; i++) { step(s); closest = Math.min(closest, Math.hypot(helper.x - tender.x, helper.y - tender.y)); }
+  assert.ok(!tender.alive, 'the tenders were dealt with');
+  assert.ok(closest < 24, `the helper closed to firing range (got to ${closest.toFixed(1)})`);
+  assert.ok(victim.alive);
+  assert.ok(Math.hypot(distant.x - 160, distant.y - 262) < 1, 'a battalion far away stayed where it was');
+  assert.ok(Math.hypot(guns.x - gunsAt.x, guns.y - gunsAt.y) < 1, 'siege mechs do not wander off');
+  run(s, 15);
+  assert.ok(Math.hypot(helper.x - start.x, helper.y - start.y) < 2, 'the helper walked back to its post');
+
+  // An order cancels all of that: a battalion told to march keeps marching.
+  const o = mk();
+  run(o, 30, st => (st.tick === 0 ? [{ side: 0, unit: 1, kind: 'move', x: 190, y: 300 }] : []));
+  assert.ok(o.units[1].x > 150);
+});
+
+test('helpers do not chase beyond their leash', () => {
+  // The victim is near the helper, but its attackers stand far from the helper's post.
+  const s = quiet({ mine: [{ type: 'line', x: 60, y: 200 }, { type: 'flanker', x: 60, y: 230 }], foes: [{ type: 'tender', x: 60, y: 179 }] });
+  const helper = s.units[1];
+  run(s, 12);
+  assert.ok(Math.hypot(helper.x - 60, helper.y - 230) < 1, `stayed put, at ${helper.x.toFixed(1)}, ${helper.y.toFixed(1)}`);
+});

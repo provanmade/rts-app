@@ -25,6 +25,9 @@ export const CHAIN_REACH = 1.6;         // after a kill, attackers go for the ne
 export const HIGH_GROUND_COVER = 0.8;   // direct damage taken on a ridge from below
 export const ENGAGE = 0.8;              // battalions close to this × range before stopping to fire
 export const STEP_OUT = 4;               // how far a mech will step out of formation to get a shot
+export const HELP_RADIUS = 32;          // an idle battalion notices a friend under attack this close to it
+export const HELP_LEASH = 30;           // and goes to help, but never after enemies further than this (plus its range) from where it was posted
+export const HELP_MEMORY = 2;           // seconds a friend counts as "under attack" after its last hit
 export const CATCH_UP = 1.4;            // mechs may move this × battalion speed to regain their place
 
 export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
@@ -71,7 +74,7 @@ export const TYPES = {
   line: {
     name: 'Line mechs', models: 6, hpPer: 100, shield: 300, speed: 6, turn: 120 * DEG,
     range: 18, minRange: 0, dps: 6, arc: 50 * DEG, radius: 6, modelR: 1.5,
-    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false,
+    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, helps: true,
     form: [[1.9, -3.5], [1.9, 0], [1.9, 3.5], [-2.1, -3.5], [-2.1, 0], [-2.1, 3.5]],
   },
   siege: {
@@ -84,7 +87,7 @@ export const TYPES = {
   flanker: {
     name: 'Flankers', models: 4, hpPer: 70, shield: 120, speed: 14, turn: 240 * DEG,
     range: 14, minRange: 0, dps: 8, arc: 60 * DEG, radius: 5, modelR: 1.4,
-    frontArmor: 1, flank: [1, 1.5, 2.5], indirect: false, vsSiege: 1.5,
+    frontArmor: 1, flank: [1, 1.5, 2.5], indirect: false, vsSiege: 1.5, helps: true,
     form: [[2.8, 0], [-0.2, -2.7], [-0.2, 2.7], [-3.1, 0]],
   },
 
@@ -162,7 +165,7 @@ export function makeUnit(id, side, type, x, y, facing) {
   const u = {
     id, side, type, x, y, facing, px: x, py: y, pf: facing,
     hp: T.models * T.hpPer, shield: T.shield, lastHitTick: -9999, alive: true,
-    order: null, pending: null, orderReadyTick: 0,
+    order: null, pending: null, orderReadyTick: 0, post: null,
     mode: type === 'siege' ? 'deployed' : 'mobile', modeTicks: 0,
     spawnTick: T.spawn ? Math.round(T.spawn.first * TICK_HZ) : 0, spawned: 0,
     moving: false, wasMoving: false, target: -1, focus: -1, aimed: false, firing: false, hitSide: null,
@@ -437,6 +440,7 @@ function turnToward(u, ang) {
 function activateOrder(state, u) {
   const o = u.pending;
   u.pending = null;
+  u.post = null;
   u.orderReadyTick = state.tick + Math.round(ORDER_COOLDOWN * TICK_HZ);
   if (o.kind === 'stop') { u.order = null; u.focus = -1; return; }
   if (o.kind === 'attack') {
@@ -457,6 +461,34 @@ function activateOrder(state, u) {
   }
   u.focus = -1;
   u.order = { kind: o.kind, x: o.x, y: o.y };
+}
+
+// A battalion with no orders and nothing in reach does not just watch a friend
+// close by being attacked (or stand being shot by something that outranges it):
+// it goes for the attackers. It remembers where it was posted, will not go after
+// enemies far from that spot, and walks back there when the fight is over.
+// (The usual rule in this kind of game: a call for help to nearby idle units,
+// with a leash so one skirmish cannot pull an army across the map.)
+function helpDest(state, u) {
+  if (state.units.some(e => canTarget(state, u, e, true))) return null;       // something to shoot from here
+  const hx = u.post ? u.post.x : u.x, hy = u.post ? u.post.y : u.y, leash = HELP_LEASH + rangeOf(state, u);
+  let best = null, bd = Infinity;
+  for (const f of state.units) {
+    if (!f.alive || f.side !== u.side || state.tick - f.lastHitTick > HELP_MEMORY * TICK_HZ) continue;
+    if (Math.hypot(f.px - u.x, f.py - u.y) > HELP_RADIUS) continue;
+    for (const e of state.units) {
+      if (!e.alive || e.side === u.side || !TYPES[e.type].dps) continue;
+      if (Math.hypot(e.px - f.px, e.py - f.py) > HELP_RADIUS || Math.hypot(e.px - hx, e.py - hy) > leash) continue;
+      const d = Math.hypot(e.px - u.x, e.py - u.y);
+      if (d < bd) { bd = d; best = e; }
+    }
+  }
+  if (best) {
+    if (!u.post) u.post = { x: u.x, y: u.y };
+    return bd > stopDistance(state, u, best) ? { x: best.px, y: best.py } : null;
+  }
+  if (u.post) { if (Math.hypot(u.x - u.post.x, u.y - u.post.y) > 1.5) return u.post; u.post = null; }
+  return null;
 }
 
 // Moves the battalion's anchor, runs the siege set-up states, and chooses which
@@ -498,13 +530,15 @@ function behave(state, u) {
     }
   }
 
+  if (!u.order && T.helps) dest = helpDest(state, u);
+
   if (dest) {
     if (u.type === 'siege' && u.mode === 'deployed') {
       u.mode = 'undeploying'; u.modeTicks = Math.round(T.undeploy * TICK_HZ); u.target = -1;
       return;
     }
     const dx = dest.x - u.x, dy = dest.y - u.y, d = Math.hypot(dx, dy);
-    if (d < 0.6) { if (u.order.kind !== 'attack') u.order = null; return; }
+    if (d < 0.6) { if (u.order && u.order.kind !== 'attack') u.order = null; return; }
     u.moving = true;
     u.target = -1;
     // Walk around friendly battalions that are standing still, instead of through them.
