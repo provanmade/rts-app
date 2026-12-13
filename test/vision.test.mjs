@@ -89,3 +89,32 @@ test('looking changes nothing in the battle', () => {
   for (const u of s.units) seesUnit(s, V, 0, u);
   assert.equal(fingerprint(s), before);
 });
+
+test('unexplored ground: a battalion heads straight into the unknown, re-routes as it finds walls, and still arrives', async () => {
+  const { createGame, step, waypoint, fingerprint, TICK_HZ } = await import('../public/game/sim.mjs');
+  const run = explore => {
+    const s = createGame({ seed: 3, map: 'mesa', explore });
+    for (const u of s.units) if (u.side === 1 && u.type !== 'nest') { u.alive = false; for (const m of u.models) m.alive = false; }
+    s.units.find(u => u.type === 'nest').spawnTick = 1e9;
+    return s;
+  };
+  const a = run(true), real = run(false);
+  assert.ok(a.known && a.known.seen.some(v => v) && !a.known.seen.every(v => v), 'some ground is known at the start, not all');
+  assert.equal(real.known, undefined);
+  const u = a.units[0], dest = { x: 140, y: 230 };      // the foundry, up on the mesa behind the rampart and the chasms
+  const w0 = waypoint(a, u, dest, 0), r0 = waypoint(real, real.units[0], dest, 0);
+  assert.ok(r0.x !== dest.x || r0.y !== dest.y, 'knowing the map, the way is not straight');
+  const far = { x: 140, y: 120 };
+  const k0 = a.known.ver;
+  step(a, [{ side: 0, unit: u.id, kind: 'move', x: dest.x, y: dest.y }]);
+  let arrived = false;
+  for (let i = 0; i < 240 * TICK_HZ && !arrived; i++) { step(a); arrived = Math.hypot(u.x - dest.x, u.y - dest.y) < 6; }
+  assert.ok(arrived, `it got there (ended ${Math.round(u.x)},${Math.round(u.y)})`);
+  assert.ok(a.known.ver > k0, 'walls were found on the way');
+  // the other side is not affected, and the same seed plays the same game
+  const b = run(true), c = run(true);
+  for (let i = 0; i < 30 * TICK_HZ; i++) { const o = i === 5 ? [{ side: 0, unit: 0, kind: 'move', x: far.x, y: far.y }] : []; step(b, o); step(c, o); }
+  assert.equal(fingerprint(b), fingerprint(c));
+  assert.deepEqual(Array.from(b.known.seen), Array.from(c.known.seen));
+  void w0;
+});

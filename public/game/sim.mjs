@@ -1,3 +1,4 @@
+import { sightGrid } from './vision.mjs';      // only for a side that is exploring (see discover); the two files import each other, neither uses the other while loading
 // Battle simulation. Pure logic: no drawing, no input, no timers, no Math.random.
 // Runs identically in the browser and in Node (tests, future server).
 //
@@ -487,13 +488,15 @@ MAPS.ice = {
 MAPS.rift.retired = true; MAPS.landing.retired = true;
 export const DEFAULT_MAP = 'rift';
 
-export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true } = {}) {
+export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false } = {}) {
   const M = MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
     seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
     posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap, siegeCarry,
   });
   state.mapName = MAPS[map] ? map : DEFAULT_MAP;
+  // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
+  if (explore) { state.known = { side: 0, seen: new Uint8Array(Math.ceil(M.w / RIFT_CELL) * Math.ceil(M.h / RIFT_CELL)), ver: 0 }; discover(state); }
   return state;
 }
 
@@ -664,6 +667,32 @@ function navOf(state) {
   NAVS.set(rifts, nav);
   return nav;
 }
+// What a side that is exploring knows of the walls. `known.seen` has one entry per route square (the sight
+// picture uses the same squares); `ver` goes up whenever a newly seen square turns out to be wall, which is
+// when routes need working out again.
+export const DISCOVER_EVERY = 5;      // ticks between looks
+function discover(state) {
+  const K = state.known, V = sightGrid(state, K.side), nav = navOf(state);
+  let walls = false;
+  for (let i = 0; i < K.seen.length; i++) if (V.vis[i] && !K.seen[i]) { K.seen[i] = 1; if (nav && nav.blocked[i]) walls = true; }
+  if (walls) K.ver++;
+}
+const KNOWN_NAVS = new WeakMap();
+// The route tables a side should use: the real ones, or for a side that is exploring, only the walls it has seen.
+function navFor(state, side) {
+  const nav = navOf(state), K = state.known;
+  if (!nav || !K || K.side !== side) return nav;
+  let k = KNOWN_NAVS.get(K.seen);
+  if (k && k.ver === K.ver) return k.nav;
+  const { cols, rows } = nav, blocked = new Uint8Array(cols * rows);
+  for (let i = 0; i < blocked.length; i++) {
+    const cx = i % cols, cy = (i - cx) / cols;
+    blocked[i] = nav.blocked[i] && (K.seen[i] || cx === 0 || cy === 0 || cx === cols - 1 || cy === rows - 1) ? 1 : 0;
+  }
+  k = { ver: K.ver, nav: { cols, rows, blocked, fields: new Map() } };
+  KNOWN_NAVS.set(K.seen, k);
+  return k.nav;
+}
 const cellX = (nav, x) => Math.min(nav.cols - 1, Math.max(0, Math.floor(x / RIFT_CELL)));
 const cellY = (nav, y) => Math.min(nav.rows - 1, Math.max(0, Math.floor(y / RIFT_CELL)));
 // The open square nearest a point (its own, if that is open).
@@ -756,8 +785,8 @@ function walkClear(nav, a, b, fromBlocked = false) {
 // Where to head right now to get from `from` to `dest`: straight there if nothing
 // is in the way, otherwise the furthest point along the shortest way round that
 // can be walked to in a straight line.
-export function waypoint(state, from, dest) {
-  const nav = navOf(state);
+export function waypoint(state, from, dest, side = -1) {
+  const nav = navFor(state, side);
   if (!nav) return dest;
   let here = cellY(nav, from.y) * nav.cols + cellX(nav, from.x);
   // Pressed up against a rift or the map edge: carry on from the nearest open square,
@@ -792,11 +821,11 @@ export function waypoint(state, from, dest) {
   return best || dest;
 }
 // The corners a battalion will turn at on its way from a to b, ending with b. For drawing.
-export function route(state, a, b) {
+export function route(state, a, b, side = -1) {
   const pts = [];
   let at = a;
   for (let i = 0; i < 16; i++) {
-    const w = waypoint(state, at, b);
+    const w = waypoint(state, at, b, side);
     pts.push(w);
     if (w === b || Math.hypot(w.x - at.x, w.y - at.y) < 0.5) break;
     at = w;
@@ -1237,7 +1266,7 @@ function behave(state, u) {
     // Head for the next corner on the way round any rift, and walk around friendly
     // battalions that are standing still instead of through them.
     const free = roams(T);
-    const wp = free ? dest : waypoint(state, u, dest), wx = wp.x - u.x, wy = wp.y - u.y, wd = Math.hypot(wx, wy) || 1;
+    const wp = free ? dest : waypoint(state, u, dest, u.side), wx = wp.x - u.x, wy = wp.y - u.y, wd = Math.hypot(wx, wy) || 1;
     let mx = wx / wd, my = wy / wd;
     for (const o of state.units) {
       if (o === u || !o.alive || o.side !== u.side || o.wasMoving || !TYPES[o.type].air !== !T.air) continue;
@@ -1383,7 +1412,7 @@ function moveModels(state) {
         let gx = dx, gy = dy, gd = d, pace = CATCH_UP;
         if (!T.swarm && !T.structure && T.speed && d > STRAGGLE) {      // also when the battalion has set up without it
           pace = Math.min(STRAGGLE_PACE, CATCH_UP + (d - STRAGGLE) * 0.15);
-          if (walled(state) && !roams(T)) { const w = waypoint(state, m, want); gx = w.x - m.x; gy = w.y - m.y; gd = Math.hypot(gx, gy) || 1; }
+          if (walled(state) && !roams(T)) { const w = waypoint(state, m, want, u.side); gx = w.x - m.x; gy = w.y - m.y; gd = Math.hypot(gx, gy) || 1; }
         }
         const stepLen = Math.min(speedOf(state, u) * pace * DT, d - hold, gd);
         m.x += gx / gd * stepLen; m.y += gy / gd * stepLen;
@@ -1549,6 +1578,7 @@ export function step(state, orders = []) {
     state.orderLog.push({ tick: state.tick, ...o });
   }
   state.tick++;
+  if (state.known && state.tick % DISCOVER_EVERY === 0) discover(state);
 
   for (const u of state.units) {
     if (!u.alive) continue;

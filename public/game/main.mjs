@@ -9,7 +9,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'tablet test 2';
+const BUILD = 'fog test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -25,9 +25,10 @@ try { const v = localStorage.getItem('rts.look'); if (v === 'blocks' || v === 'd
 // Fog of war: on unless switched off on the card; kept on the device.
 let siegeCarry = true;
 try { if (localStorage.getItem('rts.siege') === 'stay') siegeCarry = false; } catch {}
-let fog = true;
-try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; } catch {}
-const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${fog ? 'on' : 'off'}</b> · change</button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+// Fog of war: off, on (ground known, enemies hidden) or unexplored (ground black until seen; routes use only what has been found).
+let fog = true, dark = false;
+try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {}
+const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${!fog ? 'off' : dark ? 'unexplored' : 'on'}</b> · change<br><span>${!fog ? 'You see everything.' : dark ? 'The map is black until you find it. Takes effect in a new game.' : 'You know the ground, not what is on it.'}</span></button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
 const MAP_NAMES = Object.keys(MAPS).filter(n => !MAPS[n].retired);      // the older maps are no longer offered
 let mapName = MAP_NAMES[0];
@@ -38,7 +39,7 @@ function wireCard(redraw) {
   $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
   $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
-  $('fogOpt').onclick = () => { fog = !fog; try { localStorage.setItem('rts.fog', fog ? 'on' : 'off'); } catch {} if (battle) look4(); redraw(); };
+  $('fogOpt').onclick = () => { if (!fog) { fog = true; dark = false; } else if (!dark) dark = true; else { fog = false; dark = false; } try { localStorage.setItem('rts.fog', !fog ? 'off' : dark ? 'dark' : 'on'); } catch {} if (battle) look4(); redraw(); };
   $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
@@ -149,7 +150,7 @@ function look4() {
   if (!fog) return;
   if (!fogPic) { fogPic = document.createElement('canvas'); fogPic.width = sight.cols; fogPic.height = sight.rows; fogPic.img = fogPic.getContext('2d').createImageData(sight.cols, sight.rows); }
   const d = fogPic.img.data;
-  for (let i = 0; i < known.length; i++) { if (sight.vis[i]) known[i] = 1; d[i * 4 + 3] = sight.vis[i] ? 0 : known[i] ? 105 : 178; }
+  for (let i = 0; i < known.length; i++) { if (sight.vis[i]) known[i] = 1; d[i * 4 + 3] = sight.vis[i] ? 0 : known[i] ? 105 : dark ? 255 : 178; }
   fogPic.getContext('2d').putImageData(fogPic.img, 0, 0);
 }
 const hidden = u => fog && u.side !== HUMAN && !seen.has(u.id);
@@ -158,7 +159,7 @@ const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
 
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName, siegeCarry });
+  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName, siegeCarry, explore: fog && dark });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
@@ -417,7 +418,10 @@ function pickAt(w, side) {
 const pick = (w, side) => { const p = pickAt(w, side); return p ? p.u : null; };
 function postAt(w) {
   let best = null, bd = Math.max(7, 24 / view.sc);
-  for (const p of battle.posts) { const d = Math.hypot(p.x - w.x, p.y - w.y); if (d < bd) { bd = d; best = p; } }
+  for (const p of battle.posts) {
+    if (fog && dark && known && sight && p.owner !== HUMAN && !known[Math.floor(p.y / sight.cell) * sight.cols + Math.floor(p.x / sight.cell)]) continue;      // not found yet
+    const d = Math.hypot(p.x - w.x, p.y - w.y); if (d < bd) { bd = d; best = p; }
+  }
   return best;
 }
 
@@ -1032,7 +1036,7 @@ function draw(now) {
     ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
     // The line follows the way the battalion will actually walk, round any rift (worked out afresh a few times a second).
     let way = routes.get(u.id);
-    if (!way || way.x !== o.x || way.y !== o.y || frameNo - way.f > 8) { way = { x: o.x, y: o.y, f: frameNo, pts: walled(battle) ? route(battle, u, o) : [o] }; routes.set(u.id, way); }
+    if (!way || way.x !== o.x || way.y !== o.y || frameNo - way.f > 8) { way = { x: o.x, y: o.y, f: frameNo, pts: walled(battle) ? route(battle, u, o, HUMAN) : [o] }; routes.set(u.id, way); }
     ctx.beginPath(); ctx.moveTo(p.x, p.y); for (const q of way.pts) ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(o.x, o.y, 1.2, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
