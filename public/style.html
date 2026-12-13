@@ -31,6 +31,12 @@
 <section><h2>1 · Bare steel</h2><p>Grey plate, thin blue unit stripes, lots of chipped paint and rust. The look you saw, now with the hard shadow.</p><canvas id="c1"></canvas><div class="cap">In battle</div><canvas id="s1"></canvas></section>
 <section><h2>2 · Desert drab</h2><p>Sun-faded sand paint, with the gun pods and leg guards painted solid blue. The most team colour; easiest to tell sides apart when small.</p><canvas id="c2"></canvas><div class="cap">In battle</div><canvas id="s2"></canvas></section>
 <section><h2>3 · Scorched gunmetal</h2><p>Dark, soot-stained plate with a bright sunlit edge. Blue only as glowing lights and a thin stripe. The grimmest of the three.</p><canvas id="c3"></canvas><div class="cap">In battle</div><canvas id="s3"></canvas></section>
+<h1 style="margin-top:34px">Other ways to draw it</h1>
+<p>Still pictures only. Same mech and the same grey-and-blue colours each time, so the only thing that changes is the drawing style. The small ones on the right are battle size. For comparison, everything above is "flat plates with a dark outline".</p>
+<section><h2>A · Rendered metal</h2><p>No outlines. Bevelled plate edges, soft shading and a sheen, like a model photographed from above.</p><canvas id="kA"></canvas></section>
+<section><h2>B · Cut facets</h2><p>Each plate is cut into flat angled faces that catch the sun differently. Hard and angular, like folded steel.</p><canvas id="kB"></canvas></section>
+<section><h2>C · Pixel</h2><p>Chunky pixels and few colours, like a 1990s strategy game.</p><canvas id="kC"></canvas></section>
+<section><h2>D · Painted</h2><p>Loose brush dabs and wobbly edges, with light and dark laid on as strokes, like a field study in gouache.</p><canvas id="kD"></canvas></section>
 
 <script type="module">
 // Style study only. Nothing here is used by the game yet. Ben chose worn steel with a hard
@@ -49,7 +55,7 @@ function build(t, m, phase = 0) {
   const ph = t * 5.2 + phase, stride = walk ? Math.sin(ph) * 11 : 0;
   const bob = walk ? Math.sin(ph * 2) * 1.1 : Math.sin(t * 1.4 + phase) * 0.35, sway = walk ? Math.sin(ph) * 1.3 : 0;
   const kick = o => (fire ? Math.max(0, 1 - (((t * 2.2 + o + phase) % 1 + 1) % 1) * 5) : 0);
-  const kL = kick(0), kR = kick(0.5);
+  const kL = kick(0), kR = kick(0.5), shot = o => Math.floor(t * 2.2 + o + phase);
   const P = [];
   const add = (name, pts, extra = {}) => P.push({ name, pts, ...extra });
   const hx = sway, hy = bob;
@@ -68,7 +74,7 @@ function build(t, m, phase = 0) {
   for (const [sx, k] of [[-1, kL], [1, kR]]) add('pod', box(sx * 12 + hx, -21 + hy + k * 2.5, 13, 17, 3), { side: sx });
   add('head', [[-4.5, -17], [4.5, -17], [6, -6], [-6, -6]].map(p => [p[0] + hx, p[1] + hy]));
   add('pack', box(hx, 20 + hy, 22, 11, 3));
-  return { P, hx, hy, kL, kR, flash: [[-12 + hx, -53 + hy, kL], [12 + hx, -53 + hy, kR]] };
+  return { P, hx, hy, kL, kR, flash: [[-12 + hx, -53 + hy, kL, shot(0)], [12 + hx, -53 + hy, kR, shot(0.5)]] };
 }
 
 function grain(size, seed, draw) {
@@ -163,20 +169,151 @@ const style3 = steel({
   },
 });
 
-// Muzzle flash at each pod as it fires.
-function flashes(g, B, glow, core, big = 1, inked = false) {
-  for (const [x, y, k] of B.flash) {
+// Muzzle flash at each pod as it fires. Four shapes; each shot picks one, so a firing line never looks stamped.
+const FLASH = [
+  s => { const o = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.32 : (i === 0 ? s * 1.9 : s * 0.85); o.push([Math.cos(a) * r, Math.sin(a) * r]); } return o; },      // star
+  s => [[0, -s * 2.7], [s * 0.26, -s * 0.5], [s * 1.15, -s * 0.3], [s * 0.3, 0], [0, s * 0.4], [-s * 0.3, 0], [-s * 1.15, -s * 0.3], [-s * 0.26, -s * 0.5]],      // lance with side jets
+  s => { const o = []; for (let i = 0; i < 11; i++) { const a = i * Math.PI * 2 / 11, r = s * (i % 2 ? 0.62 : 1.05 - (i % 3) * 0.12); o.push([Math.cos(a) * r, -s * 0.55 + Math.sin(a) * r]); } return o; },      // ragged bloom
+  s => [[0, s * 0.3], [-s * 0.28, -s * 0.3], [-s * 0.95, -s * 2], [-s * 0.12, -s * 0.95], [0, -s * 1.3], [s * 0.12, -s * 0.95], [s * 0.95, -s * 2], [s * 0.28, -s * 0.3]],      // forked
+];
+function flashes(g, B, glow, core, big = 1) {
+  for (const [x, y, k, n] of B.flash) {
     if (k <= 0.05) continue;
-    const s = (6 + 12 * k) * big;
-    g.save(); g.translate(x, y);
-    if (!inked) { const gr = g.createRadialGradient(0, 0, 0, 0, 0, s * 2.2); gr.addColorStop(0, glow + (0.7 * k) + ')'); gr.addColorStop(1, glow + '0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, s * 2.2, 0, 7); g.fill(); }
-    g.fillStyle = core; g.beginPath();
-    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.32 : (i === 0 ? s * 1.9 : s * 0.85); g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-    g.closePath(); g.fill();
-    if (inked) { g.strokeStyle = '#0f0b08'; g.lineWidth = 1.2; g.stroke(); }
+    const s = (6 + 12 * k) * big * (0.85 + (((n * 5) % 4 + 4) % 4) * 0.1);
+    g.save(); g.translate(x, y); g.rotate(((((n * 7) % 5 + 5) % 5) - 2) * 0.06);
+    const gr = g.createRadialGradient(0, -s * 0.4, 0, 0, -s * 0.4, s * 2.2); gr.addColorStop(0, glow + (0.7 * k) + ')'); gr.addColorStop(1, glow + '0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, -s * 0.4, s * 2.2, 0, 7); g.fill();
+    g.fillStyle = core; path(g, FLASH[((n * 3 + (x > 0 ? 1 : 0)) % 4 + 4) % 4](s)); g.fill();
     g.restore();
   }
 }
+
+// ---------- drawing styles: stills only ----------
+// Same mech and the same grey-and-blue colours each time, so only the way it is drawn changes.
+const TONE = { thigh: '#454b53', foot: '#3a3e43', leg: '#222527', barrel: '#1e2022', pod: '#484e55', hull: '#505860', head: '#393e44', pack: '#303439' };
+const BLUE = '#408abc';
+const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f)))).join(',')})`; };
+const bbox = pts => { const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+const mid = pts => [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+const inset = (pts, f) => { const [cx, cy] = mid(pts); return pts.map(q => [cx + (q[0] - cx) * f, cy + (q[1] - cy) * f]); };
+function hardShadow(g, B, col, alpha, jit) {
+  g.save(); g.fillStyle = col; g.globalAlpha = alpha; g.beginPath();
+  for (const p of B.P) { const k = p.low ? 0.4 : 1; for (let i = 0; i <= 10; i++) { const o = i / 10 * k; p.pts.forEach((q, j) => { const x = q[0] + 16 * o + (jit ? jit() : 0), y = q[1] + 21 * o + (jit ? jit() : 0); j ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } }
+  g.fill('nonzero'); g.restore();
+}
+function stripe(g, p) {      // the blue unit marks, shared by every style
+  const [x0, y0, x1, y1] = bbox(p.pts);
+  g.fillStyle = BLUE;
+  if (p.name === 'thigh') g.fillRect(x0, y0 + 5, x1 - x0, 5.5);
+  if (p.name === 'hull') g.fillRect(x0, y1 - 20, x1 - x0, 4.5);
+}
+const sensor = (g, glow) => { g.fillStyle = '#9fe3ff'; if (glow) { g.shadowColor = '#58c4f6'; g.shadowBlur = 6; } g.fillRect(-3.5, -14.5, 7, 1.8); g.shadowBlur = 0; };
+
+// A: rendered metal. No outlines; bevelled edges, soft shading, a sheen.
+function drawRendered(g, B) {
+  hardShadow(g, B, '#070606', 0.55);
+  const wear = g.createPattern(wearA, 'repeat');
+  for (const p of B.P) {
+    const c = TONE[p.name], [x0, y0, x1, y1] = bbox(p.pts);
+    g.save(); g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = 5; g.shadowOffsetX = 2; g.shadowOffsetY = 3; path(g, p.pts); g.fillStyle = shade(c, 0.5); g.fill(); g.restore();
+    path(g, p.pts); g.save(); g.clip();
+    const rim = g.createLinearGradient(x0, y0, x1, y1); rim.addColorStop(0, shade(c, 1.9)); rim.addColorStop(0.45, shade(c, 0.9)); rim.addColorStop(1, shade(c, 0.35)); g.fillStyle = rim; g.fillRect(x0, y0, x1 - x0, y1 - y0);      // the bevel
+    const top = inset(p.pts, 0.8), gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, shade(c, 1.35)); gr.addColorStop(1, shade(c, 0.78));
+    path(g, top); g.fillStyle = gr; g.fill();
+    g.save(); path(g, top); g.clip(); stripe(g, p);
+    g.globalAlpha = 0.45; g.fillStyle = wear; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = 1;
+    const sh = g.createLinearGradient(x0, y0, x0 + (x1 - x0) * 0.7, y0 + (y1 - y0) * 0.7); sh.addColorStop(0.15, 'rgba(255,255,255,0)'); sh.addColorStop(0.3, 'rgba(255,255,255,.16)'); sh.addColorStop(0.42, 'rgba(255,255,255,0)'); g.fillStyle = sh; g.fillRect(x0, y0, x1 - x0, y1 - y0);      // sheen
+    g.restore(); g.restore();
+  }
+  sensor(g, true);
+}
+
+// B: cut facets. Every plate is a low pyramid of flat faces, each lit by how it faces the sun.
+function drawFacets(g, B) {
+  hardShadow(g, B, '#070606', 0.6);
+  const L = [-0.6, -0.8];
+  for (const p of B.P) {
+    const c = TONE[p.name], top = inset(p.pts, p.name === 'barrel' ? 0.3 : 0.5), n = p.pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = p.pts[i], b = p.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+      const f = 0.85 + 0.6 * ((dy / l) * L[0] + (-dx / l) * L[1]);
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath();
+      g.fillStyle = g.strokeStyle = shade(c, f); g.lineWidth = 0.4; g.fill(); g.stroke();
+    }
+    path(g, top); g.fillStyle = shade(c, 1.12); g.fill();
+    g.save(); path(g, p.pts); g.clip(); g.globalAlpha = 0.6; stripe(g, p); g.restore();
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 0.4; path(g, top); g.stroke();
+    g.strokeStyle = 'rgba(6,7,8,.85)'; g.lineWidth = 0.6; path(g, p.pts); g.stroke();
+  }
+  sensor(g, true);
+}
+
+// C: pixel. Drawn flat, then shrunk to a coarse grid with few colours (see lowres).
+function drawFlat(g, B) {
+  hardShadow(g, B, '#000', 0.5);
+  for (const p of B.P) {
+    const c = TONE[p.name];
+    path(g, p.pts); g.fillStyle = c; g.fill();
+    g.save(); g.clip(); stripe(g, p);
+    g.strokeStyle = shade(c, 1.7); g.lineWidth = 3; path(g, p.pts, 1.6, 1.6); g.stroke(); g.restore();
+    path(g, p.pts); g.strokeStyle = '#0b0c0d'; g.lineWidth = 2.2; g.stroke();
+  }
+  sensor(g, false);
+}
+function lowres(g, x, y, w, h, px, draw) {
+  const c = document.createElement('canvas'); c.width = Math.ceil(w / px); c.height = Math.ceil(h / px);
+  const q = c.getContext('2d', { willReadFrequently: true }); q.scale(1 / px, 1 / px); q.translate(-x, -y); draw(q);
+  const d = q.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < d.data.length; i += 4) {      // fewer brightness steps, colour kept
+    const m = Math.max(d.data[i], d.data[i + 1], d.data[i + 2], 1), k = Math.round(m / 22) * 22 / m;
+    d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k;
+  }
+  q.putImageData(d, 0, 0);
+  g.imageSmoothingEnabled = false; g.drawImage(c, x, y, c.width * px, c.height * px); g.imageSmoothingEnabled = true;
+}
+
+// D: painted. Loose dabs of colour, wobbly edges, light and dark laid on as strokes.
+function drawPainted(g, B, seed = 1) {
+  const r = rng(seed * 311), j = a => (r() - 0.5) * a;
+  hardShadow(g, B, '#1c0d08', 0.55, () => j(1.6));
+  const L = [-0.6, -0.8];
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const p of B.P) {
+    const c = TONE[p.name], [x0, y0, x1, y1] = bbox(p.pts), rough = p.pts.map(q => [q[0] + j(2.2), q[1] + j(2.2)]);
+    path(g, rough); g.fillStyle = shade(c, 0.95); g.fill();
+    g.save(); g.clip();
+    for (let i = 0; i < 26; i++) { g.fillStyle = shade(c, 0.55 + r() * 1.0); g.globalAlpha = 0.22 + r() * 0.25; g.beginPath(); g.ellipse(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 2 + r() * 5, 1 + r() * 2.5, r() * 3, 0, 7); g.fill(); }
+    g.globalAlpha = 0.8; stripe(g, p);
+    for (let i = 0; i < 7; i++) { g.fillStyle = shade(c, 0.9 + r() * 0.4); g.globalAlpha = 0.5; g.fillRect(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 2 + r() * 5, 1 + r()); }      // paint dragged over the stripe
+    g.globalAlpha = 1;
+    for (let i = 0; i < rough.length; i++) {
+      const a = rough[i], b = rough[(i + 1) % rough.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * L[0] + (-dx / l) * L[1];
+      g.strokeStyle = f > 0.2 ? 'rgba(236,220,196,.55)' : f < -0.2 ? 'rgba(14,10,8,.6)' : 'rgba(0,0,0,0)'; g.lineWidth = 3.4;
+      g.beginPath(); g.moveTo(a[0] + j(1.5), a[1] + j(1.5)); g.lineTo(b[0] + j(1.5), b[1] + j(1.5)); g.stroke();
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(18,12,9,.5)'; g.lineWidth = 0.9; path(g, rough.map(q => [q[0] + j(0.8), q[1] + j(0.8)])); g.stroke();
+  }
+  g.fillStyle = '#b5e2f2'; g.fillRect(-3.5 + j(1), -14.8, 7, 2.2);
+}
+
+function drawStills() {
+  const B = build(0, 'idle', 0);
+  const place = (g, w, h, fn, which) => {
+    const at = (x, y, s, seed) => { g.save(); g.translate(x, y); g.scale(s, s); fn(g, B, seed); g.restore(); };
+    if (which !== 'small') at(w * 0.34, h / 2 + 4, 2, 1);
+    if (which !== 'big') { at(w * 0.74, h * 0.3, 0.36, 2); at(w * 0.9, h * 0.3, 0.36, 3); for (let i = 0; i < 3; i++) at(w * (0.72 + i * 0.1), h * 0.72, 0.18, 4 + i); }
+  };
+  for (const [id, fn] of [['kA', drawRendered], ['kB', drawFacets], ['kD', drawPainted]]) {
+    const [g, w, h] = fit(document.getElementById(id), 250);
+    ground(g, groundA, w, h, 0, 1.6);
+    if (id === 'kD') { const r = rng(9); for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '40,20,14' : '170,110,80'},${0.05 + r() * 0.08})`; g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 26, 3 + r() * 9, r() * 3, 0, 7); g.fill(); } }
+    place(g, w, h, fn, 'all');
+  }
+  const [g, w, h] = fit(document.getElementById('kC'), 250);
+  lowres(g, 0, 0, w, h, 4, q => { ground(q, groundA, w, h, 0, 1.6); place(q, w, h, drawFlat, 'big'); });
+  lowres(g, w * 0.62, 0, w * 0.38, h, 1.5, q => { ground(q, groundA, w, h, 0, 1.6); place(q, w, h, drawFlat, 'small'); });      // battle-size ones need finer pixels to exist at all
+}
+addEventListener('resize', drawStills);
 
 // ---------- panels ----------
 const STYLES = { 1: [style1, groundA], 2: [style2, groundA], 3: [style3, groundA] };
@@ -200,6 +337,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+drawStills();
 </script>
 </body>
 </html>
