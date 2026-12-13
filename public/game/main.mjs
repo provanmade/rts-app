@@ -7,7 +7,7 @@ import {
 import { createSwarm } from './swarm.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'refit test 3';
+const BUILD = 'refit test 4';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -202,6 +202,7 @@ const postName = p => POST_KINDS[p.kind].name;
 function postPanel(p) {
   const K = POST_KINDS[p.kind], me = battle.sides[HUMAN];
   const close = btn('close', '', 'Close', 'back', 'none');
+  const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:7px 10px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
     const who = p.owner < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
     return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
@@ -209,14 +210,14 @@ function postPanel(p) {
   if (K.builds) {
     const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
     const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
-    return `<b>${K.name}</b> · build <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
+    return `<b>${K.name}</b> · build${show} <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
       return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
     }).join('');
-    return `<b>${K.name}</b> · research <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each, one at a time.</div>`;
+    return `<b>${K.name}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each, one at a time.</div>`;
   }
   return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
 }
@@ -288,7 +289,8 @@ function act(a, arg) {
   else if (a === 'mar') march = true;
   else if (a === 'none') { sel = []; march = false; }
   else if (a === 'close') panelPost = null;
-  else if (a === 'post') { const p = battle.posts[+arg]; panelPost = p.id; inspected = null; lookAt(p.x, p.y); }
+  else if (a === 'post') { panelPost = battle.posts[+arg].id; inspected = null; }        // opens the panel; the view stays where it is
+  else if (a === 'show') { const p = battle.posts[panelPost]; if (p) lookAt(p.x, p.y); }
   else if (a === 'stop') {
     if (blocked()) return;
     for (const id of liveSel()) {
