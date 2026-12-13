@@ -5,9 +5,10 @@ import {
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
+import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'refit test 4';
+const BUILD = 'fog test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -20,7 +21,10 @@ const scrollWords = () => (scrollMode === 'one'
 // How the battle is drawn: 'drawn' (the art in art.mjs, through drawn.mjs) or 'blocks' (the plain shapes below).
 let look = 'drawn';
 try { const v = localStorage.getItem('rts.look'); if (v === 'blocks' || v === 'drawn') look = v; } catch {}
-const scrollButton = () => `<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+// Fog of war: on unless switched off on the card; kept on the device.
+let fog = true;
+try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; } catch {}
+const scrollButton = () => `<button id="fogOpt" class="opt">Fog of war: <b>${fog ? 'on' : 'off'}</b> · change</button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
 let mapName = DEFAULT_MAP;
 try { const v = localStorage.getItem('rts.map'); if (MAPS[v]) mapName = v; } catch {}
@@ -29,6 +33,7 @@ function wireCard(redraw) {
   $('go').onclick = newBattle;
   $('mapOpt').onclick = () => { const names = Object.keys(MAPS); mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
+  $('fogOpt').onclick = () => { fog = !fog; try { localStorage.setItem('rts.fog', fog ? 'on' : 'off'); } catch {} if (battle) look4(); redraw(); };
   $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
@@ -109,6 +114,31 @@ new ResizeObserver(resize).observe(stage);
 const toWorld = e => worldOf(local(e));
 
 // ---------- game flow ----------
+// What you can see right now (fog of war). `sight` is the picture of seen ground, `known` the ground seen at
+// any time this battle, `seen` the enemy battalions and packs in view, `lastOwner` who held each station when
+// you last saw it. None of it touches the rules: it only decides what is drawn and what a tap can reach.
+let sight = null, known = null, seen = new Set(), lastOwner = [], fogPic = null, nestFound = false;
+function look4() {
+  if (!battle) return;
+  sight = sightGrid(battle, HUMAN);
+  if (!known || known.length !== sight.vis.length) { known = new Uint8Array(sight.vis.length); lastOwner = battle.posts.map(p => p.owner); nestFound = false; fogPic = null; }
+  seen = new Set();
+  for (const u of battle.units) {
+    if (!u.alive || u.side === HUMAN) continue;
+    if (!fog || seesUnit(battle, sight, HUMAN, u)) { seen.add(u.id); if (TYPES[u.type].structure) nestFound = true; }
+    else if (TYPES[u.type].structure && nestFound) seen.add(u.id);          // a nest, once found, stays on the map
+  }
+  for (const p of battle.posts) if (!fog || p.owner === HUMAN || seesPoint(sight, p.x, p.y)) lastOwner[p.id] = p.owner;
+  if (!fog) return;
+  if (!fogPic) { fogPic = document.createElement('canvas'); fogPic.width = sight.cols; fogPic.height = sight.rows; fogPic.img = fogPic.getContext('2d').createImageData(sight.cols, sight.rows); }
+  const d = fogPic.img.data;
+  for (let i = 0; i < known.length; i++) { if (sight.vis[i]) known[i] = 1; d[i * 4 + 3] = sight.vis[i] ? 0 : known[i] ? 105 : 178; }
+  fogPic.getContext('2d').putImageData(fogPic.img, 0, 0);
+}
+const hidden = u => fog && u.side !== HUMAN && !seen.has(u.id);
+const inSight = (x, y) => !fog || !sight || seesPoint(sight, x, y);
+const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
+
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName });
@@ -124,6 +154,7 @@ function newBattle() {
   $('overlay').classList.add('off');
   $('pause').textContent = 'Pause';
   $('pausedTag').style.display = 'none';
+  known = null; look4();
   updateTop(); updateBottom();
 }
 
@@ -136,6 +167,7 @@ function showIntro() {
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades.</p>
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
+    ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
     <button id="go">Start</button>
@@ -204,7 +236,7 @@ function postPanel(p) {
   const close = btn('close', '', 'Close', 'back', 'none');
   const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:7px 10px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
-    const who = p.owner < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
+    const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
     return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
   }
   if (K.builds) {
@@ -345,7 +377,7 @@ function tapDistance(u, w) {
 function pickAt(w, side) {
   let best = null, bd = Infinity;
   for (const u of battle.units) {
-    if (!u.alive || u.side !== side) continue;
+    if (!u.alive || u.side !== side || hidden(u)) continue;
     const d = side === HUMAN ? Math.hypot(u.x - w.x, u.y - w.y) : tapDistance(u, w);
     const reach = side === HUMAN ? Math.max(TYPES[u.type].radius + 1.2, 20 / view.sc) : Math.max(3, 30 / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
@@ -516,6 +548,8 @@ canvas.addEventListener('pointercancel', endPointer);
 function tick() {
   const theirs = ai(battle);
   step(battle, outbox.splice(0).concat(theirs));
+  look4();
+  if (inspected != null && battle.units[inspected] && hidden(battle.units[inspected])) inspected = null;
   const now = performance.now();
   const home = battle.posts.find(p => p.home === HUMAN);
   if (home) {
@@ -530,13 +564,14 @@ function tick() {
   }
   for (const ev of battle.events) {
     if (ev.type === 'down') {
+      if (ev.side === FOE) kills++;
+      if (!inSight(ev.x, ev.y)) continue;                // fell out of sight: nothing to show
       effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side });
       wrecks.push({ x: ev.x, y: ev.y, side: ev.side, type: ev.unitType });
       if (wrecks.length > 500) wrecks.shift();
-      if (ev.side === FOE) kills++;
     } else if (ev.type === 'destroyed') {
       const u = battle.units[ev.unit];
-      effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
+      if (inSight(u.x, u.y)) effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
       if (u.side === HUMAN) toast(`Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
       if (inspected === u.id) inspected = null;
       updateBottom();
@@ -749,6 +784,7 @@ function draw(now) {
   if (!battle) return;
   const drawn = look === 'drawn';
   const env = drawn ? { t: now / 1000, px: sc * dpr, at: mechAt, view: [view.cx - view.w / 2 / sc - 10, view.cy - view.h / 2 / sc - 10, view.cx + view.w / 2 / sc + 10, view.cy + view.h / 2 / sc + 10] } : null;
+  if (env) env.hide = hidden;
   if (drawn) Drawn.ground(ctx, battle, MAP, env);
   else {
   for (const r of battle.ridges) {
@@ -785,16 +821,17 @@ function draw(now) {
 
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
-    const K = POST_KINDS[p.kind], col = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
+    const own = ownerShown(p), lit = inSight(p.x, p.y) || p.owner === HUMAN;
+    const K = POST_KINDS[p.kind], col = own < 0 ? NEUTRAL : COLORS[own];
     ctx.fillStyle = col; ctx.globalAlpha = 0.07; ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = 0.4; ctx.setLineDash([1.5, 1.5]); ctx.stroke(); ctx.setLineDash([]);
     ctx.globalAlpha = 1;
-    if (p.prog > 0 && p.by >= 0) {
+    if (lit && p.prog > 0 && p.by >= 0) {
       ctx.strokeStyle = COLORS[p.by]; ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.prog); ctx.stroke();
     }
     if (panelPost === p.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS + 1.6, 0, Math.PI * 2); ctx.stroke(); }
-    if (!(drawn && Drawn.post(ctx, p, env))) {
+    if (!(drawn && Drawn.post(ctx, own === p.owner ? p : { kind: p.kind, x: p.x, y: p.y, owner: own }, env))) {
     ctx.fillStyle = '#1a1512'; ctx.strokeStyle = col; ctx.lineWidth = 0.6;
     ctx.beginPath();
     if (p.kind === 'pump') ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
@@ -831,22 +868,24 @@ function draw(now) {
     }
     const fs = Math.max(2.8, 10 / sc);
     ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
-    const label = p.build ? `${K.name.toUpperCase()} · building` : rs && p.owner === HUMAN ? `${K.name.toUpperCase()} · researching` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
+    const label = p.build ? `${K.name.toUpperCase()} · building` : rs && p.owner === HUMAN ? `${K.name.toUpperCase()} · researching` : lit && p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
     ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
     ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
   }
+
+  if (fog && fogPic) { ctx.imageSmoothingEnabled = true; ctx.drawImage(fogPic, 0, 0, sight.cols * sight.cell, sight.rows * sight.cell); }
 
   const pos = u => ({
     x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha,
     f: u.pf + angDiff(u.facing, u.pf) * alpha,
   });
   const P = {};
-  for (const u of battle.units) if (u.alive) P[u.id] = pos(u);
+  for (const u of battle.units) if (u.alive && !hidden(u)) P[u.id] = pos(u);
 
   // selection: range rings
   const shown = sel.length ? sel : (inspected != null ? [inspected] : []);
   for (const id of shown) {
-    const u = battle.units[id]; if (!u || !u.alive) continue;
+    const u = battle.units[id]; if (!u || !u.alive || !P[id]) continue;
     const p = P[id], T = TYPES[u.type];
     ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = COLORS[u.side]; ctx.globalAlpha = 0.7;
     ctx.beginPath(); ctx.arc(p.x, p.y, rangeOf(battle, u), 0, Math.PI * 2); ctx.stroke();
@@ -949,7 +988,7 @@ function draw(now) {
 
   // fire: every mech shoots at the mech it has picked
   if (!drawn) for (const u of battle.units) {
-    if (!u.alive || !u.firing) continue;
+    if (!u.alive || !u.firing || hidden(u)) continue;
     ctx.strokeStyle = COLORS[u.side];
     u.models.forEach((m, i) => {
       if (!m.alive || m.tu < 0) return;
@@ -970,7 +1009,7 @@ function draw(now) {
   }
 
   if (drawn) { Drawn.bodies(ctx, battle, env); Drawn.fire(ctx, battle, env); }      // bodies and shots from the art; drawUnit then adds only bars and marks
-  for (const u of battle.units) if (u.alive) { const p = P[u.id]; drawUnit(u, p.x, p.y, p.f, now); }
+  for (const u of battle.units) if (u.alive && P[u.id]) { const p = P[u.id]; drawUnit(u, p.x, p.y, p.f, now); }
 
   // short-lived effects
   effects = effects.filter(e => now - e.t < 700);
@@ -1020,12 +1059,13 @@ function drawOverlay(now) {
   for (const f of battle.rifts) { ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
   ctx.lineCap = 'butt';
   for (const p of battle.posts) {
-    ctx.fillStyle = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
+    ctx.fillStyle = ownerShown(p) < 0 ? NEUTRAL : COLORS[ownerShown(p)];
     ctx.fillRect(mx(p) - 3, my(p) - 3, 6, 6);
     ctx.fillStyle = '#0b0e13'; ctx.fillRect(mx(p) - 1.2, my(p) - 1.2, 2.4, 2.4);
   }
+  if (fog && fogPic) { ctx.imageSmoothingEnabled = true; ctx.drawImage(fogPic, mr.x, mr.y, sight.cols * sight.cell * mr.k, sight.rows * sight.cell * mr.k); }
   for (const u of battle.units) {
-    if (!u.alive) continue;
+    if (!u.alive || hidden(u)) continue;
     ctx.fillStyle = COLORS[u.side];
     const r = TYPES[u.type].structure ? 4 : u.side === HUMAN ? 2 : 1.4;
     ctx.beginPath(); ctx.arc(mx(u), my(u), r, 0, Math.PI * 2); ctx.fill();
@@ -1110,5 +1150,6 @@ checkVersion();
 // Small hook so a browser console (or an automated check) can inspect the battle.
 window.__rts = {
   get battle() { return battle; }, get view() { return view; }, act, lookAt, screenOf, miniRect, get sel() { return sel; }, get outbox() { return outbox; }, get phase() { return phase; }, get version() { return loadedVersion; }, checkVersion,
+  get fog() { return { on: fog, sight, known, seen, lastOwner }; },
   advance(n) { for (let i = 0; i < n && phase === 'playing'; i++) tick(); },
 };

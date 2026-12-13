@@ -114,7 +114,7 @@ let list = [];
 function gather(battle, env) {
   list = [];
   for (const u of battle.units) {
-    if (!u.alive || !KINDS[u.type]) continue;
+    if (!u.alive || !KINDS[u.type] || (env.hide && env.hide(u))) continue;      // env.hide: fog of war, set by the game
     const T = TYPES[u.type], tm = team(u.side);
     if (T.structure) { if (inView(env, u.x, u.y)) list.push({ u, m: null, o: { x: u.x, y: u.y, f: 0, t: env.t, px: env.px, team: tm, seed: u.id, hurt: 1 - u.hp / (T.models * T.hpPer) } }); continue; }
     const deploy = u.type !== 'siege' ? 0 : u.mode === 'deployed' ? 1 : u.mode === 'deploying' ? 1 - u.modeTicks / (T.deploy * TICK_HZ) : u.mode === 'undeploying' ? u.modeTicks / (T.undeploy * TICK_HZ) : 0;
