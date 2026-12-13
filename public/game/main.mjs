@@ -52,13 +52,13 @@ const INFO = {
   sentinel: 'Flak walkers. Long reach and deadly against anything that flies. Cannot shoot at the ground at all, so keep them behind your line.',
   skiff: 'Light gunships. They fly over cliffs and chasms and are the only battalion that fires while moving (use March to strafe past). Fragile. Cannot take stations.',
   striker: 'Bombers. Tap an enemy on the ground: they fly in, drop one heavy load, go home to a skyport or the landing site to rearm, and come again. No guns of their own; helpless against flyers.',
-  harrier: 'The fastest creatures. They fly wherever they go and land to bite. In the air only line mechs, sentinels and skiffs can hit them; once down, everything can.',
+  harrier: 'The fastest ferals. They fly wherever they go and land to bite. In the air only line mechs, sentinels and skiffs can hit them; once down, everything can.',
   drake: 'Flyers that stay up and spit at air and ground. Siege mechs and flankers cannot touch them: bring sentinels, skiffs or line mechs.',
   climber: 'Mid-weight biters that walk straight over cliffs and chasms. High ground does not keep them out.',
   grazer: 'Small, fast and many. They run in and bite, even on the move. Weak one by one; dangerous once they get around you.',
   hauler: 'Huge and slow, with thick armour at the front. They crush whatever they reach.',
   tender: 'Stand back and spit from a distance, outranging everything of yours except siege mechs. Fragile up close.',
-  nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
+  nest: 'Keeps producing ferals. Destroy it to win. It cannot fight back.',
 };
 const POST_INFO = {
   base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on ferals that come close, but a raid still needs your help. If the ferals hold it for 45 seconds, the battle is lost.',
@@ -253,8 +253,8 @@ function postPanel(p) {
   const close = btn('close', '', 'Close', 'back', 'none');
   const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:2px 9px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
-    const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
-    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
+    const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the ferals, and feeding the nest.';
+    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no ferals near to take it.</div>`;
   }
   // Two bigger builds any station of yours can take: quarters (room for more battalions) and guns.
   const home = p.home === HUMAN;
