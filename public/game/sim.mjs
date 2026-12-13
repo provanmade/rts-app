@@ -416,14 +416,16 @@ function fieldTo(nav, goal) {
   return f;
 }
 // Can a battalion walk straight from a to b? Looks at every square the line passes through.
-function walkClear(nav, a, b) {
+// `fromBlocked`: the walker is itself standing on a blocked square (pressed against a rift); that square does not count.
+function walkClear(nav, a, b, fromBlocked = false) {
   let cx = cellX(nav, a.x), cy = cellY(nav, a.y);
+  const ox = cx, oy = cy;
   const ex = cellX(nav, b.x), ey = cellY(nav, b.y), dx = b.x - a.x, dy = b.y - a.y;
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
   let tx = dx ? ((cx + (dx > 0 ? 1 : 0)) * RIFT_CELL - a.x) / dx : Infinity, ty = dy ? ((cy + (dy > 0 ? 1 : 0)) * RIFT_CELL - a.y) / dy : Infinity;
   const ax = dx ? RIFT_CELL / Math.abs(dx) : Infinity, ay = dy ? RIFT_CELL / Math.abs(dy) : Infinity;
   for (let i = 0; i < 2000; i++) {
-    if (nav.blocked[cy * nav.cols + cx]) return false;
+    if (nav.blocked[cy * nav.cols + cx] && !(fromBlocked && cx === ox && cy === oy)) return false;
     if (cx === ex && cy === ey) return true;
     if (tx < ty) { tx += ax; cx += sx; } else { ty += ay; cy += sy; }
     if (cx < 0 || cy < 0 || cx >= nav.cols || cy >= nav.rows) return false;
@@ -436,12 +438,12 @@ function walkClear(nav, a, b) {
 export function waypoint(state, from, dest) {
   const nav = navOf(state);
   if (!nav) return dest;
-  const here = cellY(nav, from.y) * nav.cols + cellX(nav, from.x);
-  if (nav.blocked[here]) {      // pressed up against a rift or the map edge: step back onto open ground first
-    const c = openCell(nav, from.x, from.y);
-    return c < 0 ? dest : cellMid(nav, c);
-  }
-  if (walkClear(nav, from, dest)) return dest;
+  let here = cellY(nav, from.y) * nav.cols + cellX(nav, from.x);
+  // Pressed up against a rift or the map edge: carry on from the nearest open square,
+  // looking as far along the way as can be reached without crossing more blocked ground.
+  const pressed = !!nav.blocked[here];
+  if (pressed) { here = openCell(nav, from.x, from.y); if (here < 0) return dest; }
+  if (walkClear(nav, from, dest, pressed)) return dest;
   // The way round is worked out to the middle of the 8 × 8 block the goal is in (the last
   // stretch is walked straight anyway), so a goal that moves a little does not mean new sums.
   const B = RIFT_CELL * 2;
@@ -449,7 +451,7 @@ export function waypoint(state, from, dest) {
   if (goal < 0) return dest;
   const f = fieldTo(nav, goal);
   if (f[here] === Infinity) return dest;
-  let c = here, best = null;
+  let c = here, best = pressed ? cellMid(nav, here) : null;
   for (let i = 0; i < 60; i++) {
     const cx = c % nav.cols, cy = (c - cx) / nav.cols;
     let next = -1, nd = f[c];
@@ -463,7 +465,7 @@ export function waypoint(state, from, dest) {
     if (next < 0) break;
     c = next;
     const p = cellMid(nav, c);
-    if (best && !walkClear(nav, from, p)) break;
+    if (best && !walkClear(nav, from, p, pressed)) break;
     best = p;
   }
   return best || dest;
@@ -818,8 +820,10 @@ function behave(state, u) {
       const k = 1 + 4 * (R - vd) / R;
       if (wx * vy - wy * vx >= 0) { mx += wy / wd * k; my -= wx / wd * k; } else { mx -= wy / wd * k; my += wx / wd * k; }
     }
-    const ml = Math.hypot(mx, my) || 1;
+    let ml = Math.hypot(mx, my) || 1;
     mx /= ml; my /= ml;
+    // Stepping round a friend must not mean stepping into a rift: if it would, keep to the route.
+    if (state.rifts.length && inRift(state, { x: u.x + mx * 5, y: u.y + my * 5 }, RIFT_CLEAR) && !inRift(state, { x: u.x + wx / wd * 5, y: u.y + wy / wd * 5 }, RIFT_CLEAR)) { mx = wx / wd; my = wy / wd; }
     const off = turnToward(u, Math.atan2(my, mx));
     if (off < 35 * DEG) {               // has to face roughly the right way before it walks
       const stepLen = Math.min(speedOf(state, u) * DT, d);
