@@ -162,3 +162,30 @@ test('a battalion walks around a friend that is standing still', () => {
   assert.ok(Math.hypot(s.units[0].x - 50, s.units[0].y - 90) < 1.5, 'and still arrived');
   assert.ok(Math.abs(s.units[1].y - 120) < 0.01, 'without shoving the friend');
 });
+
+test('mechs of a battalion are individuals: they drift around their places, set off at different moments and never stack', async () => {
+  const { createBattle, step, TYPES, TICK_HZ, STAGGER, setUp } = await import('../public/game/sim.mjs');
+  const s = createBattle({ seed: 3, armies: [[{ type: 'line', x: 50, y: 150 }, { type: 'siege', x: 30, y: 150 }], [{ type: 'line', x: 50, y: 10 }]], timeCap: 3600 });
+  const u = s.units[0], guns = s.units[1];
+  // standing: each mech moves a little, none far from its place, none on top of another
+  const start = u.models.map(m => ({ x: m.x, y: m.y }));
+  let moved = 0;
+  for (let i = 0; i < 6 * TICK_HZ; i++) step(s);
+  u.models.forEach((m, i) => { const d = Math.hypot(m.x - start[i].x, m.y - start[i].y); if (d > 0.1) moved++; assert.ok(d < 2.5, 'stays near its place'); });
+  assert.ok(moved >= 4, 'most of them have shifted');
+  // setting off: not all on the same tick
+  step(s, [{ side: 0, unit: 0, kind: 'move', x: 50, y: 100 }]);
+  const first = new Array(u.models.length).fill(-1), from = u.models.map(m => ({ x: m.x, y: m.y }));
+  for (let t = 0; t < 4 * TICK_HZ; t++) {
+    step(s);
+    u.models.forEach((m, i) => { if (first[i] < 0 && Math.hypot(m.x - from[i].x, m.y - from[i].y) > 0.6) first[i] = t; });
+    for (let a = 0; a < u.models.length; a++) for (let b = a + 1; b < u.models.length; b++) assert.ok(Math.hypot(u.models[a].x - u.models[b].x, u.models[a].y - u.models[b].y) > TYPES.line.modelR, 'no two on one spot');
+  }
+  assert.ok(first.every(t => t >= 0), 'all set off');
+  assert.ok(Math.max(...first) - Math.min(...first) >= 2 && Math.max(...first) - Math.min(...first) <= (STAGGER + 1.2) * TICK_HZ, `spread over a few ticks (${first})`);
+  // siege mechs: ordered to move and stopped again, they do not all finish setting up on the same tick
+  step(s, [{ side: 0, unit: 1, kind: 'move', x: 30, y: 140 }]);
+  const ready = [-1, -1, -1];
+  for (let t = 0; t < 30 * TICK_HZ; t++) { step(s); if (guns.mode === 'deployed' && t > 60) guns.models.forEach((m, i) => { if (ready[i] < 0 && setUp(s, guns, i)) ready[i] = t; }); }
+  assert.ok(ready.every(t => t >= 0) && new Set(ready).size > 1, `set up at different moments (${ready})`);
+});

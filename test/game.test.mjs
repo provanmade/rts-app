@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   createBattle, createGame, step, fingerprint, modelDamage, maxShield, speedOf, aliveModels, battalions, refitCost,
   whyNotBuild, whyNotResearch, whyNotRefit,
-  TYPES, TICK_HZ, GAME_MAP, POST_KINDS, COST, TECH, CAPTURE_TIME, BUILD_TIME, MAX_BATTALIONS, FEED_STEP, SPAWN_EVERY,
+  TYPES, TICK_HZ, GAME_MAP, POST_KINDS, COST, TECH, RESEARCH_TIME, CAPTURE_TIME, BUILD_TIME, MAX_BATTALIONS, FEED_STEP, SPAWN_EVERY,
 } from '../public/game/sim.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
 
@@ -107,14 +107,28 @@ test('research needs a lab and makes every battalion better', () => {
   s.posts[1].owner = 0;
   const u = s.units[0], foe = s.units.find(x => x.type === 'nest');
   const before = { dmg: modelDamage(s, u, u.models[0], foe, foe.models[0]).dmg, shield: maxShield(s, u), speed: speedOf(s, u) };
+  // research takes time, one at a time, and waits while the lab is in enemy hands
   step(s, ['weapons', 'shields', 'engines'].map(tech => ({ side: 0, kind: 'research', tech })));
+  assert.equal(s.sides[0].research.tech, 'weapons', 'only the first is started');
+  assert.match(whyNotResearch(s, 0, 'shields'), /Still researching/);
+  assert.equal(s.sides[0].tech.weapons, 0, 'nothing yet');
+  assert.ok(Math.abs(2000 - s.sides[0].res - TECH.weapons.costs[0]) < 5, 'paid for one');
+  run(s, RESEARCH_TIME / 2);
+  s.posts[1].owner = 1;
+  run(s, RESEARCH_TIME);
+  assert.equal(s.sides[0].tech.weapons, 0, 'it waits while the lab is lost');
+  s.posts[1].owner = 0;
+  run(s, RESEARCH_TIME / 2 + 0.2);
+  assert.equal(s.sides[0].tech.weapons, 1);
+  assert.equal(s.sides[0].research, null);
+  for (const tech of ['shields', 'engines']) { step(s, [{ side: 0, kind: 'research', tech }]); run(s, RESEARCH_TIME + 0.2); }
   assert.ok(Math.abs(modelDamage(s, u, u.models[0], foe, foe.models[0]).dmg / before.dmg - (1 + TECH.weapons.per)) < 1e-9);
   assert.ok(Math.abs(maxShield(s, u) / before.shield - (1 + TECH.shields.per)) < 1e-9);
   assert.ok(Math.abs(speedOf(s, u) / before.speed - (1 + TECH.engines.per)) < 1e-9);
-  assert.ok(Math.abs(2000 - s.sides[0].res - (TECH.weapons.costs[0] + TECH.shields.costs[0] + TECH.engines.costs[0])) < 5);
   run(s, 20);
   assert.ok(u.shield > before.shield + 1, 'shields fill up to the new maximum');
   step(s, [{ side: 0, kind: 'research', tech: 'weapons' }]);
+  run(s, RESEARCH_TIME + 0.2);
   assert.match(whyNotResearch(s, 0, 'weapons'), /Fully/);
 });
 

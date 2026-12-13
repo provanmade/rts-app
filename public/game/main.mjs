@@ -1,12 +1,12 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
-  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
+  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'terrain test 2';
+const BUILD = 'loose test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -211,7 +211,7 @@ function postPanel(p) {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
       return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
     }).join('');
-    return `<b>${K.name}</b> · research <span class="go">for every battalion</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each.</div>`;
+    return `<b>${K.name}</b> · research <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each, one at a time.</div>`;
   }
   return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
 }
@@ -384,8 +384,16 @@ function issue(w, forceMarch = false) {
     const far = Math.max(1, ...us.map(u => Math.hypot(u.x - cx, u.y - cy)));
     const k = Math.min(1, 20 / far);
     const kind = march || forceMarch ? 'move' : 'advance';
+    // Everyone ends up on the same stretch of ground as the tap: a place in the group that would fall
+    // up on a plateau, down off one, or across a chasm is pulled in toward the tapped spot until it does not.
+    const heart = freePoint(battle, { x: Math.max(0, Math.min(MAP.w, w.x)), y: Math.max(0, Math.min(MAP.h, w.y)) });
     for (const u of us) {
-      const { x, y } = freePoint(battle, { x: Math.max(0, Math.min(MAP.w, w.x + (u.x - cx) * k)), y: Math.max(0, Math.min(MAP.h, w.y + (u.y - cy) * k)) });
+      let x = heart.x, y = heart.y;
+      for (const f of [1, 0.6, 0.3]) {
+        const q = freePoint(battle, { x: Math.max(0, Math.min(MAP.w, w.x + (u.x - cx) * k * f)), y: Math.max(0, Math.min(MAP.h, w.y + (u.y - cy) * k * f)) });
+        const lq = levelAt(battle, q), lh = levelAt(battle, heart), sameLevel = lq === lh || lq === 2 || lh === 2;
+        if (!walled(battle) || (sameLevel && walkDistance(battle, q, heart) <= Math.hypot(q.x - heart.x, q.y - heart.y) * 1.4 + 10)) { x = q.x; y = q.y; break; }
+      }
       outbox.push({ side: HUMAN, unit: u.id, kind, x, y });
       effects.push({ kind: kind === 'move' ? 'march' : 'go', x, y, t: performance.now() });
     }
@@ -416,8 +424,9 @@ canvas.addEventListener('pointerdown', e => {
     inspected = null; panelPost = null;
     const had = sel.includes(mine.id);
     if (lastTap.id === mine.id && now - lastTap.t < 380) {
-      // double-tap: every battalion of this kind
-      sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.type === mine.type).map(u => u.id);
+      // double-tap: every battalion of this kind that is on the screen right now
+      const seen = u => { const q = screenOf(u); return q.x >= 0 && q.y >= 0 && q.x <= view.w && q.y <= view.h; };
+      sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.type === mine.type && (u.id === mine.id || seen(u))).map(u => u.id);
       lastTap = { id: -1, t: 0 };
       drag = { id: mine.id, sx: e.clientX, sy: e.clientY, w, l, moved: false, had: false };
     } else {
@@ -592,7 +601,12 @@ function drawUnit(u, x, y, f, now) {
       ctx.restore(); ctx.globalAlpha = 1;
     }
     if (hpPct < 0.999 && u.type !== 'grazer') {
-      const bw = 8, bx = x - bw / 2, by = y - T.radius - 2;
+      // The bar rides over the animals that are still alive, not over the spot the pack is posted to:
+      // survivors run well away from that spot, which left a bar floating over empty ground.
+      let ax = 0, ay = 0, n = 0, top = Infinity;
+      for (const m of u.models) { if (!m.alive) continue; const q = mechAt(m); ax += q.x; ay += q.y; n++; top = Math.min(top, q.y); }
+      if (!n) return;
+      const bw = 8, bx = ax / n - bw / 2, by = top - T.modelR - 2.4;
       ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 1.4);
       ctx.fillStyle = '#ff9a7a'; ctx.fillRect(bx, by, bw * hpPct, 0.8);
     }
@@ -607,13 +621,14 @@ function drawUnit(u, x, y, f, now) {
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
   const per = maxShield(battle, u) / T.models;
-  for (const m of u.models) {
+  for (let mi = 0; mi < u.models.length; mi++) {
+    const m = u.models[mi];
     if (!m.alive) continue;
     const q = mechAt(m);
     ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
     ctx.fillStyle = col; ctx.strokeStyle = col;
     ctx.globalAlpha = 0.45 + 0.55 * (m.hp / T.hpPer);
-    drawMech(u.type, 0, 0, u.mode === 'deployed');
+    drawMech(u.type, 0, 0, setUp(battle, u, mi));
     if (u.type === 'line') { ctx.globalAlpha = 0.95; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.arc(0, 0, 2.3, -0.95, 0.95); ctx.stroke(); }      // each one's own shield wall
     ctx.restore();
     if (m.shield > 1) {
@@ -761,6 +776,14 @@ function draw(now) {
       ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = col; ctx.globalAlpha = 0.7;
       ctx.beginPath(); ctx.arc(p.x, p.y, POST_KINDS[p.kind].guns.range, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
+    const rs = POST_KINDS[p.kind].research && p.owner >= 0 ? battle.sides[p.owner].research : null;
+    if (rs && p.owner === HUMAN) {
+      // researching: the same ring, in blue
+      const k = 1 - (rs.ticks - alpha) / (RESEARCH_TIME * TICK_HZ);
+      ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(140,210,255,.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#8cd2ff'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k, 0, 1)); ctx.stroke(); ctx.lineCap = 'butt';
+    }
     if (p.build) {
       // building: a gold ring closes around the building as the battalion nears completion
       const k = 1 - (p.build.ticks - alpha) / (BUILD_TIME * TICK_HZ);
@@ -770,7 +793,7 @@ function draw(now) {
     }
     const fs = Math.max(2.8, 10 / sc);
     ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
-    const label = p.build ? `${K.name.toUpperCase()} · building` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
+    const label = p.build ? `${K.name.toUpperCase()} · building` : rs && p.owner === HUMAN ? `${K.name.toUpperCase()} · researching` : p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
     ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
     ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
   }

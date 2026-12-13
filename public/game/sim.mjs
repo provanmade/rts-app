@@ -53,6 +53,13 @@ export const BUILD_TIME = 12;           // seconds to build a battalion
 export const REFIT_RADIUS = 16;         // a battalion this close to a station that builds can be refitted
 export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
 export const REFIT_PRICE = 0.6;         // refitting costs this share of a new battalion, in proportion to what is missing
+const E_ = (n, d) => (typeof process !== 'undefined' && process.env[n] !== undefined ? Number(process.env[n]) : d);
+export const RESEARCH_TIME = E_('X_RT', 20);       // seconds a research takes; one at a time, and only while a lab is held
+export const LOOSE = E_('X_LOOSE', 1.15);             // mechs stand this much further apart than their drawn-up places
+export const WANDER = E_('X_WANDER', 0.5);             // each mech drifts this far around its place when standing
+export const WANDER_MARCH = E_('X_WANDER_MARCH', 1.3);       // and this far on the march
+export const WANDER_PERIOD = 3.5;      // seconds for one slow drift
+export const STAGGER = E_('X_STAGGER', 0.5);            // seconds: mechs of a battalion start walking, and finish setting up or packing, up to this far apart
 export const COST = { line: 180, siege: 240, flanker: 140 };
 // What each kind of station gives the side that holds it. `income` is supplies per second.
 export const POST_KINDS = {
@@ -158,8 +165,18 @@ const DEFAULT_ARMY = [
 ];
 
 function slotPos(u, slot) {
-  const c = Math.cos(u.facing), s = Math.sin(u.facing);
-  return { x: u.x + slot[0] * c - slot[1] * s, y: u.y + slot[0] * s + slot[1] * c };
+  const c = Math.cos(u.facing), s = Math.sin(u.facing), T = TYPES[u.type], k = T.swarm || T.structure ? 1 : LOOSE;
+  return { x: u.x + (slot[0] * c - slot[1] * s) * k, y: u.y + (slot[0] * s + slot[1] * c) * k };
+}
+// A number from 0 to 1 that belongs to one mech of one battalion for the whole battle: its own small delay.
+export function quirk(u, i, salt = 0) { return hash2(u.id + 1, i + 1, 97 + salt); }
+// Is this siege mech set up? They do not all finish setting up, or start packing, on the same tick.
+export function setUp(state, u, i) {
+  if (u.type !== 'siege') return false;
+  const lag = Math.round(quirk(u, i) * STAGGER * TICK_HZ);
+  if (u.mode === 'deployed') return state.tick >= (u.readyTick ?? -9999) + lag;
+  if (u.mode === 'undeploying') return TYPES.siege.undeploy * TICK_HZ - u.modeTicks < lag;
+  return false;
 }
 
 export function makeUnit(id, side, type, x, y, facing) {
@@ -170,6 +187,7 @@ export function makeUnit(id, side, type, x, y, facing) {
     order: null, pending: null, orderReadyTick: 0, post: null,
     mode: type === 'siege' ? 'deployed' : 'mobile', modeTicks: 0,
     spawnTick: T.spawn ? Math.round(T.spawn.first * TICK_HZ) : 0, spawned: 0,
+    goTick: -9999, wasGo: false, readyTick: -9999,
     moving: false, wasMoving: false, target: -1, focus: -1, aimed: false, firing: false, hitSide: null,
     models: [],
   };
@@ -272,7 +290,7 @@ export const MAPS = {
 };
 MAPS.mesa = {
   name: 'Broken mesa', blurb: 'Large. Plateaus and cliffs: the only way up is a ramp. High ground shoots further.',
-  w: 280, h: 480, timeCap: 20 * 60, spawnCap: 110,
+  w: 280, h: 480, timeCap: 20 * 60, spawnCap: (typeof process !== 'undefined' && Number(process.env.X_CAP)) || 110,
   posts: [
     { kind: 'base', x: 140, y: 450, owner: 0 },
     { kind: 'pump', x: 46, y: 384, owner: 1 },
@@ -348,7 +366,7 @@ export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, 
   const state = {
     tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
     map: { w: map.w, h: map.h },
-    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, tech: { weapons: 0, shields: 0, engines: 0 } })),
+    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, research: null, tech: { weapons: 0, shields: 0, engines: 0 } })),
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
     terrain,      // free-form ground (plateaus, cliffs, chasms, ramps); never changed, shared with the map it came from
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
@@ -701,6 +719,7 @@ export function whyNotResearch(state, side, name) {
   if (!state.posts.some(p => p.owner === side && POST_KINDS[p.kind].research)) return 'You need to hold a lab.';
   const c = techCost(state, side, name);
   if (c === undefined) return 'Fully researched.';
+  if (state.sides[side].research) return `Still researching ${TECH[state.sides[side].research.tech].name.toLowerCase()}.`;
   if (state.sides[side].res < c) return `Not enough supplies: needs ${c}.`;
   return '';
 }
@@ -733,8 +752,8 @@ function sideOrder(state, o) {
   if (o.kind === 'research') {
     if (whyNotResearch(state, o.side, o.tech)) return false;
     sd.res -= techCost(state, o.side, o.tech);
-    sd.tech[o.tech]++;
-    state.events.push({ type: 'research', side: o.side, tech: o.tech, level: sd.tech[o.tech] });
+    sd.research = { tech: o.tech, ticks: RESEARCH_TIME * TICK_HZ };
+    state.events.push({ type: 'researching', side: o.side, tech: o.tech });
     return true;
   }
   if (o.kind === 'refit') {
@@ -790,6 +809,12 @@ function economy(state) {
   }
   for (const sd of state.sides) {
     sd.res += sd.income * DT;
+    // Research runs only while a lab is held; lose the lab and it waits.
+    if (sd.research && state.posts.some(p => p.owner === sd.id && POST_KINDS[p.kind].research) && --sd.research.ticks <= 0) {
+      const name = sd.research.tech;
+      sd.research = null; sd.tech[name]++;
+      state.events.push({ type: 'research', side: sd.id, tech: name, level: sd.tech[name] });
+    }
     // A side with a landing site is counted out once the enemy has held it for HOME_GRACE seconds.
     if (sd.hasHome) sd.away = state.posts.some(p => p.home === sd.id && p.owner === sd.id) ? 0 : sd.away + 1;
   }
@@ -953,7 +978,7 @@ function behave(state, u) {
   if (T.structure) return;
 
   if (u.type === 'siege') {
-    if (u.mode === 'deploying') { if (--u.modeTicks <= 0) u.mode = 'deployed'; return; }
+    if (u.mode === 'deploying') { if (--u.modeTicks <= 0) { u.mode = 'deployed'; u.readyTick = state.tick; } return; }
     if (u.mode === 'undeploying') { if (--u.modeTicks <= 0) u.mode = 'mobile'; return; }
   }
 
@@ -1091,10 +1116,22 @@ function moveModels(state) {
     // A swarm that has stopped next to an enemy breaks formation: each member runs at the nearest enemy.
     const loose = T.swarm && !u.moving && u.target >= 0;
     const leash = rangeOf(state, u) + 8;
+    // Mechs are individuals: each drifts a little around its place, more on the march, and when the
+    // battalion sets off they do not all step out on the same tick.
+    const own = !T.swarm && !T.structure && T.speed && !fixed;
+    if (u.moving && !u.wasGo) u.goTick = state.tick;
+    u.wasGo = u.moving;
+    const amp = own ? (u.moving ? WANDER_MARCH : WANDER) : 0, drift = state.tick / (WANDER_PERIOD * TICK_HZ);
     let k = 0;
-    for (const m of u.models) {
+    for (let i = 0; i < u.models.length; i++) {
+      const m = u.models[i];
       if (!m.alive) continue;
       let want = slotPos(u, T.form[k++]), hold = 0;
+      if (amp) {
+        want.x += (noise(drift + i * 17.3, u.id * 9.7, 5) - 0.5) * 2 * amp;
+        want.y += (noise(drift + i * 11.9, u.id * 6.1, 6) - 0.5) * 2 * amp;
+        if (u.moving && state.tick < u.goTick + quirk(u, i, 1) * STAGGER * TICK_HZ) want = { x: m.x, y: m.y };
+      }
       m.busy = false;
       if (loose) {
         let best = Infinity, q = null, qr = 0;
@@ -1128,15 +1165,15 @@ function moveModels(state) {
       }
       // With nothing to aim at, an individual turns back to face the way its group faces.
       if (T.turn && !m.busy && (u.moving || m.tu < 0)) m.f = turnAngle(m.f, u.facing, T.turn * DT);
-      list.push({ m, u, r: T.modelR, fixed, px: 0, py: 0 });
+      list.push({ m, u, r: T.modelR, fixed, own, px: 0, py: 0 });
     }
   }
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
-      if (a.u === b.u) continue;
-      const min = a.r + b.r;
+      if (a.u === b.u && (!a.own || a.fixed || E_('X_NOSEP', 0))) continue;      // creatures of one pack may crowd; mechs of one battalion walk round each other
+      const min = (a.r + b.r) * (a.u === b.u ? 0.85 : 1);
       let dx = b.m.x - a.m.x, dy = b.m.y - a.m.y;
       if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue;
       let d = Math.hypot(dx, dy);
@@ -1175,9 +1212,11 @@ function pickTargets(state, u, hits) {
   // Mechs and tenders must be standing still and facing their target. Swarm creatures bite whatever is next to them, even on the move.
   const ready = T.swarm || (!u.moving && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
   const main = ready && u.target >= 0 ? state.units[u.target] : null;
-  for (const m of u.models) {
+  for (let i = 0; i < u.models.length; i++) {
+    const m = u.models[i];
     if (!m.alive) continue;
     m.tu = -1; m.tm = -1;
+    if (ready && u.type === 'siege' && !setUp(state, u, i)) continue;      // this one is still setting up
     if (!ready || (!T.swarm && (!main || !main.alive))) continue;
     const reach = T.range * (onRidge(state, m) ? HIGH_GROUND_RANGE : 1);
     let best = Infinity, bu = null, bm = -1;
@@ -1342,5 +1381,5 @@ export function fingerprint(state) {
   return state.tick + '|' + state.units.map(u =>
     [u.alive ? 1 : 0, u.x.toFixed(4), u.y.toFixed(4), u.hp.toFixed(3), u.shield.toFixed(3),
       u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';') +
-    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away).join(',');
+    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away + (sd.research ? sd.research.tech + sd.research.ticks : '')).join(',');
 }
