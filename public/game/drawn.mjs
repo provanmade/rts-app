@@ -81,7 +81,8 @@ export function post(ctx, p, env) {
 // Creatures do not hold a drill-square. The rules keep each pack in a tidy formation; here every animal wanders about
 // its place in it: weaving side to side, surging ahead and dropping back, turning to face the way it is really going.
 // This is only where they are drawn: the rules, and who can hit whom, are untouched.
-const LOOSE = { grazer: { side: 1.05, along: 1.6, rate: 1 }, hauler: { side: 0.7, along: 1, rate: 0.42 }, tender: { side: 0.8, along: 1, rate: 0.65 } };
+const LOOSE = { grazer: { side: 1.05, along: 1.6, rate: 1 }, hauler: { side: 0.7, along: 1, rate: 0.42 }, tender: { side: 0.8, along: 1, rate: 0.65 },
+  harrier: { side: 1.3, along: 1.8, rate: 1.3 }, drake: { side: 0.9, along: 1.1, rate: 0.5 }, climber: { side: 0.9, along: 1.3, rate: 0.8 } };
 const roam = new WeakMap();
 function place(u, m, mi, env) {
   const q = env.at(m), A = LOOSE[u.type];
@@ -113,6 +114,15 @@ function place(u, m, mi, env) {
 // Zoomed out, individuals are drawn bigger than they are, so they can still be seen: full size once a map unit is
 // about 6 screen points or more, growing to 1.7 times as the view pulls back. Only the picture: places and sizes in the rules stay.
 let list = [], BIG = 1;
+// How far off the ground a battalion of flyers is, 0 to 1, eased so a harrier pack is seen to come down and lift off.
+const lift = new WeakMap();
+function height(u, env) {
+  let st = lift.get(u);
+  if (!st) { st = { v: u.landed ? 0 : 1, t: env.t }; lift.set(u, st); }
+  const dt = Math.max(0, Math.min(0.1, env.t - st.t)); st.t = env.t;
+  st.v = Math.max(0, Math.min(1, st.v + (u.landed ? -1 : 1) * dt / 0.5));
+  return st.v;
+}
 const grown = (ctx, o, fn) => { if (BIG === 1) { fn(); return; } ctx.save(); ctx.translate(o.x, o.y); ctx.scale(BIG, BIG); ctx.translate(-o.x, -o.y); fn(); ctx.restore(); };
 function gather(battle, env) {
   list = [];
@@ -121,19 +131,21 @@ function gather(battle, env) {
     if (!u.alive || !KINDS[u.type] || (env.hide && env.hide(u))) continue;      // env.hide: fog of war, set by the game
     const T = TYPES[u.type], tm = team(u.side);
     if (T.structure) { if (inView(env, u.x, u.y)) list.push({ u, m: null, o: { x: u.x, y: u.y, f: 0, t: env.t, px: env.px, team: tm, seed: u.id, hurt: 1 - u.hp / (T.models * T.hpPer) } }); continue; }
-    const deploy = u.type !== 'siege' ? 0 : u.mode === 'deployed' ? 1 : u.mode === 'deploying' ? 1 - u.modeTicks / (T.deploy * TICK_HZ) : u.mode === 'undeploying' ? u.modeTicks / (T.undeploy * TICK_HZ) : 0;
+    const up = T.air ? height(u, env) : 0;
+    const deploy = T.lands ? up : T.bomb ? (u.ammo ? 1 : 0) : u.type !== 'siege' ? 0 : u.mode === 'deployed' ? 1 : u.mode === 'deploying' ? 1 - u.modeTicks / (T.deploy * TICK_HZ) : u.mode === 'undeploying' ? u.modeTicks / (T.undeploy * TICK_HZ) : 0;
     const still = T.speed / TICK_HZ * 0.2;      // nudging about in formation is not walking: only a real stride counts
     u.models.forEach((m, mi) => {
       if (!m.alive) return;
       const q = place(u, m, mi, env);
       if (!inView(env, q.x, q.y)) return;
       const o = { x: q.x, y: q.y, f: q.f, t: env.t, px: env.px * BIG, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: q.moving == null ? Math.hypot(m.x - m.px, m.y - m.py) > still : q.moving, hurt: 1 - m.hp / T.hpPer, deploy };
+      if (T.air) o.up = up;
       if (m.h != null) o.aim = m.f;      // a siege turret points where the rules aim it, whatever the hull does
       if (u.firing && m.tu >= 0) {
         const tu = battle.units[m.tu], t2 = tu && tu.models[m.tm];
         if (t2 && t2.alive) { const b = place(tu, t2, m.tm, env); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }
       }
-      list.push({ u, m, o });
+      list.push({ u, m, o, air: !!T.air && up > 0.3 });
     });
   }
 }
@@ -151,8 +163,11 @@ export function bodies(ctx, battle, env) {
     gr.addColorStop(0, `rgba(${c},.2)`); gr.addColorStop(0.7, `rgba(${c},.1)`); gr.addColorStop(1, `rgba(${c},0)`);
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
   }
-  for (const { u, m, o } of list) { if (m) grown(ctx, o, () => drawShadow(ctx, u.type, o)); else drawShadow(ctx, u.type, o); }
-  for (const { u, m, o } of list) { if (m) grown(ctx, o, () => drawBody(ctx, u.type, o)); else drawBody(ctx, u.type, o); }
+  // everything on the ground first; then whatever is flying, whose shadows fall across the ones below
+  for (const air of [false, true]) {
+    for (const { u, m, o, air: a } of list) { if (!a !== !air) continue; if (m) grown(ctx, o, () => drawShadow(ctx, u.type, o)); else drawShadow(ctx, u.type, o); }
+    for (const { u, m, o, air: a } of list) { if (!a !== !air) continue; if (m) grown(ctx, o, () => drawBody(ctx, u.type, o)); else drawBody(ctx, u.type, o); }
+  }
   for (const { u, m, o } of list) {
     const T = TYPES[u.type];
     if (!m || !T.shield || T.creature) continue;
@@ -168,12 +183,18 @@ export function fire(ctx, battle, env) {
   for (const { u, o } of list) {
     if (!o.firing) continue;
     const kind = u.type;
-    if (kind === 'line' || kind === 'flanker') {
-      for (const z of guns(kind, o)) { const D = Math.hypot(o.tx - z.x, o.ty - z.y); drawTracer(ctx, z.x, z.y, z.x + Math.cos(z.a) * D, z.y + Math.sin(z.a) * D, { c: z.c, team: o.team }); }
+    if (kind === 'line' || kind === 'flanker' || kind === 'skiff' || kind === 'sentinel') {
+      for (const z of guns(kind, o)) {
+        const D = Math.hypot(o.tx - z.x, o.ty - z.y); drawTracer(ctx, z.x, z.y, z.x + Math.cos(z.a) * D, z.y + Math.sin(z.a) * D, { c: z.c, team: o.team });
+        if (kind === 'sentinel') {      // flak: each round bursts in a small dark puff about the target
+          const n = Math.floor(z.c), k = frac(z.c);
+          if (k < 0.6) drawBlast(ctx, o.tx + (hash(n, o.seed, 1) - 0.5) * 2.4, o.ty + (hash(n, o.seed, 2) - 0.5) * 2.4, k / 0.6, { r: 1.5, seed: n });
+        }
+      }
     } else if (kind === 'siege') {
       const z = guns(kind, o)[0], k = frac(z.c);
       if (k < 0.45) drawShell(ctx, z.x, z.y, o.tx, o.ty, k / 0.45); else if (k < 0.9) drawBlast(ctx, o.tx, o.ty, (k - 0.45) / 0.45, { seed: Math.floor(z.c) + o.seed });
-    } else if (kind === 'tender') {
+    } else if (kind === 'tender' || kind === 'drake') {
       const z = guns(kind, o)[0], k = frac(z.c);
       if (k < 0.5) drawSpit(ctx, z.x, z.y, o.tx, o.ty, k / 0.5, { team: o.team }); else if (k < 0.8) drawHit(ctx, o.tx, o.ty, (k - 0.5) / 0.3, { kind: 'splat', team: o.team, seed: Math.floor(z.c) });
     }

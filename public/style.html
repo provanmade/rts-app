@@ -59,9 +59,15 @@ const UNITS = [
   ['line', 'Line mechs', 'Six to a battalion. The wall: twin gun pods, heavy leg guards.', 42, 'blue'],
   ['siege', 'Siege mechs', 'Three to a battalion. Walk shows them travelling; Fire shows them set up, legs braced and the barrel run out; Stand plays setting up and packing up.', 30, 'blue'],
   ['flanker', 'Flankers', 'Four to a battalion. Fast and light: long stride, slim hull, tail fin.', 50, 'blue'],
+  ['sentinel', 'Sentinels', 'Four to a battalion. Flak walkers: four long barrels on a turret that turns all the way round, a tracking dish on the back. They shoot only at things in the air.', 40, 'blue'],
+  ['skiff', 'Skiffs', 'Four to a battalion. Light gunships on two lift fans, a twin gun at the nose. Their shadows fall well away from them because they are in the air.', 50, 'blue'],
+  ['striker', 'Strikers', 'Three to a battalion. Bombers: a broad swept wing with a fan in each side. Walk and Stand show them loaded, a bomb either side of the spine; Fire shows the racks empty after a drop.', 44, 'blue'],
   ['grazer', 'Grazers', 'Ten to a pack. Small six-legged soil-layers that bite.', 56, 'orange'],
   ['hauler', 'Haulers', 'Three to a pack. Huge, slow, a wall of shell across the front and a cargo frame grown into the back.', 27, 'orange'],
   ['tender', 'Tenders', 'Five to a pack. Walk on their knuckles, stand back and spit from the sac on their back.', 48, 'orange'],
+  ['harrier', 'Harriers', 'Six to a pack. Built like wasps, the fastest thing on the field. Walk and Stand show them flying; Fire shows them down on the ground biting, wings folded.', 62, 'orange'],
+  ['drake', 'Drakes', 'Four to a pack. Glide on broad skin wings and never land; spit from the sac on their back at things in the air or on the ground.', 40, 'orange'],
+  ['climber', 'Climbers', 'Five to a pack. Eight long hooked legs: they walk straight up cliffs and across chasms, then bite.', 52, 'orange'],
   ['nest', 'The nest', 'A mound of hide and shell around a glowing pit, with relay masts grown into it.', 11, 'orange'],
 ];
 const list = document.getElementById('list');
@@ -87,6 +93,8 @@ function pack(kind, x, y, f, base) {      // one battalion or pack in its format
 }
 function state(kind, t) {
   const o = { t, livery, moving: mode === 'walk', firing: mode === 'fire', deploy: 0 };
+  if (kind === 'striker') o.deploy = mode === 'fire' ? 0 : 1;
+  if (kind === 'harrier') o.deploy = o.up = mode === 'fire' ? Math.max(0, Math.min(1, 0.5 + Math.sin(t * 0.8) * 1.6)) : 1;
   if (kind === 'siege') o.deploy = mode === 'fire' ? 1 : mode === 'idle' ? Math.max(0, Math.min(1, 0.5 + Math.sin(t * 0.9) * 0.9)) : 0;
   return o;
 }
