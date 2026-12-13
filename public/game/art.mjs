@@ -166,6 +166,77 @@ function buildFlanker(p) {      // restless when standing: it rocks from foot to
   P.push({ ...T, name: 'pod', pts: [[-2.2, 2], [2.2, 2], [3.4, 19], [-3.4, 19]].map(q => [q[0] + hx, q[1] + hy]), paint: true });      // tail fin
   return { P, aim: Math.max(-1.3, Math.min(1.3, p.aim + p.look * 0.5)), pivot: [0, 0], sensor: [hx - 2.6 + p.look * 1.2, hy - 16, 5.2, 1.5], lights: [[hx - 9, hy + 15, 5, 2], [hx + 4, hy + 15, 5, 2]], flash: [[-5.5 + hx, -43 + hy, 0.7], [5.5 + hx, -43 + hy, 0.7]] };
 }
+// A right-hand shape and its mirror image, both wound the same way so their cut edges catch the sun correctly.
+const mir = (pts, sx) => (sx > 0 ? pts : pts.map(q => [-q[0], q[1]]).reverse());
+// Sentinel: a flak walker. Squat legs under a turret that turns all the way round: four long barrels in two pairs,
+// an ammunition drum each side, a tracking dish on the back.
+function buildSentinel(p) {
+  const stride = p.moving ? Math.sin(p.w) * 10 : 0, hy = p.moving ? Math.sin(p.w * 2) : 0, hx = p.moving ? Math.sin(p.w) * 1.2 : p.shuf * 0.8;
+  const [kL, kR] = p.k, P = [], T = { top: true }, at = pts => pts.map(q => [q[0] + hx, q[1] + hy]);
+  for (const sx of [-1, 1]) {
+    const st = stride * sx - Math.max(0, p.shuf * sx) * 3.5;
+    P.push({ name: 'foot', pts: box(sx * 27, 3 + st * 1.25, 19, 24, 6), low: true });
+    P.push({ name: 'leg', pts: box(sx * 19, 1 + st * 0.5, 11, 11, 2), low: true });
+    P.push({ name: 'thigh', pts: box(sx * 26 + hx * 0.5, 1 + st * 0.35 + hy, 14, 17, 4), band: [5, 5], paint: true });
+  }
+  P.push({ name: 'pack', pts: at(oval(0, 0, 15, 15, 8)), cut: 0.8 });      // turret ring
+  for (const [sx, k] of [[-1, kL], [1, kR]]) for (const o of [-2.8, 2.8]) P.push({ ...T, name: 'barrel', pts: box(sx * 10.5 + o + hx, -34 + hy + k * 5, 3.2, 40, 1) });
+  for (const [sx, k] of [[-1, kL], [1, kR]]) {
+    P.push({ ...T, name: 'head', pts: box(sx * 10.5 + hx, -50 + hy + k * 5, 9.5, 5, 1.5) });      // flash hiders
+    P.push({ ...T, name: 'pod', pts: box(sx * 10.5 + hx, -11 + hy + k * 2, 11, 21, 3), paint: true });      // breeches
+    P.push({ ...T, name: 'pack', pts: at(oval(sx * 18, 8, 6.5, 6.5, 8)), cut: 0.6 });      // drums
+  }
+  P.push({ ...T, name: 'hull', pts: at([[-7, -17], [7, -17], [10, -6], [10, 11], [6, 17], [-6, 17], [-10, 11], [-10, -6]]), bandB: [9, 3.5] });
+  P.push({ ...T, name: 'head', pts: at(oval(0, 17, 10, 6.5, 10)), cut: 0.5 });      // dish
+  P.push({ ...T, name: 'leg', pts: at(oval(0, 17, 2.6, 2.6, 6)) });
+  return { P, aim: p.aim + p.look * 0.5, pivot: [0, 0], sensor: [hx - 3, hy - 12, 6, 1.8], lights: [[hx - 8, hy + 5, 5, 2], [hx + 3, hy + 5, 5, 2]], flash: [[-10.5 + hx, -59 + hy, 1], [10.5 + hx, -59 + hy, 1]] };
+}
+// Skiff: a light gunship. Slim hull, a lift fan in a ring on each stub wing, a twin gun on a ring mount at the nose.
+// The fans themselves are drawn spinning over the picture (see `spins`).
+function buildSkiff(p) {
+  const [kL, kR] = p.k, P = [], T = { top: true };
+  P.push({ name: 'pack', pts: box(0, 29, 21, 5.5, 1.5) });      // tailplane
+  for (const sx of [-1, 1]) {
+    P.push({ name: 'thigh', pts: mir([[5, -9], [16, -7], [16, 3], [5, 6]], sx), band: [3.5, 3.5], paint: true });      // stub wing
+    P.push({ name: 'pod', pts: oval(sx * 24, -2, 11.5, 11.5, 12), paint: true, cut: 0.8 });      // fan ring
+    P.push({ name: 'leg', pts: oval(sx * 24, -2, 8.8, 8.8, 12), cut: 0.9 });
+    P.push({ name: 'head', pts: oval(sx * 24, -2, 2.6, 2.6, 6) });
+  }
+  P.push({ name: 'hull', pts: [[0, -31], [5.5, -24], [7, -8], [5, 8], [2.6, 31], [-2.6, 31], [-5, 8], [-7, -8], [-5.5, -24]], bandB: [22, 3.5] });
+  P.push({ name: 'pack', pts: box(0, 4, 9, 12, 2.5) });      // engine
+  P.push({ name: 'head', pts: [[-3.6, -21], [3.6, -21], [4.6, -10], [-4.6, -10]] });      // canopy
+  P.push({ name: 'pod', pts: [[-1.6, 15], [1.6, 15], [2.4, 30], [-2.4, 30]], paint: true });      // fin
+  for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ ...T, name: 'barrel', pts: box(sx * 2, -36 + k * 3, 2.2, 14, 0.8) });
+  P.push({ ...T, name: 'head', pts: oval(0, -27, 3.8, 3.8, 8), cut: 0.55 });
+  return { P, aim: p.aim + p.look * 0.6, pivot: [0, -27], sensor: [-2.8, -18.5, 5.6, 1.6], lights: [[-37, -3, 2.4, 2.4], [34.6, -3, 2.4, 2.4]], lit: true, flash: [[-2, -46, 0.6], [2, -46, 0.6]] };
+}
+// Striker: a bomber. A broad swept wing with a lift fan set into each side and two engines at the back.
+// With a load aboard (d = 1) a bomb sits either side of the spine; once dropped, the racks are empty.
+const BOMB = ['#70744f', '#34371f'];
+function buildStriker(p) {
+  const P = [];
+  P.push({ name: 'hull', pts: [[0, -32], [9, -22], [42, 6], [42, 15], [15, 13], [9, 27], [-9, 27], [-15, 13], [-42, 15], [-42, 6], [-9, -22]], cut: 0.86 });
+  for (const sx of [-1, 1]) {
+    P.push({ name: 'thigh', pts: mir([[32, -2.5], [42, 6], [42, 15], [32, 14.2]], sx), band: [6, 4], paint: true, cut: 0.75 });      // wing tip
+    P.push({ name: 'leg', pts: oval(sx * 22, 5, 8, 8, 12), cut: 0.9 });      // fan well
+    P.push({ name: 'head', pts: oval(sx * 22, 5, 2.4, 2.4, 6) });
+    P.push({ name: 'pack', pts: box(sx * 4.6, 27, 7.5, 8, 2) });      // engines
+    if (p.d > 0.5) { P.push({ name: 'bomb', tone: BOMB, pts: box(sx * 11.5, -1, 5, 18, 2.4), cut: 0.5 }); P.push({ name: 'mark', tone: MARK, pts: box(sx * 11.5, -7, 5, 2.4, 0.4), h: 0, cut: 0.6 }); }
+    else P.push({ name: 'leg', pts: box(sx * 11.5, -1, 3, 14, 1), cut: 0.5 });      // empty rack
+  }
+  P.push({ name: 'pod', pts: [[-5.5, -25], [5.5, -25], [7.5, 8], [5.5, 25], [-5.5, 25], [-7.5, 8]], paint: true });      // spine
+  P.push({ name: 'head', pts: [[-3.6, -22], [3.6, -22], [4.8, -11], [-4.8, -11]] });      // canopy
+  return { P, sensor: [-3, -19.5, 6, 1.7], lights: [[-41.5, 8.5, 2.4, 2.4], [39.1, 8.5, 2.4, 2.4]], lit: true, hot: [[-7.6, 30.4, 6, 2], [1.6, 30.4, 6, 2]], flash: [] };
+}
+// Lift fans turning: drawn over the body each frame, so the kept pictures need no frames for them.
+function spins(g, K, o) {
+  const a0 = (o.t || 0) * 23 + (o.seed || 0);
+  for (const [x, y, r] of K.spin) {
+    g.fillStyle = 'rgba(190,200,210,.1)'; ell(g, x, y, r, r); g.fill();
+    g.fillStyle = 'rgba(218,224,230,.17)';
+    for (let i = 0; i < 3; i++) { const a = a0 + i * TAU / 3; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a, a + 0.6); g.closePath(); g.fill(); }
+  }
+}
 
 function drawPlates(g, B, S, det, o) {
   const L = LIVERIES[o.livery] || LIVERIES.steel, T = TEAMS[o.team] || TEAMS.blue, r = rng((o.seed % 7 + 1) * 97);
@@ -484,6 +555,106 @@ function drawTender(g, p, S, det, T) {
   g.restore();
 }
 const silTender = () => [{ pts: oval(0, 6, 10, 17), h: 0.7 }, { pts: oval(0, -7, 17, 13), h: 0.8 }, { pts: box(0, -10, 50, 34, 8), h: 0.25 }];
+
+// A wing membrane, drawn along +x from its root: `L` long, `c` deep, turned by `th` about the root, and
+// shortened to `f` of its length (a wing seen from above looks shorter at the top and bottom of its beat).
+function membrane(g, x, y, s, th, f, L, c, det, T, a = 1) {
+  g.save(); g.translate(s * x, y); g.scale(s, 1); g.rotate(th); g.scale(f, 1); g.globalAlpha *= a;
+  const mk = () => smooth(g, [[0, -1.4], [L * 0.45, -c * 0.5], [L, -c * 0.08], [L * 0.93, c * 0.32], [L * 0.6, c * 0.8], [L * 0.2, c * 0.6], [0, 1.4]]);
+  mk(); g.fillStyle = det === 0 ? 'rgba(132,106,88,.85)' : 'rgba(66,46,37,.66)'; g.fill();
+  g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 1.4 : 0.5; g.globalAlpha *= 0.6;      // the mesh shows through as veins
+  g.beginPath(); for (const [vx, vy] of [[0.93, 0.3], [0.6, 0.76], [0.24, 0.56]]) { g.moveTo(1, 0); g.quadraticCurveTo(L * vx * 0.5, c * vy * 0.2, L * vx, c * vy); } g.stroke(); g.globalAlpha /= 0.6;
+  mk(); g.strokeStyle = 'rgba(10,7,6,.7)'; g.lineWidth = 0.5; g.stroke();
+  g.strokeStyle = '#1d1512'; g.lineWidth = det === 0 ? 2.2 : 1.3; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(L * 0.5, -c * 0.5, L, -c * 0.08); g.stroke();      // leading edge
+  g.restore();
+}
+// Harrier: built like a wasp. Two pairs of veined wings, a thin segmented body, six fine legs, a spike at the tail.
+// d = 1 in the air: wings out and beating, legs tucked. d = 0 on the ground: wings folded back along the body, legs working.
+function drawHarrier(g, p, S, det, T) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const d = p.d, beat = Math.sin(p.w * 2), tex = det >= 2 ? hideCanvas() : null, lw = det === 0 ? 2 : det === 1 ? 1.3 : 1, k = p.k[0];
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+    const [al, up] = gait(p.w / TAU * 2 + ((i + (s > 0 ? 1 : 0)) % 2) * 0.5, d < 0.5 ? 1 : 0), by = -7 + i * 5, r = 1 - d * 0.5;
+    const hip = [s * 2.4, by], foot = [s * (3.5 + 10 * r - up * 2), by + (i - 1) * 4.5 * r + al * 3 + d * 6], kn = ik(hip, foot, 6.6, 6.6, i < 2 ? -s : s);
+    leg(g, [hip, kn, foot], [2.2 * lw, 1.6 * lw, 0.6 * lw], S, det === 0 ? '#75654f' : '#33261f', 0.8);
+  }
+  const AB = [4.7, 4.3, 3.5, 2.3];      // the abdomen, rear segment first so each overlaps the one behind
+  claw(g, 0, 21, Math.PI / 2, 5.5 + k * 2, 1.1);
+  for (let i = 3; i >= 0; i--) {
+    const w = AB[i], y = 3 + i * 5.2;
+    form(g, () => smooth(g, [[-w, y], [-w * 0.7, y - 3.6], [0, y - 4.4], [w * 0.7, y - 3.6], [w, y], [w * 0.6, y + 3.4], [0, y + 4], [-w * 0.6, y + 3.4]]), S, lit(g, 0, y, w, S, i % 2 ? '#4d3d33' : '#5a483b', 1.4, 0.45), 1.6, tex);
+    if (i < 3) { glowOn(g, T, det, 3); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 2 : 0.6; g.beginPath(); g.moveTo(-w * 0.55, y + 3.6); g.quadraticCurveTo(0, y + 4.6, w * 0.55, y + 3.6); g.stroke(); g.shadowBlur = 0; }
+  }
+  const mix = (a, b) => a + (b - a) * d, f = 1 - d * 0.3 * (0.5 + 0.5 * beat);
+  for (const [x, y, th0, th1, L, c, sw] of [[2.4, -2, 1.38, 0.5, 17, 8, -0.1], [2.6, -6, 1.22, -0.3, 25, 9.5, 0.12]]) for (const s of [-1, 1]) {
+    if (d > 0.5 && det >= 1) membrane(g, x, y, s, mix(th0, th1) - sw * beat, Math.min(1, f + 0.18), L, c, det, T, 0.35);      // a ghost of the wing a moment ago: the beat is fast
+    membrane(g, x, y, s, mix(th0, th1) + sw * beat * d, f, L, c, det, T);
+  }
+  form(g, () => smooth(g, [[0, -10.5], [3.8, -8.6], [5, -4], [3.6, 0.5], [0, 2], [-3.6, 0.5], [-5, -4], [-3.8, -8.6]]), S, lit(g, 0, -4, 6, S, '#46362c', 1.45, 0.45), 2, tex);
+  if (det >= 1) hard(g, box(0, -3.6, 4.4, 3.2, 0.7), S, METAL, 0.55);
+  const open = 1 + k * 3;
+  for (const s of [-1, 1]) claw(g, s * 1.8, -15, -Math.PI / 2 - s * (0.25 - open * 0.16), 5, 1);
+  form(g, () => smooth(g, [[0, -16.5], [3, -15], [3.8, -12], [2.6, -9.6], [0, -9], [-2.6, -9.6], [-3.8, -12], [-3, -15]]), S, lit(g, 0, -12.5, 4, S, '#33271f', 1.4, 0.45), 1.4, tex);
+  glowOn(g, T, det, 4); g.fillStyle = T.light; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * 2.5, -13, det === 0 ? 1.6 : 1, det === 0 ? 2 : 1.5, s * 0.5, 0, TAU); g.fill(); } g.shadowBlur = 0;
+}
+const silHarrier = p => [{ pts: oval(0, 4, 5, 18), h: 0.4 }, p.d > 0.5 ? { pts: [[-24, -10], [0, -7], [24, -10], [16, 5], [0, 1], [-16, 5]], h: 0.3 } : { pts: box(0, 4, 22, 24, 6), h: 0.15 }];
+
+// Drake: glides on two broad skin wings stretched over long finger bones, a whip of a tail behind. It never lands.
+// The sac on its back feeds what it spits; the mouth lights as a shot comes.
+function drawDrake(g, p, S, det, T) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const flap = Math.sin(p.w), f = 0.86 + 0.14 * flap, k = p.k[0], hide = det >= 2 ? hideCanvas() : null, sway = Math.sin(p.w - 1.2) * 4;
+  leg(g, [[0, 13], [sway * 0.25, 25], [sway * 0.8, 37], [sway * 1.4, 47]], [6.5, 4.2, 2.2, 0.8], S, '#3a2c25', 1.3);
+  glowOn(g, T, det, 4); g.fillStyle = T.glow; path(g, [[sway * 1.4, 43], [sway * 1.4 + 2.6, 47.5], [sway * 1.5, 52], [sway * 1.4 - 2.6, 47.5]]); g.fill(); g.shadowBlur = 0;
+  for (const s of [-1, 1]) {
+    g.save(); g.scale(s, 1);
+    const Sm = [S[0] * s, S[1]], el = [23 * f, -15 + flap * 1.5], tip = [43 * f, -4 + flap * 3], f2 = [35 * f, 8], f3 = [21 * f, 15];
+    form(g, () => smooth(g, [[4, -11], el, tip, [40 * f, 2], f2, [27 * f, 5], f3, [12 * f, 9], [4, 12]]), Sm, lit(g, 20, 0, 26, Sm, det === 0 ? '#6c5646' : '#3d2c25', 1.35, 0.5), 2, hide, 0.6);
+    g.strokeStyle = T.glow; g.globalAlpha = 0.5; g.lineWidth = det === 0 ? 1.6 : 0.5;      // veins between the fingers
+    g.beginPath(); for (const q of [[38 * f, 3], [28 * f, 9], [15 * f, 10]]) { g.moveTo(8, 0); g.quadraticCurveTo(q[0] * 0.5, q[1] * 0.2 - 3, q[0], q[1]); } g.stroke(); g.globalAlpha = 1;
+    g.strokeStyle = '#1d1512'; g.lineWidth = det === 0 ? 1.8 : 1; for (const q of [f2, f3]) { g.beginPath(); g.moveTo(el[0], el[1]); g.quadraticCurveTo((el[0] + q[0]) / 2 + 3, (el[1] + q[1]) / 2 - 2, q[0], q[1]); g.stroke(); }
+    leg(g, [[4, -9], el, tip], [4.6, 3.2, 0.9], Sm, det === 0 ? '#75654f' : '#2a1f1a', 1);
+    g.restore();
+  }
+  form(g, () => smooth(g, [[0, -15], [5.5, -10], [7, 0], [5, 11], [0, 16], [-5, 11], [-7, 0], [-5.5, -10]]), S, lit(g, 0, 0, 14, S, '#46352c', 1.4, 0.45), 3, hide, 0.7);
+  { const q = 1 + (p.idle || 0) * 0.03 + k * 0.16, sg = g.createRadialGradient(S[0], 5 + S[1] * 1.5, 0.4, 0, 5.5, 7 * q);      // the sac
+    sg.addColorStop(0, T.glow); sg.addColorStop(0.5, shade(T.paint, 0.8)); sg.addColorStop(1, shade(T.paint, 0.3));
+    glowOn(g, T, det, 4); ell(g, 0, 5.5, 3.9 * q, 5.6 * q); g.fillStyle = sg; g.fill(); g.shadowBlur = 0; g.strokeStyle = 'rgba(10,7,6,.85)'; g.lineWidth = 0.6; g.stroke();
+    if (det >= 1) { g.strokeStyle = '#15181b'; g.lineWidth = 1.7; g.beginPath(); g.moveTo(-4.4, 5); g.quadraticCurveTo(0, 6.8, 4.4, 5); g.stroke(); for (const s of [-1, 1]) hard(g, box(s * 5, 5.2, 2.4, 4.4, 0.6), S, METAL, 0.55); } }
+  g.save(); g.translate(0, -k * 2.5);
+  if (det >= 1) hard(g, [[-5, -14.5], [5, -14.5], [4.2, -11.5], [-4.2, -11.5]], S, METAL, 0.6);      // collar
+  for (const s of [-1, 1]) claw(g, s * 3.2, -17, Math.PI / 2 - s * 0.55, 8, 1.3);      // horns swept back
+  form(g, () => smooth(g, [[0, -28], [3.6, -24.5], [4.7, -18.5], [3, -14], [0, -13], [-3, -14], [-4.7, -18.5], [-3.6, -24.5]]), S, lit(g, 0, -20, 8, S, SHELL_D, 1.45, 0.5), 2, det >= 2 ? shellCanvas() : null);
+  if (det >= 1) { g.strokeStyle = 'rgba(10,7,6,.6)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(0, -26.5); g.lineTo(0, -14); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * 2.4, -22.4, 1.2, 0.8, s * 0.4, 0, TAU); g.fillStyle = '#0b0807'; g.fill(); } }
+  glowOn(g, T, det); g.fillStyle = T.light; g.beginPath(); g.arc(0, -27.8, 0.9 + k * 2.4, 0, TAU); g.fill(); g.shadowBlur = 0;
+  g.restore();
+}
+const silDrake = () => [{ pts: oval(0, 2, 7, 18), h: 0.5 }, { pts: [[-42, -4], [-23, -15], [0, -11], [23, -15], [42, -4], [21, 15], [0, 11], [-21, 15]], h: 0.3 }, { pts: box(0, 32, 5, 30, 2), h: 0.2 }];
+
+// Climber: eight long hooked legs splayed wide round a low shelled body, so it can go up a cliff face or down
+// into a chasm and out again. Jaws at the front, a cluster of lit eyes.
+const CLIMB_A = [-1.05, -0.38, 0.3, 0.98];
+function drawClimber(g, p, S, det, T) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const tex = det >= 2 ? shellCanvas() : null, mv = p.moving ? 1 : 0, ph = p.w / TAU, idle = p.breathe || 0, k = p.k[0], ex = det === 0 ? 1.7 : det === 1 ? 1.25 : 1;
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
+    const a = CLIMB_A[i], [al, up] = gait(ph + ((i + (s > 0 ? 1 : 0)) % 2) * 0.5, mv), R = 27 + (i === 0 ? 2 : 0) - up * 4;
+    const hip = [s * 6.5 * Math.cos(a * 0.6), 1 + Math.sin(a) * 7], foot = [s * Math.cos(a) * R, 1 + Math.sin(a) * R + al * 5.5 + idle * 0.7 * (i % 2 ? 1 : -1)], kn = ik(hip, foot, 15, 15.5, a < 0 ? -s : s);
+    leg(g, [hip, kn, foot], [4.2 * ex, 3.1 * ex, 1.1 * ex], S, det === 0 ? '#75654f' : '#33261f', 1.2);
+    if (det >= 1) { g.beginPath(); g.arc(kn[0], kn[1], 1.7, 0, TAU); g.fillStyle = '#2a1f1a'; g.fill(); g.strokeStyle = 'rgba(10,7,6,.6)'; g.lineWidth = 0.4; g.stroke(); claw(g, foot[0], foot[1], Math.atan2(foot[1] - kn[1], foot[0] - kn[0]) + s * 0.9, 4.2, 0.9); }
+  }
+  form(g, () => smooth(g, [[0, 1.5], [8, 3.5], [11.5, 11], [9, 19.5], [0, 23], [-9, 19.5], [-11.5, 11], [-8, 3.5]]), S, lit(g, 0, 12, 13, S, '#6a5b4c', 1.4, 0.42), 3.2, tex);
+  glowOn(g, T, det, 3); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 2.2 : 0.7;      // seams
+  for (const [y, w] of [[9, 9.6], [15.5, 9]]) { g.beginPath(); g.moveTo(-w, y); g.quadraticCurveTo(0, y + 3, w, y); g.stroke(); }
+  g.beginPath(); g.moveTo(-6.4, 2.6); g.quadraticCurveTo(0, 5.2, 6.4, 2.6); g.stroke(); g.shadowBlur = 0;
+  if (det >= 2) for (const y of [7, 13.5, 19.5]) hard(g, oval(0, y, 1.6, 1.6, 6), S, METAL, 0.5);
+  const open = 1 + k * 3.2 + mv * (0.5 + 0.5 * Math.sin(p.w * 2));
+  for (const s of [-1, 1]) claw(g, s * 2.8, -11.5, -Math.PI / 2 - s * (0.25 - open * 0.16), 7.5, 1.5);
+  form(g, () => smooth(g, [[0, -13.5], [6.4, -11], [8.6, -3.5], [6, 2.6], [0, 4.2], [-6, 2.6], [-8.6, -3.5], [-6.4, -11]]), S, lit(g, 0, -5, 9, S, '#40342c', 1.4, 0.42), 2.6, tex);
+  if (det >= 1) hard(g, box(0, -2, 5, 3.4, 0.7), S, METAL, 0.55);
+  glowOn(g, T, det, 3); g.fillStyle = T.light; for (const [x, y, r] of [[2, -10.6, 0.9], [4.4, -8.6, 0.8], [-2, -10.6, 0.9], [-4.4, -8.6, 0.8]]) { g.beginPath(); g.arc(x, y, det === 0 ? r * 1.8 : r, 0, TAU); g.fill(); } g.shadowBlur = 0;
+}
+const silClimber = () => [{ pts: oval(0, 5, 11, 18), h: 0.5 }, { pts: box(0, 2, 54, 46, 16), h: 0.12 }];
 
 // Nest: a mound of hide and shell around a glowing pit, roots running out, relay masts grown into it.
 const NEST_R = rng(77), NEST_EDGE = Array.from({ length: 26 }, () => 0.9 + NEST_R() * 0.13), NEST_ROOT = Array.from({ length: 9 }, (_, i) => [i * TAU / 9 + NEST_R() * 0.4, 118 + NEST_R() * 26, NEST_R() - 0.5]);

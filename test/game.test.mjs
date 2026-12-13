@@ -335,3 +335,24 @@ test('siege mechs set up keep their places and their hulls; only the turrets tur
     assert.ok(Math.abs(m.f - before[i].f) > 0.5, 'its turret did');
   });
 });
+
+test('a station is taken by individuals standing in its ring, wherever their group is centred', () => {
+  const s = createGame({ seed: 2, map: 'mesa' });
+  for (const u of s.units) if (u.side === 1 && u.type !== 'nest') { u.alive = false; for (const m of u.models) m.alive = false; }
+  s.units.find(u => u.type === 'nest').spawnTick = 1e9;
+  const home = s.posts.find(q => q.home === 0);
+  const p = s.posts.filter(q => q.kind === 'pump').sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0];
+  const u = s.units.find(v => v.side === 0 && v.type === 'line');
+  // the battalion's centre is outside the ring (12), but its mechs reach into it
+  u.x = u.px = p.x; u.y = u.py = p.y + 15; u.order = null;
+  u.models.forEach((m, i) => { m.x = m.px = p.x + (i - 2.5) * 3; m.y = m.py = p.y + 10 + (i % 2) * 6; });
+  assert.ok(Math.hypot(u.x - p.x, u.y - p.y) > 12);
+  for (let i = 0; i < 3 * TICK_HZ; i++) step(s);
+  assert.ok(p.prog > 0 && p.by === 0, 'the capture is under way');
+  // and a feral pack whose centre is on the station but whose animals are all elsewhere does not hold it up
+  const g = s.units.find(v => v.type === 'hauler');
+  g.alive = true; g.x = g.px = p.x; g.y = g.py = p.y; g.models.forEach(m => Object.assign(m, { alive: true, hp: 1e6, x: p.x + 60, y: p.y - 60, px: p.x + 60, py: p.y - 60 }));
+  const before = p.prog;
+  step(s);
+  assert.ok(p.prog > before || p.owner === 0);
+});

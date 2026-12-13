@@ -10,7 +10,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'fort test 1';
+const BUILD = 'fort test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -53,7 +53,7 @@ function wireCard(redraw) {
   $('fogOpt').onclick = () => { if (!fog) { fog = true; dark = false; } else if (!dark) dark = true; else { fog = false; dark = false; } try { localStorage.setItem('rts.fog', !fog ? 'off' : dark ? 'dark' : 'on'); } catch {} if (battle) look4(); redraw(); };
   $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
-const HOLD_MS = 450;                 // hold this long on the ground for a march order
+const HOLD_MS = 600;                 // hold this long on the ground for a march order; it is sent the moment the ring fills, finger still down
 const HUMAN = 0, FOE = 1;
 const plain = type => look !== 'drawn' || !ART[type];      // draw this kind as blocks
 const COLORS = ['#58c4f6', '#ff7a4d'];
@@ -601,6 +601,8 @@ function endPointer(e) {
       sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1).map(u => u.id);
       inspected = null; if (sel.length) panelPost = null;
       updateBottom();
+    } else if (p.fired) {
+      // the march was already sent when the ring filled
     } else if (p.hasSel) {
       const held = performance.now() - p.t >= HOLD_MS;
       if (held || pick(w, FOE)) { flushTap(); issue(w, held); }
@@ -1108,7 +1110,7 @@ function draw(now) {
       ctx.strokeStyle = k >= 1 ? '#ffffff' : '#8fd3f7';
       ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
       if (k >= 1) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); }
-      const label = k >= 1 ? 'MARCH: let go' : `hold to march ${Math.round(k * 100)}%`;
+      const label = k >= 1 ? 'MARCH' : `hold to march ${Math.round(k * 100)}%`;
       ctx.font = `bold ${15 / sc}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
       const ty = y - R - 12 / sc > 6 ? y - R - 12 / sc : y + R + 22 / sc;      // above the finger, or below near the top edge
       ctx.lineWidth = 4 / sc; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(label, x, ty);
@@ -1253,6 +1255,8 @@ function edgeScroll(el, now) {
 function frame(now) {
   const el = Math.min(250, now - last); last = now;
   if (phase === 'playing') edgeScroll(el, now);
+  // A finger held on the ground with battalions selected: the march goes the moment the ring is full.
+  if (phase === 'playing' && !paused && press && press.mode === 'tap' && press.hasSel && !press.fired && now - press.t >= HOLD_MS) { press.fired = true; flushTap(); issue(press.w, true); }
   if (phase === 'playing' && !paused) {
     acc += el;
     let n = 0;

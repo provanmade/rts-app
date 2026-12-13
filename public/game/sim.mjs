@@ -985,7 +985,12 @@ function economy(state) {
   for (const sd of state.sides) sd.income = 0;
   for (const p of state.posts) {
     const here = state.sides.map(() => false);
-    for (const u of state.units) if (u.alive && !TYPES[u.type].structure && !TYPES[u.type].air && Math.hypot(u.x - p.x, u.y - p.y) <= POST_RADIUS) here[u.side] = true;
+    // A side is at a station when any of its individuals on the ground stands inside the ring (not the group's
+    // centre: a battalion drawn up beside the building counts, and a pack whose animals have all run off does not).
+    for (const u of state.units) {
+      if (!u.alive || here[u.side] || TYPES[u.type].structure || TYPES[u.type].air) continue;
+      for (const m of u.models) if (m.alive && Math.hypot(m.x - p.x, m.y - p.y) <= POST_RADIUS) { here[u.side] = true; break; }
+    }
     const n = here.filter(Boolean).length, who = here.indexOf(true);
     // Fortifications: enemies at the station wear them down; nothing can be taken while they stand.
     if (p.fort) {

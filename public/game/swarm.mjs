@@ -20,6 +20,7 @@ export const FIRST_WAVE = 25;      // seconds before the first
 export const HOME_GUARD = 2;       // packs that stay at the nest when a wave leaves
 export const NEST_ALARM = 58;      // mechs this close to the nest bring every guard out
 export const PACK_ALARM = 34;      // a guard pack goes for mechs this close to it
+export const PACK_KEEP = 2;        // and, once it has gone for one, keeps after it until it is this many times further from what the pack guards
 export const FLANK_EVERY = 3;      // one grazer pack in this many goes round the side
 export const FLEE_BELOW = 0.3;     // a pack this hurt (health of its living members) breaks off to heal
 export const BACK_ABOVE = 0.9;     // and returns once healed to this
@@ -105,6 +106,10 @@ export function createSwarm(side) {
       if (r && r.kind === 'heal' && (health >= BACK_ABOVE || alarm)) role.set(u.id, { kind: 'front' });
       const now = role.get(u.id);
 
+      // What this pack is already after. A pack that has gone for something keeps going (within reason) rather
+      // than turning back the moment the way round a chasm takes it further off, which had packs dithering on the spot.
+      const after = u.order && u.order.kind === 'attack' ? state.units[u.order.target] : null;
+      const chasing = guarded => (after && after.alive && after.side !== side && canHit(u, after) && Math.hypot(after.x - guarded.x, after.y - guarded.y) < (PACK_ALARM + 10) * PACK_KEEP ? after : null);
       let target = null;
       if (now && now.kind === 'heal') {
         moveTo(u, home.x + (u.x < home.x ? -12 : 12), home.y + 16);
@@ -121,7 +126,8 @@ export function createSwarm(side) {
       if (now && now.kind === 'post') {
         // Hold the station: fight what comes close, otherwise stand on it.
         const p = posts[now.post];
-        if (near.d < PACK_ALARM && Math.hypot(near.e.x - p.x, near.e.y - p.y) < PACK_ALARM + 10) target = near.e;
+        if (chasing(p)) target = chasing(p);
+        else if (near.d < PACK_ALARM && Math.hypot(near.e.x - p.x, near.e.y - p.y) < PACK_ALARM + 10) target = near.e;
         else {
           // Each guard has its own spot on the station, so they all arrive and can fight from where they stand.
           let k = 0;
@@ -131,6 +137,7 @@ export function createSwarm(side) {
         }
       } else if (now && now.kind === 'flank' && guns.length) target = nearest(u, guns).e;
       else if (now) target = near.e;
+      else if (chasing(home)) target = chasing(home);
       else if (near.d < PACK_ALARM) target = near.e;
       else if (alarm) target = canHit(u, intruder.e) ? intruder.e : near.e;
 
