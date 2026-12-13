@@ -43,7 +43,7 @@
 <h1 style="margin-top:30px">Battle effects</h1>
 <p>What happens around the units in a fight. All of it loops here so you can watch it.</p>
 <section><h2>Damage and wrecks</h2><p>Left to right: new, hurt, badly hurt (mechs spark and smoke), and what is left when it falls.</p><canvas id="fx-damage"></canvas></section>
-<section><h2>Shots in flight</h2><p>Line mechs fire streaks that strike sparks. Siege shells climb, fall and burst, leaving a burn. Tenders lob glowing spit.</p><canvas id="fx-shots"></canvas></section>
+<section><h2>Shots in flight</h2><p>Every shot leaves the muzzle of a gun that is pointing at its target: line mechs twist at the waist, siege mechs turn the turret, creatures turn their whole body. Siege shells are plain shells that climb, fall and burst.</p><canvas id="fx-shots"></canvas></section>
 <section><h2>Shields</h2><p>Every mech has a faint shield that flares where it is struck and flies apart when it gives out. Line mechs also carry the heavy wall across the front.</p><canvas id="fx-shield"></canvas></section>
 <section><h2>Selection, strength and orders</h2><p>The ring under a selected battalion, the shield and health bars (one pip per individual), and the marks for a move order and an attack order.</p><canvas id="fx-select"></canvas></section>
 
@@ -53,7 +53,7 @@
 // The gallery for public/game/art.mjs. The game does not use the art yet.
 // Earlier studies (three looks, colour schemes, drawing styles, the hybrid) are in git history up to d03042b.
 import { TYPES, MAPS, POST_KINDS, groundLevel } from './game/sim.mjs';
-import { drawShadow, drawBody, groundTile, paintGround, LIVERIES, spriteCount, rng, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawScorch, drawShield, drawSelect, drawBars, drawMarker } from './game/art.mjs';
+import { drawShadow, drawBody, groundTile, paintGround, LIVERIES, spriteCount, rng, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawScorch, drawShield, drawSelect, drawBars, drawMarker, muzzles } from './game/art.mjs';
 
 const UNITS = [
   ['line', 'Line mechs', 'Six to a battalion. The wall: twin gun pods, heavy leg guards.', 42, 'blue'],
@@ -153,14 +153,18 @@ function drawFx(t) {
     const lines = pack('line', 11, 37, UP, { t, livery, team: 'blue', seed: 1, firing: true }), graz = pack('grazer', 11, 11, DOWN, { t, team: 'orange', seed: 4, moving: true });
     const siege = pack('siege', 39, 38, UP, { t, livery, team: 'blue', seed: 2, firing: true, deploy: 1 }), haul = pack('hauler', 38, 9, DOWN, { t, team: 'orange', seed: 6, hurt: 0.5 });
     const tend = pack('tender', 25, 6, DOWN, { t, team: 'orange', seed: 8, firing: true }), flank = pack('flanker', 25, 26, UP, { t, livery, team: 'blue', seed: 9, hurt: 0.4 });
+    const toward = (o, q) => Math.atan2(q.y - o.y, q.x - o.x);
+    lines.forEach(([, o], i) => { o.aim = toward(o, graz[i][1]); });      // line mechs twist at the waist
+    siege.forEach(([, o], i) => { o.aim = toward(o, { x: haul[i][1].x + 1, y: haul[i][1].y + 2 }); });      // siege mechs turn the turret
+    tend.forEach(([, o], i) => { o.f = toward(o, flank[i % flank.length][1]); });      // creatures turn their whole body
     inMap(g, 0, 0, m, px => {
       const all = [...lines, ...graz, ...siege, ...haul, ...tend, ...flank];
       for (const [, o] of haul) drawScorch(g, o.x + 1, o.y + 2, 4.5, { seed: o.seed });
       for (const [k, o] of all) { o.px = px; drawShadow(g, k, o); }
       for (const [k, o] of all) drawBody(g, k, o);
-      lines.forEach(([, o], i) => { const q = graz[i][1]; drawTracer(g, o.x, o.y - 2.2, q.x, q.y, { t, seed: i * 3, team: 'blue' }); });
-      siege.forEach(([, o], i) => { const q = haul[i][1], k = fr(t / 2.4 + i / 3); if (k < 0.6) drawShell(g, o.x, o.y - 4.5, q.x + 1, q.y + 2, k / 0.6); else drawBlast(g, q.x + 1, q.y + 2, (k - 0.6) / 0.4, { seed: i }); });
-      tend.forEach(([, o], i) => { const q = flank[i % flank.length][1], k = fr(t / 1.7 + i * 0.23); if (k < 0.7) drawSpit(g, o.x, o.y + 1.2, q.x, q.y, k / 0.7, { team: 'orange' }); else drawHit(g, q.x, q.y, (k - 0.7) / 0.3, { kind: 'splat', team: 'orange', seed: i }); });
+      lines.forEach(([, o], i) => { const q = graz[i][1]; for (const mz of muzzles('line', o)) drawTracer(g, mz.x, mz.y, mz.x + Math.cos(mz.a) * 24, mz.y + Math.sin(mz.a) * 24, { c: mz.c, team: 'blue' }); });
+      siege.forEach(([, o], i) => { const q = haul[i][1], mz = muzzles('siege', o)[0], k = fr(mz.c); if (k < 0.45) drawShell(g, mz.x, mz.y, q.x + 1, q.y + 2, k / 0.45); else if (k < 0.85) drawBlast(g, q.x + 1, q.y + 2, (k - 0.45) / 0.4, { seed: i }); });
+      tend.forEach(([, o], i) => { const q = flank[i % flank.length][1], mz = muzzles('tender', o)[0], k = fr(mz.c); if (k < 0.5) drawSpit(g, mz.x, mz.y, q.x, q.y, k / 0.5, { team: 'orange' }); else if (k < 0.8) drawHit(g, q.x, q.y, (k - 0.5) / 0.3, { kind: 'splat', team: 'orange', seed: i }); });
       const kd = fr(t / 2.1); if (kd < 0.5) drawHit(g, 20, 13, kd / 0.5, { kind: 'gore', team: 'orange', seed: Math.floor(t / 2.1), size: 1.2 });
     });
   }
@@ -211,7 +215,7 @@ function frame(ms) {
   drawPosts(); drawPieces(t); drawFx(t);
   const [g, w, h] = fit(document.getElementById('scene'), 440), m = w / 110, t0 = performance.now();
   ground(g, w, h, 0, 1.2);
-  group(g, 0, 0, m, SCENE.map(([kind, o, st]) => [kind, { ...o, t, livery, moving: st === 'walk', firing: st === 'fire', deploy: 1 }]));
+  group(g, 0, 0, m, SCENE.map(([kind, o, st]) => [kind, { ...o, t, livery, moving: false, firing: st === 'fire', deploy: 1 }]));
   cost += (performance.now() - t0 - cost) * 0.05;
   document.getElementById('perf').textContent = `${SCENE.length} individuals · ${cost.toFixed(1)} ms to draw a frame (16 ms is the budget) · ${spriteCount()} pictures kept`;
   requestAnimationFrame(frame);

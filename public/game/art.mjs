@@ -24,7 +24,7 @@
 const TAU = Math.PI * 2;
 const SUN = [-0.6, -0.8];      // points at the sun, on the map (top left)
 const SHADOW = 26.5;           // shadow length in design units for a full-height part
-const ND = 16, NF = 8;         // directions and walk frames kept as pictures
+const ND = 16, NF = 8, NA = 24;         // directions and walk frames kept as pictures
 
 export function rng(seed) { let s = seed | 0; return () => { let t = (s = (s + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const box = (cx, cy, w, h, c = 3) => { const x = w / 2, y = h / 2; return [[cx - x + c, cy - y], [cx + x - c, cy - y], [cx + x, cy - y + c], [cx + x, cy + y - c], [cx + x - c, cy + y], [cx - x + c, cy + y], [cx - x, cy + y - c], [cx - x, cy - y + c]]; };
@@ -94,24 +94,24 @@ export function groundTile() {
 // Plate fields: name (which tone), pts, low (legs: short shadow, dusty), band [from top, height] or
 // bandB [from bottom, height] (team stripe), paint (painted team colour in the drab scheme), detail (hull fittings).
 // pose: { w walk phase in radians, moving, k [recoil per gun 0..1], d deploy 0..1, breathe }
-function buildLine(p) {
-  const stride = p.moving ? Math.sin(p.w) * 11 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.1 : p.breathe * 0.35, hx = p.moving ? Math.sin(p.w) * 1.3 : 0;
-  const [kL, kR] = p.k, P = [];
+function buildLine(p) {      // legs stay where they are; everything above the hips turns to aim
+  const stride = p.moving ? Math.sin(p.w) * 11 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.1 : p.idle * 0.6, hx = p.moving ? Math.sin(p.w) * 1.3 : p.idle2 * 0.5;
+  const [kL, kR] = p.k, P = [], T = { top: true };
   for (const sx of [-1, 1]) {
-    const st = stride * sx;
+    const st = stride * sx + (p.moving ? 0 : Math.max(0, p.idle2 * sx) * 2.2);      // standing, it shifts a foot now and then
     P.push({ name: 'foot', pts: box(sx * 31, 2 + st * 1.25, 17, 30, 5), low: true });
     P.push({ name: 'leg', pts: box(sx * 23, 1 + st * 0.5, 12, 12, 2), low: true });
     P.push({ name: 'thigh', pts: box(sx * 30 + hx * 0.5, 1 + st * 0.35 + hy, 15, 19, 4), band: [5, 5.5], paint: true });
   }
   for (const [sx, k] of [[-1, kL], [1, kR]]) {
-    P.push({ name: 'barrel', pts: box(sx * 9 + hx, -40 + hy + k * 6, 4.2, 22, 1) });
-    P.push({ name: 'barrel', pts: box(sx * 15 + hx, -38 + hy + k * 6, 4.2, 20, 1) });
+    P.push({ ...T, name: 'barrel', pts: box(sx * 9 + hx, -40 + hy + k * 6, 4.2, 22, 1) });
+    P.push({ ...T, name: 'barrel', pts: box(sx * 15 + hx, -38 + hy + k * 6, 4.2, 20, 1) });
   }
-  P.push({ name: 'hull', pts: [[-12, -27], [12, -27], [20, -16], [20, 17], [13, 27], [-13, 27], [-20, 17], [-20, -16]].map(q => [q[0] + hx, q[1] + hy]), bandB: [20, 4.5], detail: true });
-  for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ name: 'pod', pts: box(sx * 12 + hx, -21 + hy + k * 2.5, 13, 17, 3), paint: true });
-  P.push({ name: 'head', pts: [[-4.5, -17], [4.5, -17], [6, -6], [-6, -6]].map(q => [q[0] + hx, q[1] + hy]) });
-  P.push({ name: 'pack', pts: box(hx, 20 + hy, 22, 11, 3) });
-  return { P, sensor: [hx - 3.5, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
+  P.push({ ...T, name: 'hull', pts: [[-12, -27], [12, -27], [20, -16], [20, 17], [13, 27], [-13, 27], [-20, 17], [-20, -16]].map(q => [q[0] + hx, q[1] + hy]), bandB: [20, 4.5], detail: true });
+  for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ ...T, name: 'pod', pts: box(sx * 12 + hx, -21 + hy + k * 2.5, 13, 17, 3), paint: true });
+  P.push({ ...T, name: 'head', pts: [[-4.5, -17], [4.5, -17], [6, -6], [-6, -6]].map(q => [q[0] + hx, q[1] + hy]) });
+  P.push({ ...T, name: 'pack', pts: box(hx, 20 + hy, 22, 11, 3) });
+  return { P, aim: Math.max(-1.1, Math.min(1.1, p.aim)) + p.idle * 0.06, pivot: [0, 0], sensor: [hx - 3.5 + p.idle2 * 1.2, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
 }
 // Siege: a self-propelled gun on tracks. Set up (d = 1), four stabilising legs swing out from the ends
 // of the hull and plant broad spades, and the barrel runs out to twice its length.
@@ -134,43 +134,46 @@ function buildSiege(p) {      // tracked; the four stabilising legs stay folded 
     P.push({ name: 'thigh', pts: box(sx * 20.5, 2, 13, 34, 2.5), band: [5, 4.5], paint: true, cut: 0.6 });      // track guard
   }
   const L = 34 + 36 * d, by = -16 + k * 8;
-  P.push({ name: 'barrel', pts: box(0, by - L / 2, 6, L, 1.5) });
-  P.push({ name: 'barrel', pts: box(0, by - L * 0.2, 9.5, L * 0.4, 2), cut: 0.55 });
-  P.push({ name: 'head', pts: box(0, by - L * 0.62, 11, 9, 3) });      // fume extractor
-  P.push({ name: 'head', pts: box(0, by - L + 8, 12, 4.5, 1.5) });      // muzzle brake, two baffles
-  P.push({ name: 'head', pts: box(0, by - L + 1.5, 13.5, 5, 2) });
-  for (const sx of [-1, 1]) P.push({ name: 'rod', tone: ROD, pts: box(sx * 7.5, -25 + k * 2, 3.4, 16, 1), cut: 0.4 });      // recoil cylinders
+  P.push({ top: true, name: 'barrel', pts: box(0, by - L / 2, 6, L, 1.5) });
+  P.push({ top: true, name: 'barrel', pts: box(0, by - L * 0.2, 9.5, L * 0.4, 2), cut: 0.55 });
+  P.push({ top: true, name: 'head', pts: box(0, by - L * 0.62, 11, 9, 3) });      // fume extractor
+  P.push({ top: true, name: 'head', pts: box(0, by - L + 8, 12, 4.5, 1.5) });      // muzzle brake, two baffles
+  P.push({ top: true, name: 'head', pts: box(0, by - L + 1.5, 13.5, 5, 2) });
+  for (const sx of [-1, 1]) P.push({ top: true, name: 'rod', tone: ROD, pts: box(sx * 7.5, -25 + k * 2, 3.4, 16, 1), cut: 0.4 });      // recoil cylinders
   P.push({ name: 'hull', pts: [[-11, -30], [11, -30], [15, -24], [15, 26], [11, 32], [-11, 32], [-15, 26], [-15, -24]], bandB: [13, 4] });
   P.push({ name: 'pack', pts: box(0, 23, 24, 11, 2), cut: 0.8 });      // engine deck
   for (const i of [-1, 0, 1]) P.push({ name: 'shell', tone: BRASS, pts: oval(i * 7, 23, 2.8, 2.8, 6), cut: 0.5 });      // ready rounds
-  P.push({ name: 'pod', pts: [[-9, -22], [9, -22], [13.5, -12], [13.5, 6], [9, 12], [-9, 12], [-13.5, 6], [-13.5, -12]].map(q => [q[0], q[1] + k * 2]), paint: true, cut: 0.62 });      // turret
-  P.push({ name: 'head', pts: box(0, -21 + k * 3, 14, 8, 2) });      // mantlet
-  P.push({ name: 'head', pts: oval(-6, 2 + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
-  P.push({ name: 'leg', pts: box(6.5, -3 + k * 2, 6, 7, 1) });      // sight
-  return { P, sensor: [4.3, -4 + k * 2, 4.4, 1.6], lights: [[-13, 11, 6, 2.2], [7, 11, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
+  P.push({ top: true, name: 'pod', pts: [[-9, -22], [9, -22], [13.5, -12], [13.5, 6], [9, 12], [-9, 12], [-13.5, 6], [-13.5, -12]].map(q => [q[0], q[1] + k * 2]), paint: true, cut: 0.62 });      // turret
+  P.push({ top: true, name: 'head', pts: box(0, -21 + k * 3, 14, 8, 2) });      // mantlet
+  P.push({ top: true, name: 'head', pts: oval(-6, 2 + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
+  P.push({ top: true, name: 'leg', pts: box(6.5, -3 + k * 2, 6, 7, 1) });      // sight
+  return { P, aim: p.aim + (p.k[0] > 0 ? 0 : p.idle * 0.09), pivot: [0, -5], fixedLights: true, sensor: [4.3, -4 + k * 2, 4.4, 1.6], lights: [[-13, 11, 6, 2.2], [7, 11, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
 }
 // Flanker: narrow, long-legged, built to run. Big stride, slim arrowhead hull, tail fin.
-function buildFlanker(p) {
-  const stride = p.moving ? Math.sin(p.w) * 15 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.6 - 1 : p.breathe * 0.3, hx = p.moving ? Math.sin(p.w) * 1.6 : 0;
-  const [kL, kR] = p.k, P = [];
+function buildFlanker(p) {      // restless when standing: it rocks from foot to foot
+  const stride = p.moving ? Math.sin(p.w) * 15 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.6 - 1 : p.idle2 * 0.8, hx = p.moving ? Math.sin(p.w) * 1.6 : p.idle * 1.6;
+  const [kL, kR] = p.k, P = [], T = { top: true };
   for (const sx of [-1, 1]) {
-    const st = stride * sx;
+    const st = stride * sx + (p.moving ? 0 : Math.max(0, p.idle * sx) * 3.5);
     P.push({ name: 'foot', pts: box(sx * 19, 7 + st * 1.2, 8, 25, 3), low: true });
     P.push({ name: 'leg', pts: box(sx * 14, 3 + st * 0.5, 9, 9, 2), low: true });
     P.push({ name: 'thigh', pts: box(sx * 17 + hx * 0.5, st * 0.3 + hy, 10.5, 15, 3), band: [4, 4], paint: true });
-    P.push({ name: 'pack', pts: box(sx * 6 + hx, 24 + hy, 7, 9, 2) });      // thrusters
+    P.push({ ...T, name: 'pack', pts: box(sx * 6 + hx, 24 + hy, 7, 9, 2) });      // thrusters
   }
-  for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ name: 'barrel', pts: box(sx * 5.5 + hx, -33 + hy + k * 4, 3, 15, 1) });
-  P.push({ name: 'hull', pts: [[0, -31], [8, -20], [12, 2], [8, 22], [-8, 22], [-12, 2], [-8, -20]].map(q => [q[0] + hx, q[1] + hy]), bandB: [13, 3.5] });
-  P.push({ name: 'head', pts: [[-3.5, -18], [3.5, -18], [5, -8], [-5, -8]].map(q => [q[0] + hx, q[1] + hy]) });
-  P.push({ name: 'pod', pts: [[-2.2, 2], [2.2, 2], [3.4, 19], [-3.4, 19]].map(q => [q[0] + hx, q[1] + hy]), paint: true });      // tail fin
-  return { P, sensor: [hx - 2.6, hy - 16, 5.2, 1.5], lights: [[hx - 9, hy + 15, 5, 2], [hx + 4, hy + 15, 5, 2]], flash: [[-5.5 + hx, -43 + hy, 0.7], [5.5 + hx, -43 + hy, 0.7]] };
+  for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ ...T, name: 'barrel', pts: box(sx * 5.5 + hx, -33 + hy + k * 4, 3, 15, 1) });
+  P.push({ ...T, name: 'hull', pts: [[0, -31], [8, -20], [12, 2], [8, 22], [-8, 22], [-12, 2], [-8, -20]].map(q => [q[0] + hx, q[1] + hy]), bandB: [13, 3.5] });
+  P.push({ ...T, name: 'head', pts: [[-3.5, -18], [3.5, -18], [5, -8], [-5, -8]].map(q => [q[0] + hx, q[1] + hy]) });
+  P.push({ ...T, name: 'pod', pts: [[-2.2, 2], [2.2, 2], [3.4, 19], [-3.4, 19]].map(q => [q[0] + hx, q[1] + hy]), paint: true });      // tail fin
+  return { P, aim: Math.max(-1.3, Math.min(1.3, p.aim)) + p.idle2 * 0.07, pivot: [0, 0], sensor: [hx - 2.6, hy - 16, 5.2, 1.5], lights: [[hx - 9, hy + 15, 5, 2], [hx + 4, hy + 15, 5, 2]], flash: [[-5.5 + hx, -43 + hy, 0.7], [5.5 + hx, -43 + hy, 0.7]] };
 }
 
 function drawPlates(g, B, S, det, o) {
   const L = LIVERIES[o.livery] || LIVERIES.steel, T = TEAMS[o.team] || TEAMS.blue, r = rng((o.seed % 7 + 1) * 97);
   const wear = det >= 2 ? g.createPattern(wearCanvas(), 'repeat') : null;
+  const S0 = S, St = B.aim ? local(S, B.aim) : S;
   for (const [pi, p] of B.P.entries()) {
+    const tp = p.top && B.aim; S = tp ? St : S0;
+    if (tp) { g.save(); about(g, B.pivot[0], B.pivot[1], B.aim); }
     const painted = L.paint && p.paint, [hi, lo] = painted ? [shade(T.paint, 1.05), shade(T.paint, 0.5)] : p.tone || L.tone[p.name];
     const [x0, y0, x1, y1] = bbox(p.pts), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rad = Math.hypot(x1 - x0, y1 - y0) / 2;
     if (L.rim) { path(g, p.pts, S[0] * 1.3, S[1] * 1.3); g.fillStyle = L.rim[p.low ? 1 : 0]; g.fill(); }      // sunlit edge
@@ -223,11 +226,16 @@ function drawPlates(g, B, S, det, o) {
     if (p.low && det >= 1) { g.fillStyle = L.dust; g.fillRect(x0, y0, x1 - x0, y1 - y0); }      // dust on the legs
     g.restore();
     path(g, p.pts); g.strokeStyle = 'rgba(8,9,10,.9)'; g.lineWidth = 0.8; g.stroke();
+    if (tp) g.restore();
   }
+  S = S0;
   const big = det === 0 ? 1.6 : 1;
   g.fillStyle = T.light; if (det >= 1) { g.shadowColor = T.glow; g.shadowBlur = L.lights ? 9 : 6; }
+  const turned = !!B.aim; if (turned) { g.save(); about(g, B.pivot[0], B.pivot[1], B.aim); }
   const [sx, sy, sw, sh] = B.sensor; g.fillRect(sx - sw * (big - 1) / 2, sy - sh * (big - 1) / 2, sw * big, sh * big);
+  if (turned && B.fixedLights) g.restore();
   if (L.lights || B.lit) for (const [x, y, w, h] of B.lights) g.fillRect(x, y, w, h * big);
+  if (turned && !B.fixedLights) g.restore();
   if (B.hot) { g.fillStyle = '#ffc070'; if (det >= 1) { g.shadowColor = '#ff8a2a'; g.shadowBlur = 8; } for (const [x, y, w, h] of B.hot) g.fillRect(x, y, w, h); }      // furnace light
   g.shadowBlur = 0;
 }
@@ -306,7 +314,7 @@ function drawGrazer(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   const tex = det >= 2 ? shellCanvas() : null;
   const mv = p.moving ? 1 : 0, ph = p.w / TAU, idle = p.breathe || 0;
-  const bend = i => Math.sin(p.w - i * 0.85) * 0.9 * mv;      // the body snakes a little as it runs
+  const bend = i => Math.sin(p.w - i * 0.85) * 0.9 * mv + (p.idle2 || 0) * 0.35 * Math.sin(i * 0.9);      // the body snakes a little as it runs
   for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {      // legs in two sets of three; hip, knee, ankle, toe
     const [al, up] = gait(ph + ((i + (s > 0 ? 1 : 0)) % 2) * 0.5, mv), by = -7 + i * 9.5;
     const hip = [s * 6 + bend(i * 1.6), by], ank = [s * (18.5 - up * 4.5), by + (i - 1) * 4.5 + al * 5.5];
@@ -428,7 +436,7 @@ function drawTender(g, p, S, det, T) {
     form(g, () => smooth(g, [[fx - 3.4, fy + 1], [fx - 2.6, fy - 4.6], [fx + 2.6, fy - 4.6], [fx + 3.4, fy + 1], [fx, fy + 3]]), S, lit(g, fx, fy, 4, S, '#241a15'), 1, hide);
   }
   for (const s of [-1, 1]) {      // arms: upper arm, a heavier forearm, the hand turned under onto its knuckles
-    const [al, up] = gait(ph + (s > 0 ? 0 : 0.5), mv), hx = s * (17.5 - up * 3), hy = -23 + al * 7 + k * 2.5, [ex, ey] = ik([s * 12.5, -5], [hx, hy], 12, 12.5, s);      // each arm reaches, plants and pulls, opposite the far leg
+    const [al, up] = gait(ph + (s > 0 ? 0 : 0.5), mv), hx = s * (17.5 - up * 3), hy = -23 + al * 7 + k * 2.5 + idle * 1.4 * s, [ex, ey] = ik([s * 12.5, -5], [hx, hy], 12, 12.5, s);      // each arm reaches, plants and pulls, opposite the far leg
     leg(g, [[s * 12.5, -5], [ex, ey], [hx, hy]], [8.5, 9.5, 6.4], S, HAIR, 2);
     form(g, () => smooth(g, [[hx - 4.4, hy + 1.5], [hx - 4.6, hy - 2.6], [hx, hy - 4.6], [hx + 4.6, hy - 2.6], [hx + 4.4, hy + 1.5], [hx, hy + 3]]), S, lit(g, hx, hy, 5, S, '#241a15'), 1.2, hide);
     if (det >= 1) { g.strokeStyle = 'rgba(10,7,6,.7)'; g.lineWidth = 0.45; for (const c of [-2.2, 0, 2.2]) { g.beginPath(); g.moveTo(hx + c, hy - 4); g.lineTo(hx + c * 0.9, hy - 0.6); g.stroke(); } }
@@ -568,7 +576,7 @@ function buildLab() {      // lab: a faceted dome, an annex and a dish
 
 // ---------- kinds ----------
 // u: map units per design unit. e: half-size of the body picture in design units. walk: cycles a second. fire: shots a second.
-const mech = (build, extra) => ({ plates: true, build, sil: pose => build(pose).P.filter(p => p.h !== 0).map(p => ({ pts: p.pts, h: p.h ?? (p.low ? 0.4 : 1) })), ...extra });
+const mech = (build, extra) => ({ plates: true, build, sil: pose => { const B = build(pose); return B.P.filter(p => p.h !== 0).map(p => ({ pts: p.top && B.aim ? place(p.pts.map(q => [q[0] - B.pivot[0], q[1] - B.pivot[1]]), B.pivot[0], B.pivot[1], B.aim) : p.pts, h: p.h ?? (p.low ? 0.4 : 1) })); }, ...extra });
 export const KINDS = {
   line: mech(buildLine, { u: 0.041, e: 58, walk: 0.83, fire: 2.2, guns: 2 }),
   siege: mech(buildSiege, { u: 0.047, e: 102, walk: 0.6, fire: 0.5, guns: 1, deploys: true }),
@@ -585,11 +593,15 @@ export const KINDS = {
 
 function poseOf(K, o, quant) {
   const t = o.t || 0, seed = o.seed || 0, moving = !!o.moving || !!K.always, d = K.deploys ? Math.max(0, Math.min(1, o.deploy || 0)) : 0;
-  let ph = frac(t * K.walk + seed * 0.37);
+  let ph = frac(t * (moving ? K.walk : 0.3) + seed * 0.37);      // standing still, the cycle runs slowly and drives small idle movements instead
   if (quant) ph = Math.floor(ph * NF) / NF;
+  let aim = o.aim == null || !K.plates || K.fixed ? 0 : o.aim - o.f;
+  aim -= Math.round(aim / TAU) * TAU;
+  const aimI = Math.round(aim / (TAU / NA)); if (quant) aim = aimI * TAU / NA;
+  const idle = moving ? 0 : Math.sin(ph * TAU), idle2 = moving ? 0 : Math.sin(ph * 2 * TAU + 1);
   const k = [], n = [];
   for (let i = 0; i < Math.max(1, K.guns); i++) { const c = t * K.fire + seed * 0.61 + i / Math.max(1, K.guns); n.push(Math.floor(c)); k.push(o.firing && K.fire ? Math.max(0, 1 - frac(c) * (K.plates ? 5 : 2.5)) : 0); }
-  return { w: ph * TAU, frame: Math.round(ph * NF) % NF, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: quant ? 0 : Math.sin(t * 1.4 + seed) };
+  return { w: ph * TAU, frame: Math.round(ph * NF) % NF, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
 }
 const local = (S, phi) => { const c = Math.cos(phi), s = Math.sin(phi); return [S[0] * c + S[1] * s, -S[0] * s + S[1] * c]; };      // the sun's direction as the unit sees it
 
@@ -610,7 +622,8 @@ const FLASH = [
 ];
 function flashes(g, K, pose, o, simple) {
   if (K.noFlash) return;
-  const pts = K.spit ? [[K.spit[0], K.spit[1], 0.4]] : K.build(pose).flash, T = TEAMS[o.team] || TEAMS.blue;
+  const B = K.spit ? null : K.build(pose), pts = K.spit ? [[K.spit[0], K.spit[1], 0.4]] : B.flash, T = TEAMS[o.team] || TEAMS.blue;
+  if (B && B.aim) { g.save(); about(g, B.pivot[0], B.pivot[1], B.aim); }
   pts.forEach(([x, y, big], i) => {
     const k = pose.kLive[i], n = pose.n[i]; if (!(k > 0.05)) return;
     const s = (6 + 12 * k) * big * (0.85 + (((n * 5) % 4 + 4) % 4) * 0.1);
@@ -620,6 +633,7 @@ function flashes(g, K, pose, o, simple) {
     g.fillStyle = '#fff6dc'; path(g, FLASH[((n * 3 + i) % 4 + 4) % 4](s)); g.fill();
     g.restore();
   });
+  if (B && B.aim) g.restore();
 }
 
 // ---------- pictures kept for stamping ----------
@@ -627,10 +641,10 @@ const cache = new Map();
 const LIVE = 1.2;      // device pixels per design unit above which a unit is drawn live
 function sprite(kind, K, layer, dir, pose, kq, o) {
   const hq = layer === 'b' ? o.hurtQ || 0 : 0;
-  const key = `${kind}|${layer}|${dir}|${layer === 's' ? 0 : pose.frame}|${pose.moving ? 1 : 0}|${pose.d}|${kq.toFixed(3)}|${o.livery || ''}|${o.team || ''}|${layer === 's' || (kq < 0.9 && !hq && layer !== 'w') ? 0 : (o.seed || 0) % 3}|${hq}`;
+  const key = `${kind}|${layer}|${dir}|${layer === 's' ? 0 : pose.frame}|${pose.moving ? 1 : 0}|${pose.d}|${kq.toFixed(3)}|${o.livery || ''}|${o.team || ''}|${layer === 's' || (kq < 0.9 && !hq && layer !== 'w') ? 0 : (o.seed || 0) % 3}|${hq}|${pose.aimI}`;
   let c = cache.get(key);
   if (c) return c;
-  if (cache.size > 6000) cache.clear();
+  if (cache.size > 3000) cache.clear();
   const e = K.e + (layer === 's' ? SHADOW * 1.5 : 0), N = Math.ceil(2 * e * kq) + 2;
   c = document.createElement('canvas'); c.width = c.height = N; c.e = e;
   const g = c.getContext('2d'), phi = K.fixed ? 0 : dir * TAU / ND + Math.PI / 2, S = local(SUN, phi);
@@ -681,6 +695,14 @@ export function drawWreck(ctx, kind, o) {
   const K = KINDS[kind], k = (o.px || 4) * K.u, kq = Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir = K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND;
   stamp(ctx, sprite(kind, K, 'w', dir, poseOf(K, { ...o, t: 0, seed: 0, moving: false, firing: false }, true), kq, o), K, o);
   if (K.plates && o.age != null && o.age < 12) drawSmoke(ctx, o.x, o.y, { t: o.t, seed: o.seed, size: K.e * K.u * 0.4, fade: 1 - o.age / 12 });
+}
+// Where this individual's guns end, on the map, so shots can leave the muzzle: [{ x, y, a, c }] with `a` the way
+// the gun points and `c` its shot counter (pass it to drawTracer so each streak leaves with its flash).
+export function muzzles(kind, o) {
+  const K = KINDS[kind], pose = poseOf(K, o, false), B = K.spit ? null : K.build(pose), phi = o.f + Math.PI / 2, t = o.t || 0, seed = o.seed || 0;
+  const pts = K.spit ? [K.spit] : B.aim ? place(B.flash.map(q => [q[0] - B.pivot[0], q[1] - B.pivot[1] + 6]), B.pivot[0], B.pivot[1], B.aim) : B.flash.map(q => [q[0], q[1] + 6]);
+  const g = Math.max(1, K.guns);
+  return place(pts, 0, 0, phi).map((q, i) => ({ x: o.x + q[0] * K.u, y: o.y + q[1] * K.u, a: o.f + (B ? B.aim : 0), c: t * K.fire + seed * 0.61 + i / g }));
 }
 export function drawUnit(ctx, kind, o) { drawShadow(ctx, kind, o); drawBody(ctx, kind, o); }
 
@@ -752,7 +774,7 @@ export function drawHit(ctx, x, y, k, o = {}) {
 // o: { t, seed, team, rate (rounds a second, default 5), hit (false for no strike) }
 export function drawTracer(ctx, x1, y1, x2, y2, o = {}) {
   const T = TEAMS[o.team] || TEAMS.blue, dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D;
-  const c = (o.t || 0) * (o.rate || 5) + (o.seed || 0) * 0.37, ph = frac(c), FLY = 0.65;
+  const c = o.c == null ? (o.t || 0) * (o.rate || 5) + (o.seed || 0) * 0.37 : o.c, ph = frac(c), FLY = 0.5;
   if (ph >= FLY) { if (o.hit !== false) { const r = rng(Math.floor(c) + 3); drawHit(ctx, x2 + (r() - 0.5) * 1.2, y2 + (r() - 0.5) * 1.2, (ph - FLY) / (1 - FLY), { seed: Math.floor(c), size: 0.8 }); } return; }
   glowing(ctx, () => {
     const h = ph / FLY * D, l = Math.min(D * 0.35, 3.4), a = Math.max(0, h - l), b = Math.max(0, h - l * 0.55);
@@ -764,12 +786,11 @@ export function drawTracer(ctx, x1, y1, x2, y2, o = {}) {
 // A siege shell on its way, k from 0 (leaving the barrel) to 1 (landing). It climbs and falls, so its shadow parts from it mid-flight.
 export function drawShell(ctx, x1, y1, x2, y2, k, o = {}) {
   const dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, x = x1 + dx * k, y = y1 + dy * k, h = Math.sin(Math.PI * k) * D * 0.16, ang = Math.atan2(dy, dx);
-  for (let i = 1; i < 8; i++) { const kk = k - i * 0.03; if (kk < 0) break; disc(ctx, x1 + dx * kk, y1 + dy * kk, 0.22 + i * 0.07); ctx.fillStyle = `rgba(70,64,60,${0.32 * (1 - i / 8)})`; ctx.fill(); }
   ctx.save(); ctx.translate(x - SUN[0] * h * 0.5, y - SUN[1] * h * 0.5); ctx.rotate(ang); ctx.fillStyle = 'rgba(7,6,6,.4)'; ctx.beginPath(); ctx.ellipse(0, 0, 0.6, 0.28, 0, 0, TAU); ctx.fill(); ctx.restore();
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(1 + h * 0.07, 1 + h * 0.07);
-  ctx.fillStyle = '#26282b'; ctx.beginPath(); ctx.ellipse(0, 0, 0.75, 0.28, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#9499a0'; ctx.beginPath(); ctx.ellipse(0.32, -0.05, 0.3, 0.13, 0, 0, TAU); ctx.fill();
-  glowing(ctx, () => { disc(ctx, -0.75, 0, 0.34); ctx.fillStyle = 'rgba(255,170,80,.9)'; ctx.fill(); });
+  ctx.fillStyle = '#26282b'; ctx.beginPath(); ctx.ellipse(0, 0, 0.62, 0.24, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#9499a0'; ctx.beginPath(); ctx.ellipse(0.26, -0.05, 0.26, 0.1, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(20,18,17,.3)'; ctx.lineWidth = 0.3; ctx.lineCap = 'round'; seg(ctx, -0.8, 0, -2.4, 0);      // a blur of speed behind it, no flame and no smoke
   ctx.restore();
 }
 
@@ -815,25 +836,25 @@ export function drawShield(ctx, kind, o) {
   glowing(ctx, () => {
     ctx.lineCap = 'butt';
     if (lv > 0.02) {
-      disc(ctx, x, y, R); ctx.strokeStyle = rgba(T.light, 0.04 + 0.1 * lv + 0.4 * hit); ctx.lineWidth = 0.11 + 0.1 * hit; ctx.stroke();
-      if (fine) { const gr = ctx.createRadialGradient(x, y, R * 0.55, x, y, R); gr.addColorStop(0, rgba(T.glow, 0)); gr.addColorStop(1, rgba(T.glow, 0.05 * lv + 0.14 * hit)); disc(ctx, x, y, R); ctx.fillStyle = gr; ctx.fill(); }
+      disc(ctx, x, y, R); ctx.strokeStyle = rgba(T.light, 0.03 + 0.05 * lv + 0.22 * hit); ctx.lineWidth = 0.1 + 0.06 * hit; ctx.stroke();
+      if (fine) { const gr = ctx.createRadialGradient(x, y, R * 0.55, x, y, R); gr.addColorStop(0, rgba(T.glow, 0)); gr.addColorStop(1, rgba(T.glow, 0.03 * lv + 0.07 * hit)); disc(ctx, x, y, R); ctx.fillStyle = gr; ctx.fill(); }
     }
     if (o.wall) {
       const up = lv > 0.02, n = 5, span = 1.9, a0 = o.f - span / 2;
       for (let i = 0; i < n; i++) {
         const a = a0 + i * span / n + 0.035, b = a0 + (i + 1) * span / n - 0.035;
-        ctx.strokeStyle = rgba(T.glow, up ? 0.45 + 0.3 * lv + 0.2 * hit : frac(t * 7 + i * 0.37 + (o.seed || 0) * 0.2) < 0.25 ? 0.4 : 0.12); ctx.lineWidth = 0.42; ctx.beginPath(); ctx.arc(x, y, R * 0.9, a, b); ctx.stroke();
-        if (fine && up) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 0.09; ctx.beginPath(); ctx.arc(x, y, R * 0.9 + 0.13, a, b); ctx.stroke(); }
+        ctx.strokeStyle = rgba(T.glow, up ? 0.22 + 0.16 * lv + 0.15 * hit : frac(t * 7 + i * 0.37 + (o.seed || 0) * 0.2) < 0.25 ? 0.22 : 0.07); ctx.lineWidth = 0.34; ctx.beginPath(); ctx.arc(x, y, R * 0.9, a, b); ctx.stroke();
+        if (fine && up) { ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 0.08; ctx.beginPath(); ctx.arc(x, y, R * 0.9 + 0.13, a, b); ctx.stroke(); }
       }
     }
     if (hit > 0.02 && lv > 0.02) {
       const d = o.hitDir == null ? o.f : o.hitDir, hx = x + Math.cos(d) * R, hy = y + Math.sin(d) * R, w = 0.5 + 0.5 * (1 - hit);
-      ctx.strokeStyle = `rgba(255,255,255,${hit})`; ctx.lineWidth = 0.2 + 0.3 * hit; ctx.beginPath(); ctx.arc(x, y, R, d - w, d + w); ctx.stroke();
-      const gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, R * 0.9); gr.addColorStop(0, rgba(T.light, 0.85 * hit)); gr.addColorStop(1, rgba(T.light, 0)); disc(ctx, hx, hy, R * 0.9); ctx.fillStyle = gr; ctx.fill();
-      disc(ctx, hx, hy, R * 0.9 * (1 - hit) + 0.2); ctx.strokeStyle = rgba(T.light, 0.5 * hit); ctx.lineWidth = 0.1; ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 * hit})`; ctx.lineWidth = 0.14 + 0.16 * hit; ctx.beginPath(); ctx.arc(x, y, R, d - w, d + w); ctx.stroke();
+      const gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, R * 0.6); gr.addColorStop(0, rgba(T.light, 0.4 * hit)); gr.addColorStop(1, rgba(T.light, 0)); disc(ctx, hx, hy, R * 0.6); ctx.fillStyle = gr; ctx.fill();
+      disc(ctx, hx, hy, R * 0.9 * (1 - hit) + 0.2); ctx.strokeStyle = rgba(T.light, 0.25 * hit); ctx.lineWidth = 0.08; ctx.stroke();
     }
     if (o.broke != null && o.broke >= 0 && o.broke < 1) {
-      const b = o.broke, e = 1 - (1 - b) * (1 - b); ctx.strokeStyle = rgba(T.light, 1 - b); ctx.lineWidth = 0.2;
+      const b = o.broke, e = 1 - (1 - b) * (1 - b); ctx.strokeStyle = rgba(T.light, 0.6 * (1 - b)); ctx.lineWidth = 0.16;
       for (let i = 0; i < 9; i++) { const a = i * TAU / 9 + 0.3; ctx.beginPath(); ctx.arc(x + Math.cos(a) * R * 0.7 * e, y + Math.sin(a) * R * 0.7 * e, R, a - 0.2, a + 0.2); ctx.stroke(); }
     }
   });
@@ -898,6 +919,18 @@ export function paintGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], ri
     L[j * W + i] = v;
   }
   const at = (i, j) => L[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
+  // How high each bit of a ramp is: 0 where it meets the low ground, 1 where it meets the high. Two sweeps give
+  // every ramp pixel its distance to each, so the slope follows the ramp's own shape whichever way it runs.
+  const far = (test) => { const D = new Float32Array(W * H).fill(1e6); for (let q = 0; q < W * H; q++) if (test(L[q])) D[q] = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = j * W + i; let v = D[q]; if (i) v = Math.min(v, D[q - 1] + 1); if (j) { v = Math.min(v, D[q - W] + 1); if (i) v = Math.min(v, D[q - W - 1] + 1.41); if (i < W - 1) v = Math.min(v, D[q - W + 1] + 1.41); } D[q] = v; }
+    for (let j = H - 1; j >= 0; j--) for (let i = W - 1; i >= 0; i--) { const q = j * W + i; let v = D[q]; if (i < W - 1) v = Math.min(v, D[q + 1] + 1); if (j < H - 1) { v = Math.min(v, D[q + W] + 1); if (i) v = Math.min(v, D[q + W - 1] + 1.41); if (i < W - 1) v = Math.min(v, D[q + W + 1] + 1.41); } D[q] = v; }
+    return D; };
+  let Hh = null;
+  if (L.includes(2)) { const dl = far(v => v === 0 || v === 4), dh = far(v => v === 1); Hh = new Float32Array(W * H); for (let q = 0; q < W * H; q++) Hh[q] = L[q] === 1 ? 1 : L[q] === 2 ? dl[q] / (dl[q] + dh[q] + 1e-6) : 0;
+    const R2 = Math.max(1, Math.round(px)), T = new Float32Array(W * H);      // soften it, so the slope has no creases
+    for (let pass = 0; pass < 3; pass++) { T.set(Hh); for (let j = R2; j < H - R2; j++) for (let i = R2; i < W - R2; i++) { const q = j * W + i; if (L[q] === 2) Hh[q] = (T[q] * 2 + T[q - R2] + T[q + R2] + T[q - R2 * W] + T[q + R2 * W] + T[q - R2 - R2 * W] + T[q + R2 - R2 * W] + T[q - R2 + R2 * W] + T[q + R2 + R2 * W]) / 10; } }
+  }
+  const hAt = (i, j) => Hh[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
   const pic = document.createElement('canvas'); pic.width = W; pic.height = H;
   const g = pic.getContext('2d'), img = g.createImageData(W, H), d = img.data;
   const below = v => v === 0 || v === 3 || v === 4, REACH = Math.round(7 * px), EDGE = Math.max(1, Math.round(px * 0.7));
@@ -918,9 +951,15 @@ export function paintGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], ri
       [r, gg, b] = [102, 68, 50];
       for (let k = 1; k <= 3 * EDGE; k++) { if (at(i - k, j - k) === 0) { n *= 1.28; break; } if (at(i + k, j + k) === 0) { n *= 0.68; break; } }
     } else {
-      [r, gg, b] = v === 2 ? [100, 67, 49] : [74, 47, 36];
-      if (v === 2 && Math.abs(((x + y) / 2.6) % 1 - 0.5) < 0.09) n *= 1.22;      // faint tread lines across a ramp
-      for (let k = 1; k <= REACH; k++) { const q = at(i - k, j - k); if (q === 1) { n *= v === 2 ? 0.8 : 0.42; break; } if (q === 4 && k <= 3 * px) { n *= 0.74; break; } }
+      [r, gg, b] = [74, 47, 36];
+      let hh = 0;
+      if (v === 2) {      // a ramp: colour climbs from low to high, the slope is lit by which way it faces, and ledges step up it
+        hh = hAt(i, j); const st = Math.max(2, Math.round(px)), gx = hAt(i + st, j) - hAt(i - st, j), gy = hAt(i, j + st) - hAt(i, j - st);
+        [r, gg, b] = [74 + 48 * hh, 47 + 35 * hh, 36 + 24 * hh];
+        n *= 1 + Math.max(-0.38, Math.min(0.5, -(gx * SUN[0] + gy * SUN[1]) * px * 1.5 / st * 2));
+        const band = frac(hh * 6 + 0.5); if (hh > 0.06 && hh < 0.97) { if (band < 0.13) n *= 0.66; else if (band < 0.3) n *= 1.2; }
+      }
+      for (let k = 1; k <= REACH; k++) { const q = at(i - k, j - k); if (q === 1) { n *= v === 2 ? 0.5 + 0.5 * hh : 0.42; break; } if (q === 4 && k <= 3 * px) { n *= 0.74; break; } }
       if (v === 0) { if (at(i - 1, j - 1) === 3) { [r, gg, b] = [156, 108, 80]; } else if (at(i + EDGE, j + EDGE) === 3) n *= 0.72; }      // a chasm's lit far lip, and its dark near one
     }
     if (v !== 3) {      // rocks: a dark stone with a lit side and a short shadow

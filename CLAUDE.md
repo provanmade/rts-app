@@ -311,3 +311,13 @@
   - **Marks:** `drawSelect` (ring under a battalion), `drawBars` (shield strip over a health bar with one pip per individual), `drawMarker('move' | 'attack', x, y, k)`.
 - The gallery has a "Battle effects" part showing all of it looping.
 - Verified in a 375 x 812 browser by screenshot, no console errors. `npm test` passes. Not seen on a real iPhone; nothing is in the game yet.
+
+### 2026-12-13 — art module 6 (aiming, plain shells, quieter shields, idle movement, sloped ramps)
+- Ben on the effects: damage good; ramps "really don't look like ramps"; shots must go straight out of the muzzle (units should pivot or have a turret), and siege shells must not look like missiles; shields cool but too bright, would take over a fight; a unit standing still must not walk, but every stopped unit should have some base movement.
+- **Aiming:** pass `aim` (map angle) in `o`. Line mechs and flankers twist everything above the hips (limited to about 60 and 75 degrees), siege mechs turn the turret all the way round; lighting and shadow follow. `muzzles(kind, o)` gives each gun's end on the map, its direction and its shot counter, so the game can start every shot at the muzzle in step with the flash. Creatures do not aim: turn the whole body (`f`).
+- **Siege shell:** no flame and no smoke trail now; a small dark shell with its shadow.
+- **Shields:** idle ring, wall, hit flare and collapse all cut to roughly half or less.
+- **Idle:** when not moving, the walk cycle is replaced by a slow idle cycle: mechs shift weight, shuffle a foot and scan; turrets drift; creatures move head, feelers, tail, arms. The gallery's battle picture no longer shows units walking on the spot (that was the page, not the module).
+- **Ramps:** the painter now works out a height for every bit of a ramp from its distance to low and to high ground, then colours it from low to high, lights it by which way the slope faces the sun, and steps ledges up it. Works for a ramp at any angle, so no fixed set of angles is needed.
+- Kept pictures now capped at 3000 (aim adds variants).
+- Verified in a 375 x 812 browser by screenshot (shots, shields, a ramp before the last smoothing change), no console errors. `npm test` passes. The smoothed ramp and the idle movement were not seen clearly. Not seen on a real iPhone.
