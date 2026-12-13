@@ -401,3 +401,11 @@
 - Drawn look only, between the ground and everything else, never in the rules: stands of dark fronds with glowing orange tips that sway in the wind (thickest round the nest, thinning with distance); little bands of mites that scuttle, stop and go; a few vents breathing dust downwind; dust streaks blowing low over the ground; slow cloud shadows. Art in `art.mjs` (`drawGrowth`, `drawMite`, `drawVent`, `drawDust`, `drawCloudShadows`, `WIND`), placing in `drawn.mjs` (`scatter`, `ambient`): once per map, on open ground away from cliffs, chasms, ramps and stations.
 - They cannot be tapped, block nothing and are not on the mini-map. Mites are hidden when zoomed right out.
 - Verified at 375 x 812: the game shows growth, vents and dust with no console errors; `npm test` passes. Not seen: the motion itself (only still pictures), the mites up close, cost per frame on a phone. Not seen on a real iPhone.
+
+### 2026-12-13 — art in the game 8 (units easier to see)
+- Ben: at a comfortable zoom the units are tiny and the rings and bars dominate. Chose from a list of ideas: hide full bars, fade the ring, enlarge when zoomed out, start closer, stronger outline.
+- Drawn look only: a battalion shows its bars only when hurt, selected or hit in the last 3 seconds; the battalion ring is gone and a soft pool of the side's colour lies under each battalion instead; individuals are drawn larger as the view pulls back (true size at about 6 points per map unit, about 1.2 times at the new usual zoom, up to 1.7 times right out), with gun ends and shields scaled to match; small kept pictures get a dark line round them.
+- Both looks: the usual zoom is closer (about 78 map units across the screen, was 100); the closest zoom moves with it.
+- `main.mjs` (the gameplay session had uncommitted work in it; only these four lines were staged): `sc` added to `env`, the ring and the bars each wrapped in a drawn-look test, `view.base`.
+- Enlarged line mechs overlap their neighbours a little. Places, sizes and tap areas in the rules are unchanged. Wrecks are not enlarged.
+- Verified at 375 x 812: game draws with no console errors, units clearly bigger, no bars at full strength, glow under battalions, still visible zoomed right out; `npm test` passes. Not seen: bars appearing when hurt or selected, a fight. Not seen on a real iPhone.

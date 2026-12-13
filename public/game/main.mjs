@@ -83,7 +83,7 @@ function resize() {
   canvas.width = Math.round(r.width * view.dpr);
   canvas.height = Math.round(r.height * view.dpr);
   view.w = r.width; view.h = r.height;
-  view.base = Math.min((r.width - 12) / 100, (r.height - 12) / 170);      // the usual zoom: about 100 map units across
+  view.base = Math.min((r.width - 12) / 78, (r.height - 12) / 132);      // the usual zoom: about 78 map units across (was 100: units were too small to see)
   view.min = Math.min(r.width / (MAP.w + 8), r.height / (MAP.h + 8));       // zoomed right out: the whole map
   view.max = view.base * 2.2;
   if (!view.sc) view.sc = view.base;
@@ -690,9 +690,11 @@ function drawUnit(u, x, y, f, now) {
   }
 
   // faint battalion circle (what you tap); line mechs show their front wall
+  if (look !== 'drawn') {      // the drawn look puts a soft glow under the battalion instead (drawn.mjs)
   ctx.lineWidth = 0.35;
   ctx.strokeStyle = col; ctx.globalAlpha = 0.1 + 0.3 * shieldPct;
   ctx.beginPath(); ctx.arc(x, y, T.radius + 1.2, 0, Math.PI * 2); ctx.stroke();
+  }
   ctx.globalAlpha = 1;
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
@@ -716,9 +718,12 @@ function drawUnit(u, x, y, f, now) {
 
   // bars (always upright)
   const bw = 11, bx = x - bw / 2, by = y - T.radius - 4.6;
+  // In the drawn look a battalion at full strength shows no bars: only when hurt, selected or lately hit.
+  if (look !== 'drawn' || shieldPct < 0.995 || hpPct < 0.995 || sel.includes(u.id) || battle.tick - u.lastHitTick < 3 * TICK_HZ) {
   ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.9);
   ctx.fillStyle = '#cfefff'; ctx.fillRect(bx, by, bw * shieldPct, 1);
   ctx.fillStyle = '#7ddc7d'; ctx.fillRect(bx, by + 1.3, bw * hpPct, 1);
+  }
   // gold plus: hurt, at a station of yours, and a refit would go through
   if (u.side === HUMAN && worthRefit(u)) {
     const px = x, py = by - 2.9, k = 1.5 + 0.2 * Math.sin(now / 260);
@@ -801,7 +806,7 @@ function draw(now) {
   ctx.strokeStyle = '#4a3327'; ctx.lineWidth = 0.4; ctx.strokeRect(0, 0, MAP.w, MAP.h);
   if (!battle) return;
   const drawn = look === 'drawn';
-  const env = drawn ? { t: now / 1000, px: sc * dpr, at: mechAt, view: [view.cx - view.w / 2 / sc - 10, view.cy - view.h / 2 / sc - 10, view.cx + view.w / 2 / sc + 10, view.cy + view.h / 2 / sc + 10] } : null;
+  const env = drawn ? { t: now / 1000, px: sc * dpr, sc, at: mechAt, view: [view.cx - view.w / 2 / sc - 10, view.cy - view.h / 2 / sc - 10, view.cx + view.w / 2 / sc + 10, view.cy + view.h / 2 / sc + 10] } : null;
   if (env) env.hide = hidden;
   if (drawn) Drawn.ground(ctx, battle, MAP, env);
   else {

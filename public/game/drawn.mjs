@@ -110,9 +110,13 @@ function place(u, m, mi, env) {
 }
 
 // One entry per living individual on screen: what it is and how it stands this frame.
-let list = [];
+// Zoomed out, individuals are drawn bigger than they are, so they can still be seen: full size once a map unit is
+// about 6 screen points or more, growing to 1.7 times as the view pulls back. Only the picture: places and sizes in the rules stay.
+let list = [], BIG = 1;
+const grown = (ctx, o, fn) => { if (BIG === 1) { fn(); return; } ctx.save(); ctx.translate(o.x, o.y); ctx.scale(BIG, BIG); ctx.translate(-o.x, -o.y); fn(); ctx.restore(); };
 function gather(battle, env) {
   list = [];
+  BIG = env.sc ? Math.max(1, Math.min(1.7, Math.pow(6.2 / env.sc, 0.7))) : 1;
   for (const u of battle.units) {
     if (!u.alive || !KINDS[u.type] || (env.hide && env.hide(u))) continue;      // env.hide: fog of war, set by the game
     const T = TYPES[u.type], tm = team(u.side);
@@ -123,7 +127,7 @@ function gather(battle, env) {
       if (!m.alive) return;
       const q = place(u, m, mi, env);
       if (!inView(env, q.x, q.y)) return;
-      const o = { x: q.x, y: q.y, f: q.f, t: env.t, px: env.px, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: q.moving == null ? Math.hypot(m.x - m.px, m.y - m.py) > still : q.moving, hurt: 1 - m.hp / T.hpPer, deploy };
+      const o = { x: q.x, y: q.y, f: q.f, t: env.t, px: env.px * BIG, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: q.moving == null ? Math.hypot(m.x - m.px, m.y - m.py) > still : q.moving, hurt: 1 - m.hp / T.hpPer, deploy };
       if (u.firing && m.tu >= 0) {
         const tu = battle.units[m.tu], t2 = tu && tu.models[m.tm];
         if (t2 && t2.alive) { const b = place(tu, t2, m.tm, env); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }
@@ -136,29 +140,40 @@ function gather(battle, env) {
 // Every shadow, then every body, then the shields.
 export function bodies(ctx, battle, env) {
   gather(battle, env);
-  for (const { u, o } of list) drawShadow(ctx, u.type, o);
-  for (const { u, o } of list) drawBody(ctx, u.type, o);
+  // a soft pool of the side's colour under each of your battalions, in place of a ring round it
+  for (const u of battle.units) {
+    const T = TYPES[u.type];
+    if (!u.alive || !T || T.creature || T.structure || !inView(env, u.x, u.y) || (env.hide && env.hide(u))) continue;
+    let ax = 0, ay = 0, n = 0; for (const m of u.models) if (m.alive) { const q = env.at(m); ax += q.x; ay += q.y; n++; }
+    if (!n) continue;
+    const x = ax / n, y = ay / n, R = T.radius + 2.5, gr = ctx.createRadialGradient(x, y, R * 0.2, x, y, R), c = u.side === 0 ? '88,196,246' : '255,122,77';
+    gr.addColorStop(0, `rgba(${c},.2)`); gr.addColorStop(0.7, `rgba(${c},.1)`); gr.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+  }
+  for (const { u, m, o } of list) { if (m) grown(ctx, o, () => drawShadow(ctx, u.type, o)); else drawShadow(ctx, u.type, o); }
+  for (const { u, m, o } of list) { if (m) grown(ctx, o, () => drawBody(ctx, u.type, o)); else drawBody(ctx, u.type, o); }
   for (const { u, m, o } of list) {
     const T = TYPES[u.type];
     if (!m || !T.shield || T.creature) continue;
     const per = maxShield(battle, u) / T.models, level = Math.min(1, m.shield / per), hit = Math.max(0, 1 - (battle.tick - m.lastHit) / (0.5 * TICK_HZ));
     if (level < 0.02 && u.type !== 'line') continue;
-    drawShield(ctx, u.type, { x: o.x, y: o.y, f: o.aim == null ? o.f : o.aim, px: o.px, t: o.t, team: o.team, seed: o.seed, level, hit, wall: u.type === 'line' });
+    grown(ctx, o, () => drawShield(ctx, u.type, { x: o.x, y: o.y, f: o.aim == null ? o.f : o.aim, px: o.px, t: o.t, team: o.team, seed: o.seed, level, hit, wall: u.type === 'line' }));
   }
 }
 
+const guns = (kind, o) => muzzles(kind, o).map(z => ({ ...z, x: o.x + (z.x - o.x) * BIG, y: o.y + (z.y - o.y) * BIG }));      // gun ends, on the enlarged body
 // Shots, from the muzzle of whoever is firing to whoever they picked. Call after bodies().
 export function fire(ctx, battle, env) {
   for (const { u, o } of list) {
     if (!o.firing) continue;
     const kind = u.type;
     if (kind === 'line' || kind === 'flanker') {
-      for (const z of muzzles(kind, o)) { const D = Math.hypot(o.tx - z.x, o.ty - z.y); drawTracer(ctx, z.x, z.y, z.x + Math.cos(z.a) * D, z.y + Math.sin(z.a) * D, { c: z.c, team: o.team }); }
+      for (const z of guns(kind, o)) { const D = Math.hypot(o.tx - z.x, o.ty - z.y); drawTracer(ctx, z.x, z.y, z.x + Math.cos(z.a) * D, z.y + Math.sin(z.a) * D, { c: z.c, team: o.team }); }
     } else if (kind === 'siege') {
-      const z = muzzles(kind, o)[0], k = frac(z.c);
+      const z = guns(kind, o)[0], k = frac(z.c);
       if (k < 0.45) drawShell(ctx, z.x, z.y, o.tx, o.ty, k / 0.45); else if (k < 0.9) drawBlast(ctx, o.tx, o.ty, (k - 0.45) / 0.45, { seed: Math.floor(z.c) + o.seed });
     } else if (kind === 'tender') {
-      const z = muzzles(kind, o)[0], k = frac(z.c);
+      const z = guns(kind, o)[0], k = frac(z.c);
       if (k < 0.5) drawSpit(ctx, z.x, z.y, o.tx, o.ty, k / 0.5, { team: o.team }); else if (k < 0.8) drawHit(ctx, o.tx, o.ty, (k - 0.5) / 0.3, { kind: 'splat', team: o.team, seed: Math.floor(z.c) });
     }
   }

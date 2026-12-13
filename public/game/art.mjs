@@ -672,7 +672,15 @@ function sprite(kind, K, layer, dir, pose, kq, o) {
     g.fillStyle = gr; g.fillRect(-K.e, -K.e, K.e * 2, K.e * 2);
     for (let i = 0; i < 7; i++) { const a = r() * TAU, d = R * (0.75 + r() * 0.5), z = K.e * (0.025 + r() * 0.04); path(g, oval(Math.cos(a) * d, Math.sin(a) * d, z * (0.6 + r()), z, 5)); g.fillStyle = mech ? '#1d1f21' : r() < 0.5 ? '#2a1c16' : '#4b4036'; g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 0.5; g.stroke(); }
     g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c2, 0, 0);
-  } else { bodyShape(g, K, pose, S, kq < 0.35 ? 0 : kq < 0.9 ? 1 : 2, o); if (hq) damage(g, K, hq, (o.seed || 0) % 3, false); }
+  } else {
+    bodyShape(g, K, pose, S, kq < 0.35 ? 0 : kq < 0.9 ? 1 : 2, o); if (hq) damage(g, K, hq, (o.seed || 0) % 3, false);
+    if (kq < 0.9) {      // seen small, a body gets a dark line round it so it stands off the ground
+      const c2 = document.createElement('canvas'); c2.width = c2.height = N; const g2 = c2.getContext('2d'), w = 1.4;
+      for (let i = 0; i < 8; i++) g2.drawImage(c, Math.cos(i * TAU / 8) * w, Math.sin(i * TAU / 8) * w);
+      g2.globalCompositeOperation = 'source-in'; g2.fillStyle = 'rgba(5,3,3,.85)'; g2.fillRect(0, 0, N, N);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.drawImage(c2, 0, 0); g.globalCompositeOperation = 'source-over';
+    }
+  }
   cache.set(key, c);
   return c;
 }
