@@ -136,6 +136,7 @@ function showIntro() {
     <button id="go">Start</button>
     ${mapButton()}
     ${scrollButton()}
+    <a class="opt" href="/style.html">Art styles: three looks for a mech</a>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
   wireCard(showIntro);
