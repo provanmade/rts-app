@@ -2,13 +2,13 @@
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, whyNotWork, workCost, battalionLimit, postGuns,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'fog test 1';
+const BUILD = 'works test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -165,7 +165,7 @@ function showIntro() {
     <h1>Take the nest</h1>
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
-    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades.</p>
+    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
@@ -221,7 +221,7 @@ function updateTop() {
   $('clock').textContent = clock(leftTicks) + ' left';
   $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
   const me = battle.sides[HUMAN];
-  $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${MAX_BATTALIONS} battalions`;
+  $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${battalionLimit(battle, HUMAN)} battalions`;
 }
 
 function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }
@@ -234,24 +234,31 @@ const postName = p => POST_KINDS[p.kind].name;
 function postPanel(p) {
   const K = POST_KINDS[p.kind], me = battle.sides[HUMAN];
   const close = btn('close', '', 'Close', 'back', 'none');
-  const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:7px 10px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
+  const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:2px 9px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
     const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
     return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
   }
+  // Two bigger builds any station of yours can take: quarters (room for more battalions) and guns.
+  const home = p.home === HUMAN;
+  const workBtn = (kind, title, what) => {
+    const doing = p.work && p.work.kind === kind;
+    return btn('work', kind, title, p[kind] ? 'built' : doing ? 'being built' : `${what} · ${workCost(battle, p, kind)}`, p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy');
+  };
+  const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'stronger' : 'guns')}</div>`;
   if (K.builds) {
     const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
-    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${MAX_BATTALIONS} battalions.`;
-    return `<b>${K.name}</b> · build${show} <span class="go">${status}</span><div class="modes">${row}${close}</div><div class="info">${POST_INFO[p.kind]}</div>`;
+    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
+    return `<b>${K.name}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
       return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
     }).join('');
-    return `<b>${K.name}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes">${row}${close}</div><div class="info">Weapons: damage. Shields: shield strength. Engines: speed. Two levels each, one at a time.</div>`;
+    return `<b>${K.name}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
-  return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
+  return `<b>${K.name}</b> · yours${show}${works}<div class="info">${POST_INFO[p.kind]} Lose the station and you lose what you built on it.</div>`;
 }
 
 // Your battalions that are worth refitting (under 90%) and could be, right now, where they stand.
@@ -337,6 +344,12 @@ function act(a, arg) {
   } else if (a === 'refit') {
     if (blocked()) return;
     for (const id of liveSel()) if (!whyNotRefit(battle, battle.units[id])) outbox.push({ side: HUMAN, kind: 'refit', unit: id });
+  } else if (a === 'work') {
+    if (blocked()) return;
+    const p = battle.posts[panelPost];
+    if (!p || p[arg] || (p.work && p.work.kind === arg)) return;
+    const why = whyNotWork(battle, HUMAN, panelPost, arg);
+    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'work', post: panelPost, work: arg });
   } else if (a === 'build') {
     if (blocked()) return;
     const why = whyNotBuild(battle, HUMAN, panelPost, arg);
@@ -584,6 +597,11 @@ function tick() {
       const u = battle.units[ev.unit];
       toast(`New ${TYPES[ev.unitType].name.toLowerCase()} ready at the ${postName(battle.posts[ev.post]).toLowerCase()}`);
       ping('b' + u.id, u.x, u.y, COLORS[HUMAN]);
+    } else if (ev.type === 'worked' && ev.side === HUMAN) {
+      const p = battle.posts[ev.post], name = postName(p).toLowerCase();
+      toast(ev.work === 'quarters' ? `Quarters ready at the ${name}: room for ${battalionLimit(battle, HUMAN)} battalions` : p.home === HUMAN ? 'Landing site: heavier guns ready' : `The ${name} is fortified`, 3600);
+      ping('w' + p.id, p.x, p.y, COLORS[HUMAN]);
+      updateBottom();
     } else if (ev.type === 'research' && ev.side === HUMAN) {
       toast(`${TECH[ev.tech].name} ${roman(ev.level)} researched: +${Math.round(TECH[ev.tech].per * 100 * ev.level)}% ${TECH[ev.tech].what}`);
     } else if (ev.type === 'refit' && ev.side === HUMAN) {
@@ -847,9 +865,9 @@ function draw(now) {
       ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 0.5; ctx.globalAlpha = 0.5 + 0.5 * ((frameNo >> 1) & 1);
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.aim.x, p.aim.y); ctx.stroke(); ctx.globalAlpha = 1;
     }
-    if (POST_KINDS[p.kind].guns && p.owner === p.home && panelPost === p.id) {
+    if (postGuns(p) && p.owner === HUMAN && panelPost === p.id) {
       ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = col; ctx.globalAlpha = 0.7;
-      ctx.beginPath(); ctx.arc(p.x, p.y, POST_KINDS[p.kind].guns.range, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, postGuns(p).range, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
     const rs = POST_KINDS[p.kind].research && p.owner >= 0 ? battle.sides[p.owner].research : null;
     if (rs && p.owner === HUMAN) {
@@ -858,6 +876,13 @@ function draw(now) {
       ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(140,210,255,.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = '#8cd2ff'; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k, 0, 1)); ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    if (p.work && p.owner === HUMAN) {
+      // quarters or guns going up: a wider white ring, slower than a battalion's
+      const k = 1 - (p.work.ticks - alpha) / (WORKS[p.work.kind].time * TICK_HZ);
+      ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(p.x, p.y, 8.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#e8ecf1'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 8.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k, 0, 1)); ctx.stroke(); ctx.lineCap = 'butt';
     }
     if (p.build) {
       // building: a gold ring closes around the building as the battalion nears completion
@@ -871,6 +896,11 @@ function draw(now) {
     const label = p.build ? `${K.name.toUpperCase()} · building` : rs && p.owner === HUMAN ? `${K.name.toUpperCase()} · researching` : lit && p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
     ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
     ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
+    if (p.owner === HUMAN && (p.quarters || p.fort || p.work)) {
+      const tags = [p.quarters && 'quarters', p.fort && (p.home === HUMAN ? 'heavy guns' : 'fortified'), p.work && (p.work.kind === 'quarters' ? 'building quarters' : 'fitting guns')].filter(Boolean).join(' · ');
+      ctx.font = `${fs * 0.82}px -apple-system, system-ui, sans-serif`;
+      ctx.strokeText(tags, p.x, p.y + POST_RADIUS + fs * 2.15); ctx.fillStyle = '#e8ecf1'; ctx.fillText(tags, p.x, p.y + POST_RADIUS + fs * 2.15);
+    }
   }
 
   if (fog && fogPic) { ctx.imageSmoothingEnabled = true; ctx.drawImage(fogPic, 0, 0, sight.cols * sight.cell, sight.rows * sight.cell); }

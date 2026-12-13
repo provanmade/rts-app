@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBattle, createGame, step, fingerprint, modelDamage, maxShield, speedOf, aliveModels, battalions, refitCost,
-  whyNotBuild, whyNotResearch, whyNotRefit,
+  whyNotBuild, whyNotResearch, whyNotRefit, whyNotWork, workCost, battalionLimit, postGuns, WORKS,
   TYPES, TICK_HZ, GAME_MAP, POST_KINDS, COST, TECH, RESEARCH_TIME, CAPTURE_TIME, BUILD_TIME, MAX_BATTALIONS, FEED_STEP, SPAWN_EVERY,
 } from '../public/game/sim.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
@@ -211,4 +211,56 @@ test('helpers do not chase beyond their leash', () => {
   const helper = s.units[1];
   run(s, 12);
   assert.ok(Math.hypot(helper.x - 60, helper.y - 230) < 1, `stayed put, at ${helper.x.toFixed(1)}, ${helper.y.toFixed(1)}`);
+});
+
+test('quarters raise the battalion limit: one at an outpost, two at the landing site, slowly, and are lost with the station', () => {
+  const mine = Array.from({ length: MAX_BATTALIONS }, (_, i) => ({ type: 'flanker', x: 20 + i * 20, y: 280 }));
+  const s = quiet({ mine, posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 200, owner: 0 }, { kind: 'pump', x: 150, y: 120, owner: 1 }], supplies: 2000 });
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS);
+  assert.match(whyNotWork(s, 0, 2, 'quarters'), /do not hold/);
+  assert.ok(workCost(s, s.posts[0], 'quarters') > workCost(s, s.posts[1], 'quarters'), 'the landing site costs more');
+  const before = s.sides[0].res;
+  step(s, [{ side: 0, kind: 'work', post: 1, work: 'quarters' }, { side: 0, kind: 'work', post: 0, work: 'quarters' }]);
+  assert.ok(Math.abs(before - s.sides[0].res - WORKS.quarters.cost - WORKS.quarters.homeCost) < 5, 'both paid for');
+  assert.match(whyNotWork(s, 0, 1, 'quarters'), /Being built/);
+  assert.match(whyNotWork(s, 0, 1, 'fort'), /Other work/);
+  assert.ok(WORKS.quarters.time > BUILD_TIME * 2, 'a bigger build than a battalion');
+  run(s, WORKS.quarters.time - 1);
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS, 'not yet');
+  assert.match(whyNotBuild(s, 0, 0, 'line'), /quarters/);
+  run(s, 1.5);
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS + 3, 'one for the outpost, two for the landing site');
+  assert.match(whyNotWork(s, 0, 1, 'quarters'), /Already built/);
+  assert.equal(whyNotBuild(s, 0, 0, 'line'), '');
+  // the creatures take the outpost: its quarters go with it
+  s.posts[1].owner = 1; s.posts[1].quarters = false;
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS + 2);
+});
+
+test('a fortified station shoots creatures that come near; the landing site gets heavier guns', () => {
+  const s = quiet({ mine: [{ type: 'line', x: 20, y: 290 }], foes: [{ type: 'grazer', x: 150, y: 60 }], posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 200, owner: 0 }], supplies: 2000 });
+  const pack = s.units.find(u => u.type === 'grazer');
+  assert.equal(postGuns(s.posts[1]), null);
+  assert.ok(postGuns(s.posts[0]), 'the landing site has guns already');
+  step(s, [{ side: 0, kind: 'work', post: 1, work: 'fort' }, { side: 0, kind: 'work', post: 0, work: 'fort' }]);
+  run(s, WORKS.fort.time + 0.5);
+  assert.ok(s.posts[1].fort && s.posts[0].fort);
+  assert.equal(postGuns(s.posts[1]), WORKS.fort.guns);
+  assert.equal(postGuns(s.posts[0]), WORKS.fort.homeGuns);
+  assert.ok(WORKS.fort.homeGuns.dps > WORKS.fort.guns.dps);
+  pack.x = pack.px = 150; pack.y = pack.py = 185;
+  for (const m of pack.models) { m.x = m.px = 150; m.y = m.py = 185; }
+  const alive0 = aliveModels(pack);
+  run(s, 6);
+  assert.ok(!pack.alive || aliveModels(pack) < alive0, 'the guns kill');
+});
+
+test('when a station is taken, everything built there is lost', () => {
+  const s = quiet({ mine: [{ type: 'line', x: 20, y: 290 }], foes: [{ type: 'hauler', x: 150, y: 200 }], posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }, { kind: 'pump', x: 150, y: 200, owner: 0 }], supplies: 0 });
+  s.posts[1].quarters = true; s.posts[1].work = { kind: 'fort', ticks: 9999 };
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS + 1);
+  run(s, CAPTURE_TIME + 2);
+  assert.equal(s.posts[1].owner, 1);
+  assert.ok(!s.posts[1].quarters && !s.posts[1].fort && s.posts[1].work === null);
+  assert.equal(battalionLimit(s, 0), MAX_BATTALIONS);
 });

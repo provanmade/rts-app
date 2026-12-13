@@ -51,6 +51,13 @@ export const POST_RADIUS = 12;          // stand inside this to capture a statio
 export const CAPTURE_TIME = 8;          // seconds alone on a station before it changes hands
 export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
 export const MAX_BATTALIONS = 8;
+// Station works: two separate, slow purchases a side can make at any station it holds. Both are lost with the station.
+//   quarters: room for more battalions (`room`; `homeRoom` at the landing site).
+//   fort: guns on the station (`guns`; the landing site, which has guns already, gets `homeGuns` instead).
+export const WORKS = {
+  quarters: { name: 'Quarters', cost: 220, homeCost: 320, time: 30, room: 1, homeRoom: 2 },
+  fort: { name: 'Fortify', cost: 260, homeCost: 260, time: 30, guns: { range: 26, dps: 40 }, homeGuns: { range: 32, dps: 70 } },
+};
 export const BUILD_TIME = 12;           // seconds to build a battalion
 export const REFIT_RADIUS = 16;         // a battalion this close to any station its side holds can be refitted
 export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
@@ -371,7 +378,7 @@ export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, 
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
     terrain,      // free-form ground (plateaus, cliffs, chasms, ramps); never changed, shared with the map it came from
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
-    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null })),
+    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null, quarters: false, fort: false, work: null })),
     units: [],
   };
   const bottom = (armies && armies[0]) || DEFAULT_ARMY;
@@ -701,13 +708,36 @@ export function battalions(state, side) {
   for (const p of state.posts) if (p.build && p.owner === side) n++;
   return n;
 }
+// How many battalions a side may have: 8, plus the room its quarters give.
+export function battalionLimit(state, side) {
+  let n = MAX_BATTALIONS;
+  for (const p of state.posts) if (p.owner === side && p.quarters) n += p.home === side ? WORKS.quarters.homeRoom : WORKS.quarters.room;
+  return n;
+}
+export const workCost = (state, p, kind) => (p.home === p.owner ? WORKS[kind].homeCost : WORKS[kind].cost);
+export function whyNotWork(state, side, postId, kind) {
+  const p = state.posts[postId], W = WORKS[kind];
+  if (!W) return 'Unknown work.';
+  if (!p || p.owner !== side) return 'You do not hold that station.';
+  if (p[kind]) return 'Already built here.';
+  if (p.work) return p.work.kind === kind ? 'Being built.' : 'Other work is under way here.';
+  const c = workCost(state, p, kind);
+  if (state.sides[side].res < c) return `Not enough supplies: needs ${c}.`;
+  return '';
+}
+// The guns a station has right now, if any.
+export function postGuns(p) {
+  if (p.owner < 0) return null;
+  if (p.fort) return p.home === p.owner ? WORKS.fort.homeGuns : WORKS.fort.guns;
+  return p.home >= 0 && p.owner === p.home ? POST_KINDS[p.kind].guns || null : null;
+}
 export function whyNotBuild(state, side, postId, type) {
   const p = state.posts[postId];
   if (!p || p.owner !== side) return 'You do not hold that station.';
   if (!POST_KINDS[p.kind].builds) return 'That station cannot build.';
   if (!COST[type]) return 'Unknown battalion.';
   if (p.build) return 'Already building here.';
-  if (battalions(state, side) >= MAX_BATTALIONS) return `You already have ${MAX_BATTALIONS} battalions.`;
+  if (battalions(state, side) >= battalionLimit(state, side)) return `You already have ${battalions(state, side)} battalions: build quarters at a station for more.`;
   if (state.sides[side].res < COST[type]) return `Not enough supplies: needs ${COST[type]}.`;
   return '';
 }
@@ -744,6 +774,13 @@ export function whyNotRefit(state, u) {
 function sideOrder(state, o) {
   const sd = state.sides[o.side];
   if (!sd) return false;
+  if (o.kind === 'work') {
+    if (whyNotWork(state, o.side, o.post, o.work)) return false;
+    const p = state.posts[o.post];
+    sd.res -= workCost(state, p, o.work);
+    p.work = { kind: o.work, ticks: WORKS[o.work].time * TICK_HZ };
+    return true;
+  }
   if (o.kind === 'build') {
     if (whyNotBuild(state, o.side, o.post, o.type)) return false;
     sd.res -= COST[o.type];
@@ -774,7 +811,7 @@ function sideOrder(state, o) {
   }
   return false;
 }
-const SIDE_ORDERS = { build: 1, research: 1, refit: 1 };
+const SIDE_ORDERS = { build: 1, research: 1, refit: 1, work: 1 };
 
 // Stations change hands, pay out, and finish what they are building.
 function economy(state) {
@@ -790,6 +827,7 @@ function economy(state) {
       if (p.prog >= 1) {
         state.events.push({ type: 'captured', post: p.id, side: who, from: p.owner });
         p.owner = who; p.by = -1; p.prog = 0; p.build = null;
+        p.quarters = p.fort = false; p.work = null;          // whatever was built here goes with it
       }
     } else if (n !== 2 && p.prog > 0) {
       p.prog = Math.max(0, p.prog - DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME));
@@ -798,6 +836,7 @@ function economy(state) {
     if (p.owner < 0) continue;
     const sd = state.sides[p.owner];
     sd.income += POST_KINDS[p.kind].income;
+    if (p.work && --p.work.ticks <= 0) { p[p.work.kind] = true; state.events.push({ type: 'worked', post: p.id, side: p.owner, work: p.work.kind }); p.work = null; }
     if (p.build && --p.build.ticks <= 0) {
       const type = p.build.type, away = p.owner === 0 ? 1 : -1;
       p.build = null;
@@ -1321,11 +1360,11 @@ export function step(state, orders = []) {
   // All fire resolves at once, so nobody gains from being earlier in the list.
   const hits = [];
   for (const u of state.units) if (u.alive) pickTargets(state, u, hits);
-  // A landing site's own guns: one target at a time, the nearest enemy in range. Silent once the site is lost.
+  // A station's guns (the landing site's own, or a fortified station's): one target at a time, the nearest enemy in range.
   for (const p of state.posts) {
-    const G = POST_KINDS[p.kind].guns;
+    const G = postGuns(p);
     p.aim = null;
-    if (!G || p.home < 0 || p.owner !== p.home) continue;
+    if (!G) continue;
     let best = G.range, bt = null, bm = null;
     for (const t of state.units) {
       if (!t.alive || t.side === p.owner || TYPES[t.type].structure || Math.hypot(t.x - p.x, t.y - p.y) > G.range + 24) continue;
@@ -1389,5 +1428,5 @@ export function fingerprint(state) {
   return state.tick + '|' + state.units.map(u =>
     [u.alive ? 1 : 0, u.x.toFixed(4), u.y.toFixed(4), u.hp.toFixed(3), u.shield.toFixed(3),
       u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';') +
-    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away + (sd.research ? sd.research.tech + sd.research.ticks : '')).join(',');
+    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3) + (p.quarters ? 'q' : '') + (p.fort ? 'f' : '') + (p.work ? p.work.kind + p.work.ticks : '')).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away + (sd.research ? sd.research.tech + sd.research.ticks : '')).join(',');
 }
