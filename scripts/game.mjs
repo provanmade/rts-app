@@ -2,6 +2,7 @@
 // Measures the full game (big map, stations, supplies) with stand-in players.
 // Usage: node scripts/game.mjs [battles] [player name starts with, or ''] [map]
 import { createGame, step, strength, battalions, whyNotBuild, whyNotResearch, whyNotRefit, whyNotWork, battalionLimit, walkDistance, TYPES, TICK_HZ, POST_KINDS, MAX_BATTALIONS, TECH } from '../public/game/sim.mjs';
+import { generateMap } from '../public/game/mapgen.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
 import { pusher } from './nest.mjs';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +95,9 @@ export function planner(side, { economy = true } = {}) {
 }
 
 export function playGame(seed, player, map) {
-  const s = createGame({ seed, map, siegeCarry: process.env.SIEGE_STAY ? false : true });
+  // `random[:size[:planet]]` plays a freshly generated map each game (the map's seed follows the game's).
+  const made = typeof map === 'string' && map.startsWith('random') ? generateMap(seed * 7919 + 13, { size: map.split(':')[1], planet: map.split(':')[2] }) : null;
+  const s = createGame({ seed, map: made || map, siegeCarry: process.env.SIEGE_STAY ? false : true });
   const human = player(0), swarm = createSwarm(1);
   let killed = 0, worst = 0;
   while (s.winner === null) {

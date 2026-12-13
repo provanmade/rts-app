@@ -2,7 +2,11 @@
 // Letters are stations (B landing site, p extractor, f foundry, l lab), N the nest.
 // Run: node scripts/mapview.mjs [map]
 import { MAPS, createGame, groundOf, inRift, walkDistance } from '../public/game/sim.mjs';
-const name = process.argv[2] || 'mesa', s = createGame({ seed: 1, map: name }), g = groundOf(s);
+import { generateMap, mapFault } from '../public/game/mapgen.mjs';
+// A generated map: node scripts/mapview.mjs random:<size>:<planet> <seed>
+const name = process.argv[2] || 'mesa', rand = name.startsWith('random');
+const made = rand ? generateMap(Number(process.argv[3]) || 1, { size: name.split(':')[1], planet: name.split(':')[2] }) : null;
+const s = createGame({ seed: 1, map: made || name }), g = groundOf(s);
 const rows = [];
 for (let y = 2; y < s.map.h; y += 4) {
   let row = '';
@@ -19,4 +23,4 @@ for (let y = 2; y < s.map.h; y += 4) {
 console.log(rows.join('\n'));
 const base = s.posts.find(p => p.kind === 'base');
 for (const p of s.posts) console.log(p.kind.padEnd(8), 'walk from landing site', Math.round(walkDistance(s, base, p)), ' clear of walls:', !inRift(s, p, 12));
-console.log(MAPS[name].name);
+console.log(made ? `${made.name} (${made.size}, ${made.planet}), candidate ${made.tries}, fault: ${mapFault(made) || 'none'}` : MAPS[name].name);

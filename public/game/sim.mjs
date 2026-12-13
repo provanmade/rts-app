@@ -489,12 +489,14 @@ MAPS.rift.retired = true; MAPS.landing.retired = true;
 export const DEFAULT_MAP = 'rift';
 
 export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false } = {}) {
-  const M = MAPS[map] || MAPS[DEFAULT_MAP];
+  const made = map && typeof map === 'object';      // a generated map (mapgen.mjs) is passed whole
+  const M = made ? map : MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
     seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
     posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap, siegeCarry,
   });
-  state.mapName = MAPS[map] ? map : DEFAULT_MAP;
+  state.mapName = made ? M.key || 'random' : MAPS[map] ? map : DEFAULT_MAP;
+  state.tint = M.tint || null;
   // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
   if (explore) { state.known = { side: 0, seen: new Uint8Array(Math.ceil(M.w / RIFT_CELL) * Math.ceil(M.h / RIFT_CELL)), ver: 0 }; discover(state); }
   return state;

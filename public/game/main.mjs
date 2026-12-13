@@ -5,11 +5,12 @@ import {
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
+import { generateMap, SIZES, PLANETS } from './mapgen.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'fog test 2';
+const BUILD = 'map test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -30,12 +31,22 @@ let fog = true, dark = false;
 try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {}
 const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${!fog ? 'off' : dark ? 'unexplored' : 'on'}</b> · change<br><span>${!fog ? 'You see everything.' : dark ? 'The map is black until you find it. Takes effect in a new game.' : 'You know the ground, not what is on it.'}</span></button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
-const MAP_NAMES = Object.keys(MAPS).filter(n => !MAPS[n].retired);      // the older maps are no longer offered
+const MAP_NAMES = ['random', ...Object.keys(MAPS).filter(n => !MAPS[n].retired)];      // a new map each game, or one of the hand-made ones (the older maps are no longer offered)
+// Size and planet for generated maps, kept on the device.
+let mapSize = 'medium', mapPlanet = 'mars';
+try { const a = localStorage.getItem('rts.size'), b = localStorage.getItem('rts.planet'); if (SIZES[a]) mapSize = a; if (PLANETS[b]) mapPlanet = b; } catch {}
+const mapInfo = () => (mapName === 'random'
+  ? { name: 'new every game', blurb: 'Plateaus, chasms and stations laid out fresh each time. Try it with fog set to unexplored.', terrain: true, w: SIZES[mapSize].w, h: SIZES[mapSize].h }
+  : MAPS[mapName]);
 let mapName = MAP_NAMES[0];
 try { const v = localStorage.getItem('rts.map'); if (MAP_NAMES.includes(v)) mapName = v; } catch {}
-const mapButton = () => `<button id="mapOpt" class="opt">Map: <b>${MAPS[mapName].name}</b> · change<br><span>${MAPS[mapName].blurb}</span></button>`;
+const mapButton = () => `<button id="mapOpt" class="opt">Map: <b>${mapInfo().name}</b> · change<br><span>${mapInfo().blurb}</span></button>` + (mapName !== 'random' ? '' :
+  `<button id="sizeOpt" class="opt">Size: <b>${SIZES[mapSize].name.toLowerCase()}</b> · change</button><button id="planetOpt" class="opt">Planet: <b>${PLANETS[mapPlanet].name}</b> · change</button>`);
 function wireCard(redraw) {
   $('go').onclick = newBattle;
+  const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+  if ($('sizeOpt')) $('sizeOpt').onclick = () => { mapSize = cycle(Object.keys(SIZES), mapSize); try { localStorage.setItem('rts.size', mapSize); } catch {} redraw(); };
+  if ($('planetOpt')) $('planetOpt').onclick = () => { mapPlanet = cycle(Object.keys(PLANETS), mapPlanet); try { localStorage.setItem('rts.planet', mapPlanet); } catch {} redraw(); };
   $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
   $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
@@ -82,7 +93,7 @@ const stage = $('stage');
 let battle, ai, phase = 'intro', paused = false;
 let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
 let outbox = [], effects = [], wrecks = [], lastAlert = {}, kills = 0;
-let MAP = MAPS[mapName], panelPost = null, alerts = new Map(), lastHtml = '';
+let MAP = mapInfo(), panelPost = null, alerts = new Map(), lastHtml = '';
 // The camera: `sc` screen pixels per map unit, centred on (cx, cy).
 let view = { sc: 0, cx: MAP.w / 2, cy: MAP.h / 2, dpr: 1, w: 1, h: 1, base: 1, min: 1, max: 1 };
 const touches = new Map();
@@ -159,7 +170,8 @@ const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
 
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName, siegeCarry, explore: fog && dark });
+  const seed = (Date.now() & 0x7fffffff) || 1;
+  battle = createGame({ seed, map: mapName === 'random' ? generateMap(seed, { size: mapSize, planet: mapPlanet }) : mapName, siegeCarry, explore: fog && dark });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
@@ -184,7 +196,7 @@ function showIntro() {
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the ferals hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no ferals near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The ferals will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. <b>New units:</b> take the <b>skyport</b> to build skiffs (gunships that fire on the move) and strikers (bombers); the foundry builds sentinels (flak). While the ferals hold those stations the nest breeds harriers and drakes (flyers) and climbers (they cross cliffs). Only line mechs, sentinels and skiffs can shoot upward. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
-    ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
+    ${mapInfo().terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. Changed your mind? <b>Double-tap the ground</b> to deselect without giving an order. ${scrollWords().box}</p>
@@ -924,7 +936,7 @@ function draw(now) {
   }
 
   // An ice moon: the same ground, recoloured cold and pale.
-  if (MAPS[battle.mapName].tint === 'ice') iceTint(0, 0, MAP.w, MAP.h);
+  if (battle.tint === 'ice') iceTint(0, 0, MAP.w, MAP.h);
 
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
@@ -1173,7 +1185,7 @@ function drawOverlay(now) {
 
   ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
   const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
-  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; if (MAPS[battle.mapName].tint === 'ice') iceTint(mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); } }
+  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; if (battle.tint === 'ice') iceTint(mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); } }
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
   for (const f of battle.rifts) { ctx.lineWidth = Math.max(2, f.r * 2 * mr.k); ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
   ctx.strokeStyle = '#8a6048'; ctx.lineWidth = 1.2;
