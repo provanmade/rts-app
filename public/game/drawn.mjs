@@ -30,6 +30,37 @@ export function post(ctx, p, env) {
   return true;
 }
 
+// Creatures do not hold a drill-square. The rules keep each pack in a tidy formation; here every animal wanders about
+// its place in it: weaving side to side, surging ahead and dropping back, turning to face the way it is really going.
+// This is only where they are drawn: the rules, and who can hit whom, are untouched.
+const LOOSE = { grazer: { side: 1.05, along: 1.6, rate: 1 }, hauler: { side: 0.7, along: 1, rate: 0.42 }, tender: { side: 0.8, along: 1, rate: 0.65 } };
+const roam = new WeakMap();
+function place(u, m, mi, env) {
+  const q = env.at(m), A = LOOSE[u.type];
+  if (!A) return { x: q.x, y: q.y, f: m.f, moving: null };
+  let st = roam.get(m);
+  if (!st) { st = { ph: (u.id * 7 + mi) * 1.7, amp: 0.15, f: m.f, x: q.x, y: q.y, t: env.t, at: -1, out: null, sp: 0 }; roam.set(m, st); }
+  if (st.at === env.t) return st.out;      // asked twice in one frame (once to draw it, once as somebody's target)
+  const T = TYPES[u.type], dt = Math.max(0, Math.min(0.1, env.t - st.t)), s = u.id * 7 + mi;
+  const going = Math.hypot(m.x - m.px, m.y - m.py) > T.speed / TICK_HZ * 0.2;
+  st.amp += ((going ? 1 : u.firing ? 0.4 : 0.15) - st.amp) * Math.min(1, dt * 2.5);
+  st.ph += dt * A.rate * (going ? 1 : 0.45);
+  const lat = A.side * st.amp * (Math.sin(st.ph * 1.3 + s * 2.1) + 0.6 * Math.sin(st.ph * 2.9 + s * 5.3)) / 1.6;
+  const lon = A.along * st.amp * (Math.sin(st.ph * 0.9 + s * 3.7) + 0.6 * Math.sin(st.ph * 2.3 + s * 1.1)) / 1.6;
+  const fx = Math.cos(u.facing), fy = Math.sin(u.facing), x = q.x + lon * fx - lat * fy, y = q.y + lon * fy + lat * fx;
+  let want = m.f;
+  if (dt > 0) {
+    const vx = (x - st.x) / dt, vy = (y - st.y) / dt, sp = Math.hypot(vx, vy);
+    st.sp += (sp - st.sp) * Math.min(1, dt * 6);
+    if (going && sp > T.speed * 0.25) want = Math.atan2(vy, vx);      // running: nose along its own path, not the pack's
+    else if (!u.firing) want = m.f + 0.5 * Math.sin(st.ph * 0.7 + s);      // standing: looking about
+    let d = want - st.f; d -= Math.round(d / TAU) * TAU;
+    st.f += d * Math.min(1, dt * 7);
+  }
+  st.x = x; st.y = y; st.t = env.t; st.at = env.t;
+  return (st.out = { x, y, f: st.f, moving: going || st.sp > T.speed * 0.3 });
+}
+
 // One entry per living individual on screen: what it is and how it stands this frame.
 let list = [];
 function gather(battle, env) {
@@ -42,12 +73,12 @@ function gather(battle, env) {
     const still = T.speed / TICK_HZ * 0.2;      // nudging about in formation is not walking: only a real stride counts
     u.models.forEach((m, mi) => {
       if (!m.alive) return;
-      const q = env.at(m);
+      const q = place(u, m, mi, env);
       if (!inView(env, q.x, q.y)) return;
-      const o = { x: q.x, y: q.y, f: m.f, t: env.t, px: env.px, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: Math.hypot(m.x - m.px, m.y - m.py) > still, hurt: 1 - m.hp / T.hpPer, deploy };
+      const o = { x: q.x, y: q.y, f: q.f, t: env.t, px: env.px, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: q.moving == null ? Math.hypot(m.x - m.px, m.y - m.py) > still : q.moving, hurt: 1 - m.hp / T.hpPer, deploy };
       if (u.firing && m.tu >= 0) {
         const tu = battle.units[m.tu], t2 = tu && tu.models[m.tm];
-        if (t2 && t2.alive) { const b = env.at(t2); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }
+        if (t2 && t2.alive) { const b = place(tu, t2, m.tm, env); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }
       }
       list.push({ u, m, o });
     });

@@ -359,3 +359,8 @@
 - New look: clean wandering cliff and chasm edges; rock layers on the chasm wall that faces the sun and on the shaded cliff face; a bright rim and scree slope on sunward edges; soft-edged cliff shadows; dry cracks and wind ripples in patches; craters; shaped stones with shadows; pebbles; plate cracks on high ground; ramps with softer ledges and streaks down the slope.
 - `main.mjs`: one word (passes `env` to `Drawn.ground`). The mini-map still uses the game's own old ground picture.
 - Verified at 375 x 812: art page and game draw the new ground with no console errors, sharp after a moment; `npm test` passes. Not seen: scrolling and zooming by hand, how long tiles take to appear on a phone, memory on a phone. Not seen on a real iPhone.
+
+### 2026-12-13 — art in the game 5 (creature packs run loose)
+- Ben: the grazers (he calls them "the Zergling-like ones"; told him the names: grazers small, haulers big, tenders the spitters) move as a block; wants packs more chaotic and fluid while still a group; improve the other creatures the same way.
+- In `drawn.mjs` only (`place`): each creature is drawn wandering about its formation place: weaving sideways, surging ahead and dropping back on its own timing, nose along its own path when running, looking about when standing. Full size while the pack travels, small while it fights, nearly none at rest. Grazers most (about a body length), haulers slow and heavy, tenders between. Shots at a creature aim at where it is drawn. The rules and positions in `sim.mjs` are untouched; mechs keep their exact places.
+- Verified: the game runs at 375 x 812 with no console errors and the packs by the nest are visibly out of their grid; `npm test` passes. Not seen: a pack on the run, or fighting. Not seen on a real iPhone.
