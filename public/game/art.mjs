@@ -314,12 +314,13 @@ function drawGrazer(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   const tex = det >= 2 ? shellCanvas() : null;
   const mv = p.moving ? 1 : 0, ph = p.w / TAU, idle = p.breathe || 0;
-  const bend = i => Math.sin(p.w - i * 0.85) * 0.9 * mv + (p.idle2 || 0) * 0.35 * Math.sin(i * 0.9);      // the body snakes a little as it runs
+  const ex = det === 0 ? 2.2 : det === 1 ? 1.4 : 1, lw = det === 0 ? 2.1 : det === 1 ? 1.3 : 1;      // small on screen: exaggerate, or the scuttle is lost
+  const bend = i => Math.sin(p.w - i * 0.85) * 0.9 * ex * mv + (p.idle2 || 0) * 0.35 * ex * Math.sin(i * 0.9);      // the body snakes a little as it runs
   for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {      // legs in two sets of three; hip, knee, ankle, toe
     const [al, up] = gait(ph + ((i + (s > 0 ? 1 : 0)) % 2) * 0.5, mv), by = -7 + i * 9.5;
-    const hip = [s * 6 + bend(i * 1.6), by], ank = [s * (18.5 - up * 4.5), by + (i - 1) * 4.5 + al * 5.5];
-    const kn = ik(hip, ank, 9.5, 9, i < 2 ? -s : s), toe = [ank[0] + s * (4.2 - up * 1.5), ank[1] + 2.4 - (i - 1) * 1.2 - up * 2];
-    leg(g, [hip, kn, ank, toe], [3.6, 3, 1.9, 0.7], S, '#3a2c25', 1);
+    const hip = [s * 6 + bend(i * 1.6), by], ank = [s * (17.5 + ex * 1.5 - up * 4.5), by + (i - 1) * 4.5 + al * (4.5 + ex * 1.5)];
+    const kn = ik(hip, ank, 9.5 + ex, 9 + ex, i < 2 ? -s : s), toe = [ank[0] + s * (4.2 - up * 1.5), ank[1] + 2.4 - (i - 1) * 1.2 - up * 2];
+    leg(g, [hip, kn, ank, toe], [3.6 * lw, 3 * lw, 1.9 * lw, 0.7 * lw], S, det === 0 ? '#75654f' : '#3a2c25', 1);
     if (det >= 1) { g.beginPath(); g.arc(kn[0], kn[1], 1.5, 0, TAU); g.fillStyle = '#2a1f1a'; g.fill(); g.strokeStyle = 'rgba(10,7,6,.6)'; g.lineWidth = 0.4; g.stroke(); }      // knee joint
   }
   // tail plate, then the back plates from the rear forward so each overlaps the one behind
@@ -339,7 +340,7 @@ function drawGrazer(g, p, S, det, T) {
     g.restore();
   }
   // head shield, eyes, feelers, jaws: the head swings side to side, the feelers sweep, the jaws work
-  g.save(); g.translate(bend(0), 0); about(g, 0, -11, Math.sin(p.w) * 0.09 * mv + idle * 0.04);
+  g.save(); g.translate(bend(0), 0); about(g, 0, -11, Math.sin(p.w) * 0.09 * ex * mv + idle * 0.04 * ex);
   const sway = p.moving ? Math.sin(p.w * 2) * 2.4 : idle * 1.6;
   g.strokeStyle = '#231a16'; g.lineWidth = 0.7;
   for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 3.5, -20.5); g.quadraticCurveTo(s * 8, -25 + sway * s, s * (12.5 + sway * s), -30 + sway * 0.6); g.stroke(); }
@@ -593,15 +594,16 @@ export const KINDS = {
 
 function poseOf(K, o, quant) {
   const t = o.t || 0, seed = o.seed || 0, moving = !!o.moving || !!K.always, d = K.deploys ? Math.max(0, Math.min(1, o.deploy || 0)) : 0;
-  let ph = frac(t * (moving ? K.walk : 0.3) + seed * 0.37);      // standing still, the cycle runs slowly and drives small idle movements instead
-  if (quant) ph = Math.floor(ph * NF) / NF;
+  let ph = frac(t * (moving ? K.walk : 0.45) + seed * 0.37);      // standing still, the cycle runs slowly and drives small idle movements instead
+  const nf = K.nf || NF;
+  if (quant) ph = Math.floor(ph * nf) / nf;
   let aim = o.aim == null || !K.plates || K.fixed ? 0 : o.aim - o.f;
   aim -= Math.round(aim / TAU) * TAU;
   const aimI = Math.round(aim / (TAU / NA)); if (quant) aim = aimI * TAU / NA;
   const idle = moving ? 0 : Math.sin(ph * TAU), idle2 = moving ? 0 : Math.sin(ph * 2 * TAU + 1);
   const k = [], n = [];
   for (let i = 0; i < Math.max(1, K.guns); i++) { const c = t * K.fire + seed * 0.61 + i / Math.max(1, K.guns); n.push(Math.floor(c)); k.push(o.firing && K.fire ? Math.max(0, 1 - frac(c) * (K.plates ? 5 : 2.5)) : 0); }
-  return { w: ph * TAU, frame: Math.round(ph * NF) % NF, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
+  return { w: ph * TAU, frame: Math.round(ph * nf) % nf, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
 }
 const local = (S, phi) => { const c = Math.cos(phi), s = Math.sin(phi); return [S[0] * c + S[1] * s, -S[0] * s + S[1] * c]; };      // the sun's direction as the unit sees it
 
@@ -644,7 +646,7 @@ function sprite(kind, K, layer, dir, pose, kq, o) {
   const key = `${kind}|${layer}|${dir}|${layer === 's' ? 0 : pose.frame}|${pose.moving ? 1 : 0}|${pose.d}|${kq.toFixed(3)}|${o.livery || ''}|${o.team || ''}|${layer === 's' || (kq < 0.9 && !hq && layer !== 'w') ? 0 : (o.seed || 0) % 3}|${hq}|${pose.aimI}`;
   let c = cache.get(key);
   if (c) return c;
-  if (cache.size > 3000) cache.clear();
+  if (cache.size > 4000) cache.clear();
   const e = K.e + (layer === 's' ? SHADOW * 1.5 : 0), N = Math.ceil(2 * e * kq) + 2;
   c = document.createElement('canvas'); c.width = c.height = N; c.e = e;
   const g = c.getContext('2d'), phi = K.fixed ? 0 : dir * TAU / ND + Math.PI / 2, S = local(SUN, phi);
@@ -663,26 +665,31 @@ function sprite(kind, K, layer, dir, pose, kq, o) {
   cache.set(key, c);
   return c;
 }
+for (const K of Object.values(KINDS)) K.nf = Math.max(8, Math.min(16, Math.ceil(14 / K.walk)));      // slow walkers get more pictures per step, so nothing moves in jerks
 export function spriteCount() { return cache.size; }
 
 function plan(kind, o) {
   const K = KINDS[kind], k = (o.px || 4) * K.u, hq = o.hurt > 0.66 ? 2 : o.hurt > 0.33 ? 1 : 0, live = k > LIVE && !hq;
   return { K, k, live, hq, pose: poseOf(K, o, !live), kq: Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir: K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND };
 }
-function stamp(ctx, c, K, o) { const h = c.e * K.u; ctx.drawImage(c, o.x - h, o.y - h, h * 2, h * 2); }
+function stamp(ctx, c, K, o, dir) {
+  const h = c.e * K.u; let r = K.fixed || dir == null ? 0 : o.f - dir * TAU / ND; r -= Math.round(r / TAU) * TAU;
+  if (Math.abs(r) < 0.01) { ctx.drawImage(c, o.x - h, o.y - h, h * 2, h * 2); return; }
+  ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(r); ctx.drawImage(c, -h, -h, h * 2, h * 2); ctx.restore();
+}
 function enter(ctx, K, o) { const phi = K.fixed ? 0 : o.f + Math.PI / 2; ctx.save(); ctx.translate(o.x, o.y); ctx.scale(K.u, K.u); ctx.rotate(phi); return local(SUN, phi); }
 
 export function drawShadow(ctx, kind, o) {
   const { K, live, pose, kq, dir } = plan(kind, o), a = ctx.globalAlpha;
   ctx.globalAlpha = a * 0.55;
   if (live) { const S = enter(ctx, K, o); ctx.fillStyle = '#070606'; shadowShape(ctx, K.sil(pose), S, SHADOW); ctx.restore(); }
-  else stamp(ctx, sprite(kind, K, 's', dir, pose, kq, o), K, o);
+  else stamp(ctx, sprite(kind, K, 's', dir, pose, kq, o), K, o, dir);
   ctx.globalAlpha = a;
 }
 export function drawBody(ctx, kind, o) {
   const { K, k, live, hq, pose, kq, dir } = plan(kind, o);
   if (live) { const S = enter(ctx, K, o); bodyShape(ctx, K, pose, S, 2, o); flashes(ctx, K, pose, o, false); ctx.restore(); return; }
-  stamp(ctx, sprite(kind, K, 'b', dir, pose, kq, hq ? { ...o, hurtQ: hq } : o), K, o);
+  stamp(ctx, sprite(kind, K, 'b', dir, pose, kq, hq ? { ...o, hurtQ: hq } : o), K, o, dir);
   if (o.firing && !K.noFlash && pose.kLive.some(v => v > 0.05)) { enter(ctx, K, o); flashes(ctx, K, pose, o, k < 0.5); ctx.restore(); }
   if (hq && K.plates && !K.fixed) {      // a hurt mech throws sparks; a badly hurt one trails smoke
     const c = (o.t || 0) * 1.7 + (o.seed || 0) * 0.37, r = rng(Math.floor(c) + 11), z = K.e * K.u;
@@ -693,7 +700,7 @@ export function drawBody(ctx, kind, o) {
 // What is left where an individual fell. `o` as for drawBody; `age` in seconds (optional) makes a fresh mech wreck smoke.
 export function drawWreck(ctx, kind, o) {
   const K = KINDS[kind], k = (o.px || 4) * K.u, kq = Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir = K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND;
-  stamp(ctx, sprite(kind, K, 'w', dir, poseOf(K, { ...o, t: 0, seed: 0, moving: false, firing: false }, true), kq, o), K, o);
+  stamp(ctx, sprite(kind, K, 'w', dir, poseOf(K, { ...o, t: 0, seed: 0, moving: false, firing: false }, true), kq, o), K, o, dir);
   if (K.plates && o.age != null && o.age < 12) drawSmoke(ctx, o.x, o.y, { t: o.t, seed: o.seed, size: K.e * K.u * 0.4, fade: 1 - o.age / 12 });
 }
 // Where this individual's guns end, on the map, so shots can leave the muzzle: [{ x, y, a, c }] with `a` the way
