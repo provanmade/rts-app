@@ -7,7 +7,7 @@ import {
 import { createSwarm } from './swarm.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'refit test 2';
+const BUILD = 'refit test 3';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -666,7 +666,7 @@ function drawUnit(u, x, y, f, now) {
   ctx.fillStyle = '#7ddc7d'; ctx.fillRect(bx, by + 1.3, bw * hpPct, 1);
   // gold plus: hurt, at a station of yours, and a refit would go through
   if (u.side === HUMAN && worthRefit(u)) {
-    const px = bx + bw + 2.4, py = by + 1.15, k = 1.5 + 0.2 * Math.sin(now / 260);
+    const px = x, py = by - 2.9, k = 1.5 + 0.2 * Math.sin(now / 260);
     ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.beginPath(); ctx.arc(px, py, 2.1, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 0.7;
     ctx.beginPath(); ctx.moveTo(px - k, py); ctx.lineTo(px + k, py); ctx.moveTo(px, py - k); ctx.lineTo(px, py + k); ctx.stroke();
