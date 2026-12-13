@@ -113,39 +113,41 @@ function buildLine(p) {
   P.push({ name: 'pack', pts: box(hx, 20 + hy, 22, 11, 3) });
   return { P, sensor: [hx - 3.5, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
 }
-// Siege: a self-propelled gun on four jointed legs. Each leg is a real chain: hull mount, upper arm,
-// knee, lower arm, foot, with a hydraulic ram. Set up (d = 1) the legs reach out and the feet turn
-// into broad spades, and the barrel runs out to twice its length.
+// Siege: a self-propelled gun on tracks. Set up (d = 1), four stabilising legs swing out from the ends
+// of the hull and plant broad spades, and the barrel runs out to twice its length.
 const ROD = ['#aab0b6', '#565b60'], BRASS = ['#b89a54', '#6e5a2c'];
 const place = (pts, x, y, a) => { const c = Math.cos(a), s = Math.sin(a); return pts.map(q => [x + q[0] * c - q[1] * s, y + q[0] * s + q[1] * c]); };
 const strut = (x1, y1, x2, y2, w) => { const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2; return [[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]]; };
-function buildSiege(p) {
-  const d = p.d, walking = p.moving && d < 0.05, stride = walking ? Math.sin(p.w) * 7 : 0, hy = walking ? Math.sin(p.w * 2) * 0.8 : 0, k = p.k[0], P = [];
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const st = stride * sx * sy;
-    const mx = sx * 15, my = sy * 18 + hy, kx = sx * (27 + 5 * d), ky = sy * (22 + 9 * d) + st * 0.5, fx = sx * (31 + 13 * d), fy = sy * (27 + 19 * d) + st;
-    P.push({ name: 'foot', pts: place(box(0, 0, 12 + 3 * d, 15 + 9 * d, 3), fx, fy, Math.atan2(fy - ky, fx - kx)), low: true });
-    P.push({ name: 'leg', pts: strut(kx, ky, fx, fy, 6.5), low: true, cut: 0.5 });
-    P.push({ name: 'rod', tone: ROD, pts: strut(sx * 9, sy * 25 + hy, kx, ky, 2.8), low: true, cut: 0.4 });
-    P.push({ name: 'pack', pts: strut(mx, my, kx, ky, 9), h: 0.6, cut: 0.55 });
-    P.push({ name: 'head', pts: oval(kx, ky, 5.2, 5.2, 8), h: 0.6, cut: 0.5 });
+const TRACK = ['#43474b', '#16181a'];
+function buildSiege(p) {      // tracked; the four stabilising legs stay folded against the hull until it sets up
+  const d = p.d, k = p.k[0], P = [], run = p.moving && d < 0.05, tread = run ? 4 - frac(p.w / TAU * 3) * 4 : 0, hy = 0;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {      // stabilisers: folded across the ends when travelling, swung out and planted when set up
+    const mx = sx * 11, my = sy * 31, fx = sx * (5 + 35 * d), fy = sy * (35.5 + 11 * d);
+    const kx = mx + (fx - mx) * 0.55, ky = my + (fy - my) * 0.55;
+    P.push({ name: 'foot', pts: place(box(0, 0, 5 + 8 * d, 9 + 13 * d, 2.5), fx, fy, Math.atan2(fy - my, fx - mx)), low: true });
+    P.push({ name: 'leg', pts: strut(mx, my, fx, fy, 5.5), low: true, cut: 0.5 });
+    if (d > 0.15) P.push({ name: 'rod', tone: ROD, pts: strut(sx * 4, sy * 30, kx, ky, 2.6), low: true, cut: 0.4 });
+    P.push({ name: 'head', pts: oval(mx, my, 4.2, 4.2, 8), h: 0.5, cut: 0.5 });
   }
-  const L = 34 + 36 * d, by = -16 + hy + k * 8;
+  for (const sx of [-1, 1]) {
+    P.push({ name: 'foot', tone: TRACK, pts: box(sx * 20.5, 0, 12, 62, 3), low: true, tread, cut: 0.9 });      // track
+    P.push({ name: 'thigh', pts: box(sx * 20.5, 2, 13, 34, 2.5), band: [5, 4.5], paint: true, cut: 0.6 });      // track guard
+  }
+  const L = 34 + 36 * d, by = -16 + k * 8;
   P.push({ name: 'barrel', pts: box(0, by - L / 2, 6, L, 1.5) });
   P.push({ name: 'barrel', pts: box(0, by - L * 0.2, 9.5, L * 0.4, 2), cut: 0.55 });
   P.push({ name: 'head', pts: box(0, by - L * 0.62, 11, 9, 3) });      // fume extractor
   P.push({ name: 'head', pts: box(0, by - L + 8, 12, 4.5, 1.5) });      // muzzle brake, two baffles
   P.push({ name: 'head', pts: box(0, by - L + 1.5, 13.5, 5, 2) });
-  for (const sx of [-1, 1]) P.push({ name: 'rod', tone: ROD, pts: box(sx * 7.5, -25 + hy + k * 2, 3.4, 16, 1), cut: 0.4 });      // recoil cylinders
-  for (const sx of [-1, 1]) P.push({ name: 'thigh', pts: box(sx * 23, 4 + hy, 9, 30, 3), band: [6, 4.5], paint: true });
-  P.push({ name: 'hull', pts: [[-13, -28], [13, -28], [19, -18], [19, 22], [13, 30], [-13, 30], [-19, 22], [-19, -18]].map(q => [q[0], q[1] + hy]), bandB: [13, 4] });
-  P.push({ name: 'pack', pts: box(0, 21.5 + hy, 26, 11, 2), cut: 0.8 });      // engine deck
-  for (const i of [-1, 0, 1]) P.push({ name: 'shell', tone: BRASS, pts: oval(i * 7, 21.5 + hy, 2.8, 2.8, 6), cut: 0.5 });      // ready rounds
-  P.push({ name: 'pod', pts: [[-9, -22], [9, -22], [14, -12], [14, 6], [9, 12], [-9, 12], [-14, 6], [-14, -12]].map(q => [q[0], q[1] + hy + k * 2]), paint: true, cut: 0.62 });      // turret
-  P.push({ name: 'head', pts: box(0, -21 + hy + k * 3, 14, 8, 2) });      // mantlet
-  P.push({ name: 'head', pts: oval(-6, 2 + hy + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
-  P.push({ name: 'leg', pts: box(6.5, -3 + hy + k * 2, 6, 7, 1) });      // sight
-  return { P, sensor: [4.3, hy - 4 + k * 2, 4.4, 1.6], lights: [[-17, hy + 9, 6, 2.2], [11, hy + 9, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
+  for (const sx of [-1, 1]) P.push({ name: 'rod', tone: ROD, pts: box(sx * 7.5, -25 + k * 2, 3.4, 16, 1), cut: 0.4 });      // recoil cylinders
+  P.push({ name: 'hull', pts: [[-11, -30], [11, -30], [15, -24], [15, 26], [11, 32], [-11, 32], [-15, 26], [-15, -24]], bandB: [13, 4] });
+  P.push({ name: 'pack', pts: box(0, 23, 24, 11, 2), cut: 0.8 });      // engine deck
+  for (const i of [-1, 0, 1]) P.push({ name: 'shell', tone: BRASS, pts: oval(i * 7, 23, 2.8, 2.8, 6), cut: 0.5 });      // ready rounds
+  P.push({ name: 'pod', pts: [[-9, -22], [9, -22], [13.5, -12], [13.5, 6], [9, 12], [-9, 12], [-13.5, 6], [-13.5, -12]].map(q => [q[0], q[1] + k * 2]), paint: true, cut: 0.62 });      // turret
+  P.push({ name: 'head', pts: box(0, -21 + k * 3, 14, 8, 2) });      // mantlet
+  P.push({ name: 'head', pts: oval(-6, 2 + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
+  P.push({ name: 'leg', pts: box(6.5, -3 + k * 2, 6, 7, 1) });      // sight
+  return { P, sensor: [4.3, -4 + k * 2, 4.4, 1.6], lights: [[-13, 11, 6, 2.2], [7, 11, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
 }
 // Flanker: narrow, long-legged, built to run. Big stride, slim arrowhead hull, tail fin.
 function buildFlanker(p) {
@@ -175,6 +177,9 @@ function drawPlates(g, B, S, det, o) {
     const gr = g.createLinearGradient(cx + S[0] * rad, cy + S[1] * rad, cx - S[0] * rad, cy - S[1] * rad); gr.addColorStop(0, hi); gr.addColorStop(1, lo);
     path(g, p.pts); g.fillStyle = gr; g.fill();
     g.save(); g.clip();
+    if (p.tread != null) {      // track links, which run along the track as it drives
+      for (const [c, w, o] of [['rgba(0,0,0,.6)', det === 0 ? 1.6 : 1.1, 0], ['rgba(255,255,255,.13)', 0.5, 0.9]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let y = y0 - 4 + p.tread + o; y < y1; y += 4) { g.moveTo(x0, y); g.lineTo(x1, y); } g.stroke(); }
+    }
     // team marks
     const band = p.band ? [y0 + p.band[0], p.band[1]] : p.bandB ? [y1 - p.bandB[0], p.bandB[1]] : null;
     if (painted && det >= 1) { g.fillStyle = 'rgba(210,225,235,.13)'; g.fillRect(x0, y0, (x1 - x0) * 0.55, (y1 - y0) * 0.5); }      // sun-bleached patch
