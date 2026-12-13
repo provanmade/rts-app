@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures the full game (big map, stations, supplies) with stand-in players.
-// Usage: node scripts/game.mjs [battles]
-import { createGame, step, strength, battalions, whyNotBuild, whyNotResearch, whyNotRefit, TYPES, TICK_HZ, POST_KINDS, MAX_BATTALIONS, TECH } from '../public/game/sim.mjs';
+// Usage: node scripts/game.mjs [battles] [player name starts with, or ''] [map]
+import { createGame, step, strength, battalions, whyNotBuild, whyNotResearch, whyNotRefit, walkDistance, TYPES, TICK_HZ, POST_KINDS, MAX_BATTALIONS, TECH } from '../public/game/sim.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
 import { pusher } from './nest.mjs';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,8 @@ const idle = () => () => [];
 
 // "Planner": takes the stations one by one, nearest first, spends everything it
 // earns (battalions up to the limit, then research), refits at a station when
-// hurt, and goes for the nest once it holds every station.
+// hurt, and goes for the nest once it holds every station. It calls
+// its flankers back when creatures come near its landing site.
 export function planner(side, { economy = true } = {}) {
   return function think(s) {
     if (s.tick % 20 !== 0) return [];
@@ -31,12 +32,32 @@ export function planner(side, { economy = true } = {}) {
       for (const u of mine) if (u.hp < 0.7 * TYPES[u.type].models * TYPES[u.type].hpPer && !whyNotRefit(s, u)) out.push({ side, kind: 'refit', unit: u.id });
     }
 
-    const goal = s.posts.find(p => p.owner !== side) || nest;
     const cx = mine.reduce((n, u) => n + u.x, 0) / mine.length, cy = mine.reduce((n, u) => n + u.y, 0) / mine.length;
+    // The landing site first if it is lost, otherwise whichever station is the shortest walk away.
+    const open = s.posts.filter(p => p.owner !== side).map(p => [p.home === side ? -1 : walkDistance(s, { x: cx, y: cy }, p), p]).sort((a, b) => a[0] - b[0]);
+    const goal = open.length ? open[0][1] : nest;
+    const guns = mine.filter(u => u.type === 'siege');
     const gd = Math.hypot(goal.x - cx, goal.y - cy) || 1, bx = (cx - goal.x) / gd, by = (cy - goal.y) / gd;      // unit vector from the goal back toward us
     const isNest = goal === nest;
     let li = 0, si = 0, fi = 0;
+    const homePost = s.posts.find(p => p.home === side);
+    const guard = null;      // the landing site has its own guns; nobody is left behind
+    const threat = homePost && (homePost.owner !== side || s.units.some(u => u.alive && u.side !== side && TYPES[u.type].dps && Math.hypot(u.x - homePost.x, u.y - homePost.y) < 45));
     for (const u of mine) {
+      if (homePost && (u === guard || (threat && u.type === 'flanker'))) {
+        const hx = homePost.x + (u === guard ? 0 : u.id % 2 ? 9 : -9), hy = homePost.y - (u === guard ? 6 : 0);
+        const going = u.pending || (u.order && Math.hypot(u.order.x - hx, u.order.y - hy) < 2);
+        if (!going && Math.hypot(u.x - hx, u.y - hy) > 4 && u.target < 0) out.push({ side, unit: u.id, kind: 'advance', x: hx, y: hy });
+        continue;
+      }
+      // Keep the army together: anything that has run more than 40 ahead of the guns goes back to them.
+      if (u.type !== 'siege' && guns.length && !u.pending && u.target < 0) {
+        const g = guns.reduce((a, b) => (Math.hypot(a.x - u.x, a.y - u.y) < Math.hypot(b.x - u.x, b.y - u.y) ? a : b));
+        if (Math.hypot(g.x - u.x, g.y - u.y) > 40 && walkDistance(s, u, goal) < walkDistance(s, g, goal)) {
+          if (!(u.order && Math.hypot(u.order.x - g.x, u.order.y - g.y) < 20)) out.push({ side, unit: u.id, kind: 'advance', x: g.x + (u.id % 3 - 1) * 10, y: g.y + (u.id % 2 ? 8 : -8) });
+          continue;
+        }
+      }
       if (u.pending || u.order || u.target >= 0) continue;
       const side2 = (n) => ((n % 2) ? 1 : -1) * (6 + 7 * Math.floor(n / 2));
       let back, across;
@@ -51,8 +72,8 @@ export function planner(side, { economy = true } = {}) {
   };
 }
 
-export function playGame(seed, player) {
-  const s = createGame({ seed });
+export function playGame(seed, player, map) {
+  const s = createGame({ seed, map });
   const human = player(0), swarm = createSwarm(1);
   let killed = 0, worst = 0;
   while (s.winner === null) {
@@ -64,16 +85,18 @@ export function playGame(seed, player) {
   const nest = s.units.find(u => TYPES[u.type].core);
   return {
     winner: s.winner, seconds: s.tick / TICK_HZ, kept: s.units.filter(u => u.alive && u.side === 0).length, strength: strength(s, 0),
-    nest: nest.hp / TYPES.nest.hpPer, killed, posts: s.posts.filter(p => p.owner === 0).length, worst,
+    nest: nest.hp / TYPES.nest.hpPer, killed, posts: s.posts.filter(p => p.owner === 0).length, of: s.posts.length, worst,
+    overrun: s.sides[0].away > 0,
   };
 }
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  const n = Number(process.argv[2]) || 20;
+  const n = Number(process.argv[2]) || 20, map = process.argv[4] || undefined;
+  console.log(`map: ${map || 'default'}`);
   const players = [['doing nothing', idle], ['rush the nest, ignore the stations', pusher], ['planner without spending', s => planner(s, { economy: false })], ['planner (takes stations, spends supplies)', planner]];
   for (const [name, p] of players.filter(q => !process.argv[3] || q[0].startsWith(process.argv[3]))) {
-    let w = 0, t = 0, kept = 0, nest = 0, killed = 0, posts = 0, worst = 0;
-    for (let seed = 1; seed <= n; seed++) { const r = playGame(seed, p); if (r.winner === 0) w++; t += r.seconds; kept += r.kept; nest += r.nest; killed += r.killed; posts += r.posts; worst = Math.max(worst, r.worst); }
-    console.log(`${name}: wins ${w} of ${n}, average ${(t / n / 60).toFixed(1)} min, ends with ${(kept / n).toFixed(1)} battalions and ${(posts / n).toFixed(1)} of 6 stations, nest left at ${(nest / n * 100).toFixed(0)}%, creatures killed ${(killed / n).toFixed(0)}, slowest step ${worst.toFixed(1)} ms`);
+    let w = 0, t = 0, kept = 0, nest = 0, killed = 0, posts = 0, worst = 0, of = 0, over = 0;
+    for (let seed = 1; seed <= n; seed++) { const r = playGame(seed, p, map); of = r.of; if (r.overrun) over++; if (r.winner === 0) w++; t += r.seconds; kept += r.kept; nest += r.nest; killed += r.killed; posts += r.posts; worst = Math.max(worst, r.worst); }
+    console.log(`${name}: wins ${w} of ${n}, average ${(t / n / 60).toFixed(1)} min, ends with ${(kept / n).toFixed(1)} battalions and ${(posts / n).toFixed(1)} of ${of} stations, landing site overrun in ${over}, nest left at ${(nest / n * 100).toFixed(0)}%, creatures killed ${(killed / n).toFixed(0)}, slowest step ${worst.toFixed(1)} ms`);
   }
 }

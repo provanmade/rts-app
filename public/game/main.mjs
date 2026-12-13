@@ -1,12 +1,12 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
-  createGame, step, TYPES, TICK_HZ, DT, GAME_MAP, aliveModels, rangeOf, strength, angDiff, maxShield,
+  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, aliveModels, rangeOf, strength, angDiff, maxShield,
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'economy test 7';
+const BUILD = 'terrain test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -17,8 +17,13 @@ const scrollWords = () => (scrollMode === 'one'
   ? { map: 'Drag to scroll, pinch to zoom', box: 'To box-select, hold a finger down, then drag.', hint: 'Drag to scroll the map, pinch to zoom. Hold, then drag, to box-select.', label: 'one finger' }
   : { map: 'Two fingers scroll, a pinch zooms', box: 'Drag across the ground to box-select.', hint: 'Two fingers scroll the map, a pinch zooms. Drag on the ground to box-select.', label: 'two fingers' });
 const scrollButton = () => `<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button>`;
+// Which map to play; kept on the device like the scrolling choice.
+let mapName = DEFAULT_MAP;
+try { const v = localStorage.getItem('rts.map'); if (MAPS[v]) mapName = v; } catch {}
+const mapButton = () => `<button id="mapOpt" class="opt">Map: <b>${MAPS[mapName].name}</b> · change<br><span>${MAPS[mapName].blurb}</span></button>`;
 function wireCard(redraw) {
   $('go').onclick = newBattle;
+  $('mapOpt').onclick = () => { const names = Object.keys(MAPS); mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
 }
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
@@ -34,7 +39,7 @@ const INFO = {
   nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
 const POST_INFO = {
-  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 supplies a second.',
+  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 a second. Its guns fire on creatures that come close, but a big raid needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
   foundry: 'A forward base: builds and refits battalions right here. Pays 0.5 a second.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
@@ -53,12 +58,12 @@ const stage = $('stage');
 let battle, ai, phase = 'intro', paused = false;
 let sel = [], inspected = null, drag = null, press = null, march = false, lastTap = { id: -1, t: 0 };
 let outbox = [], effects = [], wrecks = [], lastAlert = {}, kills = 0;
-let MAP = GAME_MAP, panelPost = null, alerts = new Map(), lastHtml = '';
+let MAP = MAPS[mapName], panelPost = null, alerts = new Map(), lastHtml = '';
 // The camera: `sc` screen pixels per map unit, centred on (cx, cy).
 let view = { sc: 0, cx: MAP.w / 2, cy: MAP.h / 2, dpr: 1, w: 1, h: 1, base: 1, min: 1, max: 1 };
 const touches = new Map();
 let gesture = null, swallow = false, mmDrag = false;
-let acc = 0, last = performance.now(), alpha = 1, frameNo = 0;
+let acc = 0, last = performance.now(), alpha = 1, frameNo = 0, raidSeen = 0;
 
 // ---------- layout ----------
 function resize() {
@@ -89,7 +94,7 @@ const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.cli
 const worldOf = l => ({ x: (l.x - view.w / 2) / view.sc + view.cx, y: (l.y - view.h / 2) / view.sc + view.cy });
 const screenOf = p => ({ x: (p.x - view.cx) * view.sc + view.w / 2, y: (p.y - view.cy) * view.sc + view.h / 2 });
 // The mini-map sits in the top right corner of the battlefield.
-function miniRect() { const h = 108, w = h * MAP.w / MAP.h; return { x: view.w - w - 6, y: 6, w, h, k: h / MAP.h }; }
+function miniRect() { const h = 124, w = h * MAP.w / MAP.h; return { x: view.w - w - 6, y: 6, w, h, k: h / MAP.h }; }
 function lookFromMini(l) { const r = miniRect(); lookAt((l.x - r.x) / r.k, (l.y - r.y) / r.k); }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
@@ -100,7 +105,8 @@ const toWorld = e => worldOf(local(e));
 // ---------- game flow ----------
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1 });
+  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName });
+  raidSeen = 0;
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
   resize(); view.sc = view.base; lookAt(home.x, home.y - 22);
@@ -120,12 +126,14 @@ const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 function showIntro() {
   $('card').innerHTML = `
     <h1>Take the nest</h1>
-    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, or after 20 minutes.</p>
+    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it; its guns hold off a small raid, not a big one.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
+    <p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
     <button id="go">Start</button>
+    ${mapButton()}
     ${scrollButton()}
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
@@ -138,15 +146,17 @@ function showResult() {
   const mine = battle.units.filter(u => u.side === HUMAN);
   const kept = mine.filter(u => u.alive).length;
   const nest = nestOf(), nestPct = Math.round(100 * nest.hp / TYPES[nest.type].hpPer);
-  const why = w === HUMAN ? 'The nest is destroyed.' : kept === 0 ? 'Every battalion was lost.' : 'Time ran out with the nest still standing.';
+  const why = w === HUMAN ? 'The nest is destroyed.' : battle.sides[HUMAN].away >= HOME_GRACE * TICK_HZ ? 'The creatures held your landing site too long.' : kept === 0 ? 'Every battalion was lost.' : 'Time ran out with the nest still standing.';
   $('card').innerHTML = `
     <h1>${title}</h1>
     <p>${why} The battle lasted ${clock(battle.tick)}.</p>
     <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
+    ${mapButton()}
     ${scrollButton()}
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
+  $('danger').style.display = 'none'; $('danger').textContent = '';
   wireCard(showResult);
 }
 
@@ -187,7 +197,7 @@ function postPanel(p) {
   const close = btn('close', '', 'Close', 'back', 'none');
   if (p.owner !== HUMAN) {
     const who = p.owner < 0 ? 'Nobody holds it.' : 'Held by the creatures, and feeding the nest.';
-    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
+    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no creatures near to take it.</div>`;
   }
   if (K.builds) {
     const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
@@ -373,7 +383,7 @@ function issue(w, forceMarch = false) {
     const k = Math.min(1, 20 / far);
     const kind = march || forceMarch ? 'move' : 'advance';
     for (const u of us) {
-      const x = Math.max(0, Math.min(MAP.w, w.x + (u.x - cx) * k)), y = Math.max(0, Math.min(MAP.h, w.y + (u.y - cy) * k));
+      const { x, y } = freePoint(battle, { x: Math.max(0, Math.min(MAP.w, w.x + (u.x - cx) * k)), y: Math.max(0, Math.min(MAP.h, w.y + (u.y - cy) * k)) });
       outbox.push({ side: HUMAN, unit: u.id, kind, x, y });
       effects.push({ kind: kind === 'move' ? 'march' : 'go', x, y, t: performance.now() });
     }
@@ -472,9 +482,20 @@ canvas.addEventListener('pointercancel', endPointer);
 
 // ---------- simulation tick ----------
 function tick() {
-  const orders = outbox.splice(0).concat(ai(battle));
-  step(battle, orders);
+  const theirs = ai(battle);
+  step(battle, outbox.splice(0).concat(theirs));
   const now = performance.now();
+  const home = battle.posts.find(p => p.home === HUMAN);
+  if (home) {
+    if (theirs.raid === home.id) { toast('A raid is heading for your landing site', 4200); ping('raid', home.x, home.y, '#ffe08a'); }
+    // The landing site in danger is the one alert that stays on screen until it is dealt with.
+    const away = battle.sides[HUMAN].away, d = $('danger');
+    let msg = '';
+    if (away > 0) msg = `Landing site lost. Retake it within ${Math.max(0, Math.ceil(HOME_GRACE - away / TICK_HZ))} s or the battle is over.`;
+    else if (home.by === FOE && home.prog > 0) msg = `Creatures are taking your landing site: ${Math.round(home.prog * 100)}%`;
+    if (msg) { if (battle.tick % 20 === 0) ping('home', home.x, home.y, '#ff5a4d'); }
+    if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
+  }
   for (const ev of battle.events) {
     if (ev.type === 'down') {
       effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side });
@@ -635,6 +656,18 @@ function draw(now) {
     ctx.fillText('high ground', r.x, r.y + 1);
   }
 
+  // rifts: black cracks with a lit rim
+  ctx.lineCap = 'round';
+  for (const pass of [0, 1]) for (const f of battle.rifts) {
+    ctx.strokeStyle = pass ? '#0a0706' : '#7a5340'; ctx.lineWidth = f.r * 2 + (pass ? 0 : 1.4);
+    ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2 + 0.01, f.y2); ctx.stroke();
+  }
+  for (const f of battle.rifts) {
+    ctx.strokeStyle = '#2a1a14'; ctx.lineWidth = Math.max(0.6, f.r * 0.35);
+    ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2 + 0.01, f.y2); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
     const K = POST_KINDS[p.kind], col = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
@@ -654,6 +687,15 @@ function draw(now) {
     else ctx.rect(p.x - 4, p.y - 4, 8, 8);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2); ctx.fill();
+    if (p.aim) {
+      // the landing site's guns firing
+      ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 0.5; ctx.globalAlpha = 0.5 + 0.5 * ((frameNo >> 1) & 1);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.aim.x, p.aim.y); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (POST_KINDS[p.kind].guns && p.owner === p.home && panelPost === p.id) {
+      ctx.setLineDash([2, 2]); ctx.lineWidth = 0.35; ctx.strokeStyle = col; ctx.globalAlpha = 0.7;
+      ctx.beginPath(); ctx.arc(p.x, p.y, POST_KINDS[p.kind].guns.range, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
     if (p.build) {
       // building: a gold ring closes around the building as the battalion nears completion
       const k = 1 - (p.build.ticks - alpha) / (BUILD_TIME * TICK_HZ);
@@ -802,7 +844,7 @@ function draw(now) {
   // short-lived effects
   effects = effects.filter(e => now - e.t < 700);
   for (const e of effects) {
-    const k = (now - e.t) / 700;
+    const k = clamp((now - e.t) / 700, 0, 1);
     ctx.globalAlpha = 1 - k;
     if (e.kind === 'pop') {
       ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(e.x, e.y, 0.8 + k * 3, 0, Math.PI * 2); ctx.fill();
@@ -839,6 +881,11 @@ function drawOverlay(now) {
 
   ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
   const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
+  ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
+  for (const f of battle.rifts) { ctx.lineWidth = Math.max(2, f.r * 2 * mr.k); ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
+  ctx.strokeStyle = '#8a6048'; ctx.lineWidth = 1.2;
+  for (const f of battle.rifts) { ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
+  ctx.lineCap = 'butt';
   for (const p of battle.posts) {
     ctx.fillStyle = p.owner < 0 ? NEUTRAL : COLORS[p.owner];
     ctx.fillRect(mx(p) - 3, my(p) - 3, 6, 6);
@@ -851,7 +898,7 @@ function drawOverlay(now) {
     ctx.beginPath(); ctx.arc(mx(u), my(u), r, 0, Math.PI * 2); ctx.fill();
   }
   for (const a of alerts.values()) {
-    const k = ((now - a.t) % 700) / 700;
+    const k = (Math.max(0, now - a.t) % 700) / 700;
     ctx.strokeStyle = a.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(mx(a), my(a), 2 + k * 7, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
   }

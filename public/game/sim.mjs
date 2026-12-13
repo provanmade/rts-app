@@ -40,10 +40,11 @@ export const SPAWN_CAP = 80;            // a nest stops producing while its side
 export const NEST_TIME_CAP = 12 * 60;   // an attack on a nest fails if the nest still stands after this long
 
 // ---- the economy (only in battles that have stations; see createGame)
-export const GAME_MAP = { w: 200, h: 320 };
-export const GAME_TIME_CAP = 20 * 60;
-export const GAME_SPAWN_CAP = 120;
+export const GAME_MAP = { w: 200, h: 320 };      // the size of the small map; tests build their own battles on it
 export const START_SUPPLIES = 100;
+export const HOME_GRACE = 45;           // a side whose landing site is in enemy hands this long has lost
+export const RIFT_CELL = 4;             // route-finding works on squares this big
+export const RIFT_CLEAR = 7;            // and keeps battalion centres this far from a rift's edge
 export const POST_RADIUS = 12;          // stand inside this to capture a station
 export const CAPTURE_TIME = 8;          // seconds alone on a station before it changes hands
 export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
@@ -55,7 +56,8 @@ export const REFIT_PRICE = 0.6;         // refitting costs this share of a new b
 export const COST = { line: 180, siege: 240, flanker: 140 };
 // What each kind of station gives the side that holds it. `income` is supplies per second.
 export const POST_KINDS = {
-  base: { name: 'Landing site', income: 1.5, builds: true },
+  // The landing site defends itself while its first owner holds it: `guns` hit the nearest enemy in range.
+  base: { name: 'Landing site', income: 1.5, builds: true, capture: 12, guns: { range: 26, dps: 60 } },
   pump: { name: 'Extractor', income: 2 },
   foundry: { name: 'Foundry', income: 0.5, builds: true },
   lab: { name: 'Lab', income: 0.5, research: true },
@@ -190,49 +192,104 @@ export function createNestBattle({ seed = 1 } = {}) {
   return createBattle({ seed, armies: [DEFAULT_ARMY, NEST_ARMY], timeCap: NEST_TIME_CAP });
 }
 
-// The game proper: a map four screens big, your landing site at the bottom, the
-// nest at the top, and five old terraforming stations in between. Stations pay
-// supplies to whoever holds them; the creatures hold them all at the start, and
-// every one they hold keeps the nest producing faster.
-const GAME_POSTS = [
-  { kind: 'base', x: 100, y: 292, owner: 0 },
-  { kind: 'pump', x: 45, y: 228, owner: 1 },
-  { kind: 'lab', x: 156, y: 214, owner: 1 },
-  { kind: 'foundry', x: 100, y: 158, owner: 1 },
-  { kind: 'pump', x: 40, y: 104, owner: 1 },
-  { kind: 'pump', x: 162, y: 96, owner: 1 },
-];
-const GAME_MECHS = [
-  { type: 'line', x: 85, y: 268 }, { type: 'line', x: 115, y: 268 },
-  { type: 'siege', x: 88, y: 284 }, { type: 'siege', x: 112, y: 284 },
-  { type: 'flanker', x: 64, y: 278 }, { type: 'flanker', x: 136, y: 278 },
-];
-const GAME_CREATURES = [
-  { type: 'nest', x: 100, y: 24 },
-  { type: 'grazer', x: 80, y: 45 }, { type: 'grazer', x: 100, y: 49 }, { type: 'grazer', x: 120, y: 45 },
-  { type: 'tender', x: 90, y: 39 }, { type: 'hauler', x: 110, y: 39 }, { type: 'grazer', x: 100, y: 37 },
-  // garrisons
-  { type: 'grazer', x: 45, y: 228 }, { type: 'grazer', x: 156, y: 214 },
-  { type: 'grazer', x: 100, y: 160 }, { type: 'tender', x: 100, y: 150 },
-  { type: 'grazer', x: 40, y: 106 }, { type: 'hauler', x: 40, y: 96 },
-  { type: 'grazer', x: 162, y: 98 }, { type: 'hauler', x: 162, y: 88 },
-];
-const GAME_RIDGES = [{ x: 70, y: 196, r: 13 }, { x: 138, y: 168, r: 12 }, { x: 62, y: 142, r: 12 }, { x: 128, y: 82, r: 13 }, { x: 100, y: 246, r: 11 }];
+// The game proper. Every map has your landing site at the bottom, the nest at
+// the top, and old terraforming stations in between. Stations pay supplies to
+// whoever holds them; the creatures hold them all at the start, and every one
+// they hold keeps the nest producing faster.
+//  - `ridges` are high ground (round patches): more range, some cover.
+//  - `rifts` are cracks in the ground nobody can cross: a line from x1,y1 to
+//    x2,y2 and everything within `r` of it. Shots pass over them.
+export const MAPS = {
+  rift: {
+    name: 'Rift country', blurb: 'Large. Rifts split the ground into lanes and gates.',
+    w: 280, h: 460, timeCap: 20 * 60, spawnCap: 130,
+    posts: [
+      { kind: 'base', x: 140, y: 428, owner: 0 },
+      { kind: 'pump', x: 56, y: 318, owner: 1 },
+      { kind: 'lab', x: 226, y: 312, owner: 1 },
+      { kind: 'foundry', x: 140, y: 222, owner: 1 },
+      { kind: 'pump', x: 44, y: 150, owner: 1 },
+      { kind: 'pump', x: 238, y: 142, owner: 1 },
+      { kind: 'pump', x: 140, y: 130, owner: 1 },
+      { kind: 'pump', x: 244, y: 56, owner: 1 },
+    ],
+    mechs: [
+      { type: 'line', x: 124, y: 402 }, { type: 'line', x: 156, y: 402 },
+      { type: 'siege', x: 128, y: 418 }, { type: 'siege', x: 152, y: 418 },
+      { type: 'flanker', x: 102, y: 412 }, { type: 'flanker', x: 178, y: 412 },
+    ],
+    creatures: [
+      { type: 'nest', x: 140, y: 28 },
+      { type: 'grazer', x: 118, y: 50 }, { type: 'grazer', x: 140, y: 54 }, { type: 'grazer', x: 162, y: 50 },
+      { type: 'tender', x: 128, y: 43 }, { type: 'hauler', x: 152, y: 43 }, { type: 'grazer', x: 140, y: 41 },
+      // garrisons
+      { type: 'grazer', x: 56, y: 318 }, { type: 'grazer', x: 226, y: 312 },
+      { type: 'hauler', x: 140, y: 224 }, { type: 'tender', x: 140, y: 212 },
+      { type: 'grazer', x: 44, y: 150 },
+      { type: 'hauler', x: 238, y: 144 }, { type: 'tender', x: 238, y: 132 },
+      { type: 'grazer', x: 140, y: 132 }, { type: 'tender', x: 140, y: 120 },
+      { type: 'hauler', x: 244, y: 56 },
+    ],
+    ridges: [{ x: 104, y: 266, r: 12 }, { x: 178, y: 262, r: 12 }, { x: 140, y: 186, r: 12 }, { x: 58, y: 108, r: 12 }, { x: 222, y: 100, r: 12 }, { x: 140, y: 350, r: 11 }],
+    rifts: [
+      { x1: 48, y1: 372, x2: 112, y2: 366, r: 5 }, { x1: 168, y1: 366, x2: 232, y2: 372, r: 5 },      // the wall in front of the landing site, with a gate
+      { x1: 140, y1: 330, x2: 140, y2: 262, r: 6 },                                                     // the spine
+      { x1: 0, y1: 268, x2: 88, y2: 238, r: 5 }, { x1: 196, y1: 236, x2: 252, y2: 262, r: 5 },
+      { x1: 70, y1: 188, x2: 112, y2: 170, r: 5 }, { x1: 168, y1: 170, x2: 210, y2: 188, r: 5 },
+      { x1: 80, y1: 128, x2: 82, y2: 76, r: 5 }, { x1: 200, y1: 76, x2: 198, y2: 128, r: 5 },          // three lanes to the nest
+      { x1: 124, y1: 98, x2: 156, y2: 98, r: 5 },
+    ],
+  },
+  landing: {
+    name: 'First landing', blurb: 'Smaller and open. No rifts.',
+    w: 200, h: 320, timeCap: 20 * 60, spawnCap: 120,
+    posts: [
+      { kind: 'base', x: 100, y: 292, owner: 0 },
+      { kind: 'pump', x: 45, y: 228, owner: 1 },
+      { kind: 'lab', x: 156, y: 214, owner: 1 },
+      { kind: 'foundry', x: 100, y: 158, owner: 1 },
+      { kind: 'pump', x: 40, y: 104, owner: 1 },
+      { kind: 'pump', x: 162, y: 96, owner: 1 },
+    ],
+    mechs: [
+      { type: 'line', x: 85, y: 268 }, { type: 'line', x: 115, y: 268 },
+      { type: 'siege', x: 88, y: 284 }, { type: 'siege', x: 112, y: 284 },
+      { type: 'flanker', x: 64, y: 278 }, { type: 'flanker', x: 136, y: 278 },
+    ],
+    creatures: [
+      { type: 'nest', x: 100, y: 24 },
+      { type: 'grazer', x: 80, y: 45 }, { type: 'grazer', x: 100, y: 49 }, { type: 'grazer', x: 120, y: 45 },
+      { type: 'tender', x: 90, y: 39 }, { type: 'hauler', x: 110, y: 39 }, { type: 'grazer', x: 100, y: 37 },
+      // garrisons
+      { type: 'grazer', x: 45, y: 228 }, { type: 'grazer', x: 156, y: 214 },
+      { type: 'grazer', x: 100, y: 160 }, { type: 'tender', x: 100, y: 150 },
+      { type: 'grazer', x: 40, y: 106 }, { type: 'hauler', x: 40, y: 96 },
+      { type: 'grazer', x: 162, y: 98 }, { type: 'hauler', x: 162, y: 88 },
+    ],
+    ridges: [{ x: 70, y: 196, r: 13 }, { x: 138, y: 168, r: 12 }, { x: 62, y: 142, r: 12 }, { x: 128, y: 82, r: 13 }, { x: 100, y: 246, r: 11 }],
+    rifts: [],
+  },
+};
+export const DEFAULT_MAP = 'rift';
 
-export function createGame({ seed = 1 } = {}) {
-  return createBattle({
-    seed, armies: [GAME_MECHS, GAME_CREATURES], timeCap: GAME_TIME_CAP, map: GAME_MAP, ridges: GAME_RIDGES,
-    posts: GAME_POSTS, supplies: START_SUPPLIES, spawnCap: GAME_SPAWN_CAP,
+export function createGame({ seed = 1, map = DEFAULT_MAP } = {}) {
+  const M = MAPS[map] || MAPS[DEFAULT_MAP];
+  const state = createBattle({
+    seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts,
+    posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap,
   });
+  state.mapName = MAPS[map] ? map : DEFAULT_MAP;
+  return state;
 }
 
-export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, posts = [], supplies = 0, spawnCap = 0 } = {}) {
+export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], posts = [], supplies = 0, spawnCap = 0 } = {}) {
   const state = {
     tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
     map: { w: map.w, h: map.h },
-    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, tech: { weapons: 0, shields: 0, engines: 0 } })),
+    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, tech: { weapons: 0, shields: 0, engines: 0 } })),
+    rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
-    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, by: -1, prog: 0, build: null })),
+    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null })),
     units: [],
   };
   const bottom = (armies && armies[0]) || DEFAULT_ARMY;
@@ -240,8 +297,185 @@ export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, 
   const top = (armies && armies[1]) || bottom.map(u => ({ type: u.type, x: MAP.w - u.x, y: MAP.h - u.y }));
   for (const u of bottom) state.units.push(makeUnit(state.units.length, 0, u.type, u.x, u.y, -Math.PI / 2));
   for (const u of top) state.units.push(makeUnit(state.units.length, 1, u.type, u.x, u.y, Math.PI / 2));
-  for (const sd of state.sides) sd.hasCore = state.units.some(u => u.side === sd.id && TYPES[u.type].core);
+  for (const sd of state.sides) {
+    sd.hasCore = state.units.some(u => u.side === sd.id && TYPES[u.type].core);
+    sd.hasHome = state.posts.some(p => p.home === sd.id);      // a landing site to lose
+  }
+  for (const u of state.units) clampTo(state, u, TYPES[u.type].radius);
   return state;
+}
+
+// ---- ground nobody can cross, and finding the way round it.
+// Nothing here is kept in the battle: the squares and the distance tables are
+// worked out from `state.rifts` when first needed and are the same every time,
+// so a copied or replayed battle behaves identically.
+function riftPoint(f, x, y) {      // the nearest point on a rift's centre line
+  const dx = f.x2 - f.x1, dy = f.y2 - f.y1, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((x - f.x1) * dx + (y - f.y1) * dy) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return { x: f.x1 + t * dx, y: f.y1 + t * dy };
+}
+export function inRift(state, p, extra = 0) {
+  for (const f of state.rifts) { const q = riftPoint(f, p.x, p.y); if (Math.hypot(p.x - q.x, p.y - q.y) < f.r + extra) return true; }
+  return false;
+}
+// Does the straight line from a to b cross a rift? (Melee creatures cannot reach across one.)
+export function riftBetween(state, a, b) {
+  if (!state.rifts.length) return false;
+  const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(d / 2));
+  for (let i = 1; i < n; i++) if (inRift(state, { x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n })) return true;
+  return false;
+}
+
+const NAVS = new WeakMap();
+function navOf(state) {
+  const rifts = state.rifts;
+  if (!rifts || !rifts.length) return null;
+  let nav = NAVS.get(rifts);
+  if (nav) return nav;
+  const cols = Math.ceil(state.map.w / RIFT_CELL), rows = Math.ceil(state.map.h / RIFT_CELL);
+  const blocked = new Uint8Array(cols * rows);
+  for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
+    const p = { x: (cx + 0.5) * RIFT_CELL, y: (cy + 0.5) * RIFT_CELL };
+    if (cx === 0 || cy === 0 || cx === cols - 1 || cy === rows - 1 || inRift(state, p, RIFT_CLEAR)) blocked[cy * cols + cx] = 1;
+  }
+  nav = { cols, rows, blocked, fields: new Map() };
+  NAVS.set(rifts, nav);
+  return nav;
+}
+const cellX = (nav, x) => Math.min(nav.cols - 1, Math.max(0, Math.floor(x / RIFT_CELL)));
+const cellY = (nav, y) => Math.min(nav.rows - 1, Math.max(0, Math.floor(y / RIFT_CELL)));
+// The open square nearest a point (its own, if that is open).
+function openCell(nav, x, y) {
+  const cx = cellX(nav, x), cy = cellY(nav, y);
+  if (!nav.blocked[cy * nav.cols + cx]) return cy * nav.cols + cx;
+  let best = -1, bd = Infinity;
+  for (let ring = 1; ring <= 12 && best < 0; ring++) {
+    for (let j = cy - ring; j <= cy + ring; j++) for (let i = cx - ring; i <= cx + ring; i++) {
+      if (i < 0 || j < 0 || i >= nav.cols || j >= nav.rows || nav.blocked[j * nav.cols + i]) continue;
+      const d = Math.hypot((i + 0.5) * RIFT_CELL - x, (j + 0.5) * RIFT_CELL - y);
+      if (d < bd) { bd = d; best = j * nav.cols + i; }
+    }
+  }
+  return best;
+}
+const cellMid = (nav, c) => ({ x: (c % nav.cols + 0.5) * RIFT_CELL, y: (Math.floor(c / nav.cols) + 0.5) * RIFT_CELL });
+// A point a battalion can stand on: the point itself, or the nearest open ground.
+export function freePoint(state, p) {
+  const nav = navOf(state);
+  if (!nav) return { x: p.x, y: p.y };
+  const cx = cellX(nav, p.x), cy = cellY(nav, p.y);
+  if (!nav.blocked[cy * nav.cols + cx] && !inRift(state, p, RIFT_CLEAR)) return { x: p.x, y: p.y };
+  const c = openCell(nav, p.x, p.y);
+  return c < 0 ? { x: p.x, y: p.y } : cellMid(nav, c);
+}
+const STEPS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+// Walking distance from every open square to one goal square.
+function fieldTo(nav, goal) {
+  let f = nav.fields.get(goal);
+  if (f) { nav.fields.delete(goal); nav.fields.set(goal, f); return f; }      // keep the most recently used
+  const { cols, rows, blocked } = nav;
+  f = new Float64Array(cols * rows).fill(Infinity);
+  // A binary heap kept in two flat arrays (distance, square): no garbage, which matters on a phone.
+  if (!nav.hd) { nav.hd = new Float64Array(cols * rows * 8 + 8); nav.hi = new Int32Array(cols * rows * 8 + 8); }
+  const hd = nav.hd, hi = nav.hi;
+  let n = 1;
+  hd[0] = 0; hi[0] = goal; f[goal] = 0;
+  while (n > 0) {
+    const d = hd[0], c = hi[0];
+    n--;
+    if (n > 0) {
+      const ld = hd[n], li = hi[n];
+      let i = 0;
+      for (;;) {
+        let k = 2 * i + 1;
+        if (k >= n) break;
+        if (k + 1 < n && hd[k + 1] < hd[k]) k++;
+        if (hd[k] >= ld) break;
+        hd[i] = hd[k]; hi[i] = hi[k]; i = k;
+      }
+      hd[i] = ld; hi[i] = li;
+    }
+    if (d > f[c]) continue;
+    const cx = c % cols, cy = (c - cx) / cols;
+    for (let s = 0; s < 8; s++) {
+      const sx = STEPS[s][0], sy = STEPS[s][1], nx = cx + sx, ny = cy + sy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const q = ny * cols + nx;
+      if (blocked[q] || (sx && sy && (blocked[cy * cols + nx] || blocked[ny * cols + cx]))) continue;      // no cutting corners
+      const nd = d + STEPS[s][2];
+      if (nd >= f[q]) continue;
+      f[q] = nd;
+      let i = n++;
+      while (i > 0) { const up = (i - 1) >> 1; if (hd[up] <= nd) break; hd[i] = hd[up]; hi[i] = hi[up]; i = up; }
+      hd[i] = nd; hi[i] = q;
+    }
+  }
+  nav.fields.set(goal, f);
+  if (nav.fields.size > 96) nav.fields.delete(nav.fields.keys().next().value);
+  return f;
+}
+// Can a battalion walk straight from a to b? Looks at every square the line passes through.
+function walkClear(nav, a, b) {
+  let cx = cellX(nav, a.x), cy = cellY(nav, a.y);
+  const ex = cellX(nav, b.x), ey = cellY(nav, b.y), dx = b.x - a.x, dy = b.y - a.y;
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+  let tx = dx ? ((cx + (dx > 0 ? 1 : 0)) * RIFT_CELL - a.x) / dx : Infinity, ty = dy ? ((cy + (dy > 0 ? 1 : 0)) * RIFT_CELL - a.y) / dy : Infinity;
+  const ax = dx ? RIFT_CELL / Math.abs(dx) : Infinity, ay = dy ? RIFT_CELL / Math.abs(dy) : Infinity;
+  for (let i = 0; i < 2000; i++) {
+    if (nav.blocked[cy * nav.cols + cx]) return false;
+    if (cx === ex && cy === ey) return true;
+    if (tx < ty) { tx += ax; cx += sx; } else { ty += ay; cy += sy; }
+    if (cx < 0 || cy < 0 || cx >= nav.cols || cy >= nav.rows) return false;
+  }
+  return false;
+}
+// Where to head right now to get from `from` to `dest`: straight there if nothing
+// is in the way, otherwise the furthest point along the shortest way round that
+// can be walked to in a straight line.
+export function waypoint(state, from, dest) {
+  const nav = navOf(state);
+  if (!nav) return dest;
+  const here = cellY(nav, from.y) * nav.cols + cellX(nav, from.x);
+  if (nav.blocked[here]) {      // pressed up against a rift or the map edge: step back onto open ground first
+    const c = openCell(nav, from.x, from.y);
+    return c < 0 ? dest : cellMid(nav, c);
+  }
+  if (walkClear(nav, from, dest)) return dest;
+  // The way round is worked out to the middle of the 8 × 8 block the goal is in (the last
+  // stretch is walked straight anyway), so a goal that moves a little does not mean new sums.
+  const B = RIFT_CELL * 2;
+  const goal = openCell(nav, (Math.floor(dest.x / B) + 0.5) * B, (Math.floor(dest.y / B) + 0.5) * B);
+  if (goal < 0) return dest;
+  const f = fieldTo(nav, goal);
+  if (f[here] === Infinity) return dest;
+  let c = here, best = null;
+  for (let i = 0; i < 60; i++) {
+    const cx = c % nav.cols, cy = (c - cx) / nav.cols;
+    let next = -1, nd = f[c];
+    for (const [sx, sy] of STEPS) {
+      const nx = cx + sx, ny = cy + sy;
+      if (nx < 0 || ny < 0 || nx >= nav.cols || ny >= nav.rows) continue;
+      const n = ny * nav.cols + nx;
+      if (nav.blocked[n] || (sx && sy && (nav.blocked[cy * nav.cols + nx] || nav.blocked[ny * nav.cols + cx]))) continue;
+      if (f[n] < nd) { nd = f[n]; next = n; }
+    }
+    if (next < 0) break;
+    c = next;
+    const p = cellMid(nav, c);
+    if (best && !walkClear(nav, from, p)) break;
+    best = p;
+  }
+  return best || dest;
+}
+// How far it is to walk from a to b (straight-line distance where there are no rifts).
+export function walkDistance(state, a, b) {
+  const nav = navOf(state);
+  if (!nav) return Math.hypot(a.x - b.x, a.y - b.y);
+  const g = openCell(nav, b.x, b.y), c = openCell(nav, a.x, a.y);
+  if (g < 0 || c < 0) return Math.hypot(a.x - b.x, a.y - b.y);
+  const d = fieldTo(nav, g)[c];
+  return d === Infinity ? Infinity : d * RIFT_CELL;
 }
 
 export function aliveModels(u) { let n = 0; for (const m of u.models) if (m.alive) n++; return n; }
@@ -350,13 +584,13 @@ function economy(state) {
     const n = here.filter(Boolean).length, who = here.indexOf(true);
     if (n === 1 && who !== p.owner) {
       if (p.by !== who) { p.by = who; p.prog = 0; }
-      p.prog += DT / CAPTURE_TIME;
+      p.prog += DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME);
       if (p.prog >= 1) {
         state.events.push({ type: 'captured', post: p.id, side: who, from: p.owner });
         p.owner = who; p.by = -1; p.prog = 0; p.build = null;
       }
     } else if (n !== 2 && p.prog > 0) {
-      p.prog = Math.max(0, p.prog - DT / CAPTURE_TIME);
+      p.prog = Math.max(0, p.prog - DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME));
       if (!p.prog) p.by = -1;
     }
     if (p.owner < 0) continue;
@@ -365,13 +599,18 @@ function economy(state) {
     if (p.build && --p.build.ticks <= 0) {
       const type = p.build.type, away = p.owner === 0 ? 1 : -1;
       p.build = null;
-      const u = makeUnit(state.units.length, p.owner, type, p.x + (rand(state) - 0.5) * 18, p.y + away * (POST_RADIUS + 4), -away * Math.PI / 2);
+      const at = freePoint(state, { x: p.x + (rand(state) - 0.5) * 18, y: p.y + away * (POST_RADIUS + 4) });
+      const u = makeUnit(state.units.length, p.owner, type, at.x, at.y, -away * Math.PI / 2);
       clampTo(state, u, TYPES[type].radius);
       state.units.push(u);
       state.events.push({ type: 'built', unit: u.id, side: u.side, unitType: type, post: p.id });
     }
   }
-  for (const sd of state.sides) sd.res += sd.income * DT;
+  for (const sd of state.sides) {
+    sd.res += sd.income * DT;
+    // A side with a landing site is counted out once the enemy has held it for HOME_GRACE seconds.
+    if (sd.hasHome) sd.away = state.posts.some(p => p.home === sd.id && p.owner === sd.id) ? 0 : sd.away + 1;
+  }
 }
 
 // Which part of a target facing `facing` at `tp` is turned toward `ap`: 0 front, 1 side, 2 rear.
@@ -394,6 +633,14 @@ function validOrder(state, o) {
 function clampTo(state, p, r) {
   p.x = Math.min(state.map.w - r, Math.max(r, p.x));
   p.y = Math.min(state.map.h - r, Math.max(r, p.y));
+  // Nothing stands in a rift: whatever ends up in one is put back on its edge.
+  for (const f of state.rifts) {
+    const q = riftPoint(f, p.x, p.y), min = f.r + Math.min(r, 3);
+    let dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy);
+    if (d >= min) continue;
+    if (d < 1e-6) { dx = f.y1 - f.y2; dy = f.x2 - f.x1; d = Math.hypot(dx, dy) || 1; if (!dx && !dy) dx = 1; }
+    p.x = q.x + dx / d * min; p.y = q.y + dy / d * min;
+  }
 }
 
 // Battalion-level "can I engage that battalion", measured anchor to anchor.
@@ -414,7 +661,9 @@ function canTarget(state, u, t, old = false) {
   if (!t || !t.alive || t.side === u.side) return false;
   if (!TYPES[u.type].dps) return false;
   const d = reachTo(u, t, old);
-  return d <= rangeOf(state, u) && d >= TYPES[u.type].minRange;
+  if (d > rangeOf(state, u) || d < TYPES[u.type].minRange) return false;
+  // Creatures that bite have to get there: a rift in between means going round.
+  return !(TYPES[u.type].swarm && riftBetween(state, u, old ? { x: t.px, y: t.py } : t));
 }
 
 // How close an attacker walks before it stands and fights. Never closer than the
@@ -453,14 +702,16 @@ function activateOrder(state, u) {
       if (u.mode === 'deployed' && canTarget(state, u, t)) { u.order = null; return; }
       const d = dist(u, t) || 1;
       const want = rangeOf(state, u) * 0.8;
-      u.order = { kind: 'move', x: t.x + (u.x - t.x) / d * want, y: t.y + (u.y - t.y) / d * want };
+      const at = freePoint(state, { x: t.x + (u.x - t.x) / d * want, y: t.y + (u.y - t.y) / d * want });
+      u.order = { kind: 'move', x: at.x, y: at.y };
       return;
     }
     u.order = { kind: 'attack', target: t.id };
     return;
   }
   u.focus = -1;
-  u.order = { kind: o.kind, x: o.x, y: o.y };
+  const at = freePoint(state, o);      // an order onto ground nobody can stand on goes to the nearest ground they can
+  u.order = { kind: o.kind, x: at.x, y: at.y };
 }
 
 // A battalion with no orders and nothing in reach does not just watch a friend
@@ -526,7 +777,7 @@ function behave(state, u) {
         }
         if (t) { u.order = { kind: 'attack', target: t.id }; u.focus = t.id; } else { u.order = null; u.focus = -1; }
       }
-      if (t && Math.hypot(u.x - t.px, u.y - t.py) > stopDistance(state, u, t)) dest = { x: t.px, y: t.py };
+      if (t && (Math.hypot(u.x - t.px, u.y - t.py) > stopDistance(state, u, t) || (T.swarm && riftBetween(state, u, { x: t.px, y: t.py })))) dest = { x: t.px, y: t.py };
     }
   }
 
@@ -541,16 +792,18 @@ function behave(state, u) {
     if (d < 0.6) { if (u.order && u.order.kind !== 'attack') u.order = null; return; }
     u.moving = true;
     u.target = -1;
-    // Walk around friendly battalions that are standing still, instead of through them.
-    let mx = dx / d, my = dy / d;
+    // Head for the next corner on the way round any rift, and walk around friendly
+    // battalions that are standing still instead of through them.
+    const wp = waypoint(state, u, dest), wx = wp.x - u.x, wy = wp.y - u.y, wd = Math.hypot(wx, wy) || 1;
+    let mx = wx / wd, my = wy / wd;
     for (const o of state.units) {
       if (o === u || !o.alive || o.side !== u.side || o.wasMoving) continue;
       const R = T.radius + TYPES[o.type].radius + 3.5;
       const vx = o.px - u.x, vy = o.py - u.y, vd = Math.hypot(vx, vy);
-      if (vd >= R || vx * dx + vy * dy <= 0) continue;                  // not close, or already behind us
+      if (vd >= R || vx * wx + vy * wy <= 0) continue;                  // not close, or already behind us
       if (Math.hypot(dest.x - o.px, dest.y - o.py) < R) continue;       // we are heading for that very spot
       const k = 1 + 4 * (R - vd) / R;
-      if (dx * vy - dy * vx >= 0) { mx += dy / d * k; my -= dx / d * k; } else { mx -= dy / d * k; my += dx / d * k; }
+      if (wx * vy - wy * vx >= 0) { mx += wy / wd * k; my -= wx / wd * k; } else { mx -= wy / wd * k; my += wx / wd * k; }
     }
     const ml = Math.hypot(mx, my) || 1;
     mx /= ml; my /= ml;
@@ -643,6 +896,7 @@ function moveModels(state) {
         let best = Infinity, q = null, qr = 0;
         for (const e of state.units) {
           if (!e.alive || e.side === u.side || Math.hypot(e.px - u.x, e.py - u.y) > leash + 8) continue;
+          if (riftBetween(state, u, { x: e.px, y: e.py })) continue;
           const er = TYPES[e.type].structure ? TYPES[e.type].modelR : 0;
           for (const em of e.models) {
             if (!em.alive) continue;
@@ -783,7 +1037,8 @@ function spawn(state) {
     if (have >= (state.spawnCap || sp.cap)) continue;
     const type = sp.cycle[u.spawned++ % sp.cycle.length];
     const a = u.facing + (rand(state) - 0.5) * 2.2, r = TYPES[u.type].radius + 8;
-    const n = makeUnit(state.units.length, u.side, type, u.x + Math.cos(a) * r, u.y + Math.sin(a) * r, u.facing);
+    const at = freePoint(state, { x: u.x + Math.cos(a) * r, y: u.y + Math.sin(a) * r });
+    const n = makeUnit(state.units.length, u.side, type, at.x, at.y, u.facing);
     clampTo(state, n, TYPES[type].radius);
     state.units.push(n);
     state.events.push({ type: 'spawn', unit: n.id, side: n.side, unitType: type });
@@ -815,6 +1070,18 @@ export function step(state, orders = []) {
   // All fire resolves at once, so nobody gains from being earlier in the list.
   const hits = [];
   for (const u of state.units) if (u.alive) pickTargets(state, u, hits);
+  // A landing site's own guns: one target at a time, the nearest enemy in range. Silent once the site is lost.
+  for (const p of state.posts) {
+    const G = POST_KINDS[p.kind].guns;
+    p.aim = null;
+    if (!G || p.home < 0 || p.owner !== p.home) continue;
+    let best = G.range, bt = null, bm = null;
+    for (const t of state.units) {
+      if (!t.alive || t.side === p.owner || TYPES[t.type].structure || Math.hypot(t.x - p.x, t.y - p.y) > G.range + 24) continue;
+      for (const tm of t.models) { if (!tm.alive) continue; const d = Math.hypot(tm.x - p.x, tm.y - p.y); if (d < best) { best = d; bt = t; bm = tm; } }
+    }
+    if (bt) { hits.push([bt, bm, G.dps * DT, 0]); p.aim = { x: bm.x, y: bm.y }; }
+  }
   for (const [t, tm, dmg, side] of hits) {
     const absorbed = Math.min(tm.shield, dmg);
     tm.shield -= absorbed;
@@ -850,7 +1117,7 @@ export function step(state, orders = []) {
 
   // A side is out when it has nothing left, or when it had a nest and the nest is gone.
   const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
-  const left = state.sides.map((sd, i) => (sd.hasCore ? core[i] : state.units.some(u => u.alive && u.side === sd.id)));
+  const left = state.sides.map((sd, i) => (sd.hasCore ? core[i] : state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
   const standing = left.filter(Boolean).length;
   if (standing === 0) state.winner = -1;                       // draw
   else if (standing === 1) state.winner = left.indexOf(true);
@@ -871,5 +1138,5 @@ export function fingerprint(state) {
   return state.tick + '|' + state.units.map(u =>
     [u.alive ? 1 : 0, u.x.toFixed(4), u.y.toFixed(4), u.hp.toFixed(3), u.shield.toFixed(3),
       u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';') +
-    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech)).join(',');
+    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3)).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away).join(',');
 }

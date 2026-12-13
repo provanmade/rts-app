@@ -17,7 +17,7 @@ function quiet({ mine = [{ type: 'line', x: 50, y: 250 }], foes = [], posts = []
 }
 
 test('the game map is bigger than one screen and units can use all of it', () => {
-  const s = createGame({ seed: 3 });
+  const s = createGame({ seed: 3, map: 'landing' });
   assert.deepEqual(s.map, GAME_MAP);
   assert.ok(s.map.w >= 200 && s.map.h >= 300);
   const q = quiet();
@@ -27,7 +27,7 @@ test('the game map is bigger than one screen and units can use all of it', () =>
 
 test('the same seed and orders give the same game, supplies and stations included', () => {
   const play = () => {
-    const s = createGame({ seed: 11 }), swarm = createSwarm(1);
+    const s = createGame({ seed: 11, map: 'landing' }), swarm = createSwarm(1);
     for (let i = 0; i < 90 * TICK_HZ; i++) {
       const mine = i === 5 ? s.units.filter(u => u.side === 0).map(u => ({ side: 0, unit: u.id, kind: 'advance', x: 45, y: 232 })) : [];
       if (i === 40) mine.push({ side: 0, kind: 'build', post: 0, type: 'flanker' });
@@ -137,7 +137,7 @@ test('a refit at a station brings back lost mechs; elsewhere or under fire it is
 });
 
 test('every station the creatures lose slows the nest', () => {
-  const s = createGame({ seed: 5 });
+  const s = createGame({ seed: 5, map: 'landing' });
   const nest = s.units.find(u => u.type === 'nest');
   const next = () => { nest.spawnTick = 1; step(s); return nest.spawnTick / TICK_HZ; };
   assert.equal(next(), SPAWN_EVERY);
@@ -146,7 +146,7 @@ test('every station the creatures lose slows the nest', () => {
 });
 
 test('the swarm guards its stations and sends packs to take back a lost one', () => {
-  const s = createGame({ seed: 7 }), swarm = createSwarm(1);
+  const s = createGame({ seed: 7, map: 'landing' }), swarm = createSwarm(1);
   const post = s.posts[3];                                   // the foundry in the middle
   const guards = s.units.filter(u => u.side === 1 && Math.hypot(u.x - post.x, u.y - post.y) < 14).map(u => u.id);
   run(s, 20, st => swarm(st));
@@ -158,7 +158,7 @@ test('the swarm guards its stations and sends packs to take back a lost one', ()
 });
 
 test('doing nothing in the full game never wins', () => {
-  const s = createGame({ seed: 2 }), swarm = createSwarm(1);
+  const s = createGame({ seed: 2, map: 'landing' }), swarm = createSwarm(1);
   while (s.winner === null) step(s, swarm(s));
   assert.equal(s.winner, 1);
 });
