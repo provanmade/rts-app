@@ -12,6 +12,11 @@ const idle = () => () => [];
 // earns (battalions up to the limit, then research), refits at a station when
 // hurt, and goes for the nest once it holds every station. It calls
 // its flankers back when creatures come near its landing site.
+// Two habits the planner only has on maps with plateaus (it needs them there; on the older maps it is kept as it was measured):
+// HOMEWARD: how much it prefers stations near its landing site. PUSH: the share of stations it holds before going for the nest.
+const ENV = n => (process.env[n] === undefined ? null : Number(process.env[n]));
+const PUSH_MIN = Number(process.env.PUSH_MIN || 9);
+const homeHeld = (s, side) => { const h = s.posts.find(p => p.home === side); return !h || h.owner === side; };
 export function planner(side, { economy = true } = {}) {
   return function think(s) {
     if (s.tick % 20 !== 0) return [];
@@ -32,16 +37,22 @@ export function planner(side, { economy = true } = {}) {
       for (const u of mine) if (u.hp < 0.7 * TYPES[u.type].models * TYPES[u.type].hpPer && !whyNotRefit(s, u)) out.push({ side, kind: 'refit', unit: u.id });
     }
 
+    const home0 = s.posts.find(p => p.home === side);
+    const HOMEWARD = ENV('HOMEWARD') ?? (s.terrain ? 2 : 0), PUSH = ENV('PUSH') ?? (s.terrain ? 0.7 : 0);
     const cx = mine.reduce((n, u) => n + u.x, 0) / mine.length, cy = mine.reduce((n, u) => n + u.y, 0) / mine.length;
     // The landing site first if it is lost, otherwise whichever station is the shortest walk away.
-    const open = s.posts.filter(p => p.owner !== side).map(p => [p.home === side ? -1 : walkDistance(s, { x: cx, y: cy }, p), p]).sort((a, b) => a[0] - b[0]);
-    const goal = open.length ? open[0][1] : nest;
+    const open = s.posts.filter(p => p.owner !== side).map(p => [p.home === side ? -1 : walkDistance(s, { x: cx, y: cy }, p) + (HOMEWARD && home0 ? HOMEWARD * walkDistance(s, home0, p) : 0), p]).sort((a, b) => a[0] - b[0]);
+    // Enough stations in hand (or enough time gone): stop chasing the last ones and go for the nest.
+    const held = s.posts.filter(p => p.owner === side && p.home < 0).length, others = s.posts.filter(p => p.home < 0).length;
+    const push = PUSH && homeHeld(s, side) && (held >= Math.ceil(others * PUSH) || (s.tick > PUSH_MIN * 60 * TICK_HZ && held >= others / 2));
+    const goal = open.length && !(push && open[0][0] >= 0) ? open[0][1] : nest;
     const guns = mine.filter(u => u.type === 'siege');
     const gd = Math.hypot(goal.x - cx, goal.y - cy) || 1, bx = (cx - goal.x) / gd, by = (cy - goal.y) / gd;      // unit vector from the goal back toward us
     const isNest = goal === nest;
     let li = 0, si = 0, fi = 0;
     const homePost = s.posts.find(p => p.home === side);
-    const guard = null;      // the landing site has its own guns; nobody is left behind
+    // The landing site has its own guns, so nobody is left behind while taking stations. Going for the nest is a long way from home: one line battalion stays.
+    const guard = goal === nest && PUSH ? mine.find(u => u.type === 'line') || null : null;
     const threat = homePost && (homePost.owner !== side || s.units.some(u => u.alive && u.side !== side && TYPES[u.type].dps && Math.hypot(u.x - homePost.x, u.y - homePost.y) < 45));
     for (const u of mine) {
       if (homePost && (u === guard || (threat && u.type === 'flanker'))) {

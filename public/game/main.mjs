@@ -1,12 +1,12 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
-  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, aliveModels, rangeOf, strength, angDiff, maxShield,
+  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'terrain test 1';
+const BUILD = 'terrain test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -130,7 +130,7 @@ function showIntro() {
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
-    <p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>
+    ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
     <button id="go">Start</button>
@@ -640,6 +640,57 @@ function drawUnit(u, x, y, f, now) {
   }
 }
 
+// The picture of a map's free-form ground (plateaus, cliffs, chasms, ramps), painted once
+// at two pixels to the map unit and then drawn scaled. Light comes from the top left, so a
+// plateau throws a hard shadow down and to the right and its top-left edge catches the sun.
+const groundPics = new WeakMap();
+function groundPic(state) {
+  const T = state.terrain;
+  if (!T) return null;
+  let pic = groundPics.get(T);
+  if (pic) return pic;
+  const PX = 2, W = Math.ceil(state.map.w * PX), H = Math.ceil(state.map.h * PX);
+  const L = new Uint8Array(W * H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) L[j * W + i] = groundLevel(T, (i + 0.5) / PX, (j + 0.5) / PX);
+  const at = (i, j) => L[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
+  pic = document.createElement('canvas'); pic.width = W; pic.height = H;
+  const g = pic.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+  let seed = 7;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) | 0; return ((seed >>> 8) & 0xffff) / 65536; };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const v = at(i, j);
+    let r, gg, b;
+    if (v === 3) {                                   // chasm: black, with the far wall catching light near the rim
+      const lit = at(i + 5, j + 5) !== 3, rim = at(i - 2, j - 2) !== 3;
+      [r, gg, b] = rim ? [4, 3, 3] : lit ? [52, 34, 26] : [12, 8, 7];
+    } else if (v === 1) {                            // high ground
+      const drop = k => { const n = at(i + k, j + k); return n === 0 || n === 3; }, rise = k => { const n = at(i - k, j - k); return n === 0 || n === 3; };
+      if (drop(2) || drop(4)) [r, gg, b] = [24, 15, 11];                    // the cliff face in shade
+      else if (rise(1) || rise(3)) [r, gg, b] = [158, 112, 84];            // the sunlit edge
+      else if (at(i + 2, j - 2) === 0 || at(i - 2, j + 2) === 0) [r, gg, b] = [96, 66, 50];
+      else [r, gg, b] = [84, 56, 41];
+    } else {
+      [r, gg, b] = v === 2 ? [64, 43, 32] : [43, 28, 22];
+      if (v === 2 && ((i + j) >> 1) % 5 === 0) { r += 22; gg += 15; b += 11; }      // a ramp is hatched
+      let sh = 0;                                    // shadow thrown by high ground up and to the left
+      for (let k = 2; k <= 14; k += 2) if (at(i - k, j - k) === 1) { sh = v === 2 ? 0.2 : 0.62 - k * 0.03; break; }
+      if (sh) { r *= 1 - sh; gg *= 1 - sh; b *= 1 - sh; }
+      else if (v === 0 && (at(i + 1, j + 1) === 3 || at(i - 1, j - 1) === 3 || at(i + 1, j - 1) === 3 || at(i - 1, j + 1) === 3)) [r, gg, b] = [124, 84, 64];      // a chasm's rim
+    }
+    const n = 1 + (rnd() - 0.5) * 0.16, c = (j * W + i) * 4;
+    d[c] = r * n; d[c + 1] = gg * n; d[c + 2] = b * n; d[c + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  pic.labels = T.shapes.filter(sh => sh.kind === 'high' || sh.kind === 'ramp').map(sh => {
+    const pts = sh.poly || sh.line;
+    const x0 = Math.max(0, Math.min(...pts.map(q => q[0]))), x1 = Math.min(state.map.w, Math.max(...pts.map(q => q[0])));
+    const y0 = Math.max(0, Math.min(...pts.map(q => q[1]))), y1 = Math.min(state.map.h, Math.max(...pts.map(q => q[1])));
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, text: sh.kind === 'ramp' ? 'ramp' : 'high ground' };
+  });
+  groundPics.set(T, pic);
+  return pic;
+}
+
 function draw(now) {
   frameNo++;
   const { sc, dpr } = view;
@@ -656,6 +707,18 @@ function draw(now) {
     ctx.strokeStyle = '#6b4b39'; ctx.lineWidth = 0.4; ctx.stroke();
     ctx.fillStyle = '#8c6a55'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('high ground', r.x, r.y + 1);
+  }
+
+  const pic = groundPic(battle);
+  if (pic) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(pic, 0, 0, MAP.w, MAP.h);
+    ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    for (const l of pic.labels) {
+      if (levelAt(battle, l) !== (l.text === 'ramp' ? 2 : 1)) continue;
+      ctx.fillStyle = l.text === 'ramp' ? 'rgba(232,200,170,.75)' : 'rgba(168,130,106,.8)';
+      ctx.fillText(l.text, l.x, l.y + (l.text === 'ramp' ? 1 : 12));
+    }
   }
 
   // rifts: black cracks with a lit rim
@@ -754,7 +817,7 @@ function draw(now) {
     ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
     // The line follows the way the battalion will actually walk, round any rift (worked out afresh a few times a second).
     let way = routes.get(u.id);
-    if (!way || way.x !== o.x || way.y !== o.y || frameNo - way.f > 8) { way = { x: o.x, y: o.y, f: frameNo, pts: battle.rifts.length ? route(battle, u, o) : [o] }; routes.set(u.id, way); }
+    if (!way || way.x !== o.x || way.y !== o.y || frameNo - way.f > 8) { way = { x: o.x, y: o.y, f: frameNo, pts: walled(battle) ? route(battle, u, o) : [o] }; routes.set(u.id, way); }
     ctx.beginPath(); ctx.moveTo(p.x, p.y); for (const q of way.pts) ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(o.x, o.y, 1.2, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
@@ -886,6 +949,7 @@ function drawOverlay(now) {
 
   ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
   const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
+  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; } }
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
   for (const f of battle.rifts) { ctx.lineWidth = Math.max(2, f.r * 2 * mr.k); ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
   ctx.strokeStyle = '#8a6048'; ctx.lineWidth = 1.2;

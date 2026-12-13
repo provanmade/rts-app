@@ -270,24 +270,87 @@ export const MAPS = {
     rifts: [],
   },
 };
+MAPS.mesa = {
+  name: 'Broken mesa', blurb: 'Large. Plateaus and cliffs: the only way up is a ramp. High ground shoots further.',
+  w: 280, h: 480, timeCap: 20 * 60, spawnCap: 110,
+  posts: [
+    { kind: 'base', x: 140, y: 450, owner: 0 },
+    { kind: 'pump', x: 46, y: 384, owner: 1 },
+    { kind: 'lab', x: 244, y: 352, owner: 1 },          // on the east shelf
+    { kind: 'foundry', x: 140, y: 252, owner: 1 },      // on the mesa
+    { kind: 'pump', x: 38, y: 240, owner: 1 },
+    { kind: 'pump', x: 246, y: 226, owner: 1 },
+    { kind: 'pump', x: 140, y: 156, owner: 1 },
+    { kind: 'pump', x: 40, y: 128, owner: 1 },
+  ],
+  mechs: [
+    { type: 'line', x: 124, y: 424 }, { type: 'line', x: 156, y: 424 },
+    { type: 'siege', x: 128, y: 440 }, { type: 'siege', x: 152, y: 440 },
+    { type: 'flanker', x: 102, y: 434 }, { type: 'flanker', x: 178, y: 434 },
+  ],
+  creatures: [
+    { type: 'nest', x: 140, y: 30 },
+    { type: 'grazer', x: 118, y: 52 }, { type: 'grazer', x: 140, y: 56 }, { type: 'grazer', x: 162, y: 52 },
+    { type: 'tender', x: 128, y: 45 }, { type: 'hauler', x: 152, y: 45 }, { type: 'grazer', x: 140, y: 43 },
+    // garrisons
+    { type: 'grazer', x: 46, y: 384 },
+    { type: 'grazer', x: 244, y: 352 },
+    { type: 'grazer', x: 140, y: 252 }, { type: 'tender', x: 149, y: 246 },
+    { type: 'grazer', x: 38, y: 240 },
+    { type: 'hauler', x: 246, y: 226 },
+    { type: 'grazer', x: 140, y: 156 }, { type: 'tender', x: 149, y: 150 },
+    { type: 'hauler', x: 40, y: 128 },
+  ],
+  ridges: [], rifts: [],
+  // Free-form ground. Later shapes paint over earlier ones; every edge is roughened by `wobble`.
+  terrain: {
+    wobble: 4, grain: 24,
+    shapes: [
+      { kind: 'high', name: 'the nest plateau', poly: [[-20, -20], [300, -20], [300, 66], [216, 92], [150, 84], [70, 98], [-20, 72]] },
+      { kind: 'high', name: 'the mesa', poly: [[90, 212], [150, 202], [194, 220], [200, 272], [172, 300], [110, 298], [82, 268]] },
+      { kind: 'high', name: 'the east shelf', poly: [[212, 326], [300, 316], [300, 388], [218, 382]] },
+      { kind: 'high', name: 'the west terrace', poly: [[-20, 150], [58, 146], [76, 170], [68, 206], [-20, 212]] },
+      { kind: 'high', name: 'the rampart', poly: [[96, 392], [122, 383], [162, 383], [190, 394], [186, 419], [98, 419]] },
+      { kind: 'chasm', line: [[-10, 352], [40, 344], [76, 358], [104, 338]], r: 7 },
+      { kind: 'chasm', line: [[290, 170], [248, 164], [218, 180], [196, 164]], r: 7 },
+      { kind: 'chasm', line: [[112, 120], [140, 114], [170, 122]], r: 6 },
+      { kind: 'chasm', line: [[134, 354], [150, 358]], r: 10 },
+      { kind: 'chasm', line: [[104, 174], [106, 178]], r: 6 },
+      { kind: 'chasm', line: [[122, 190], [124, 192]], r: 5 },
+      { kind: 'chasm', line: [[228, 268], [246, 274]], r: 6 },
+      { kind: 'chasm', line: [[-10, 416], [60, 411]], r: 5 }, { kind: 'chasm', line: [[226, 411], [290, 416]], r: 5 },      // the landing ground: two gates, one either side of the rampart
+      { kind: 'ramp', line: [[84, 88], [84, 106]], r: 14 },
+      { kind: 'ramp', line: [[198, 80], [198, 98]], r: 14 },
+      { kind: 'ramp', line: [[258, 68], [258, 86]], r: 12 },
+      { kind: 'ramp', line: [[140, 292], [140, 308]], r: 14 },
+      { kind: 'ramp', line: [[78, 254], [92, 252]], r: 13 },
+      { kind: 'ramp', line: [[190, 230], [204, 226]], r: 13 },
+      { kind: 'ramp', line: [[208, 354], [222, 354]], r: 13 },
+      { kind: 'ramp', line: [[246, 312], [246, 328]], r: 12 },
+      { kind: 'ramp', line: [[40, 202], [40, 216]], r: 13 },
+      { kind: 'ramp', line: [[140, 414], [140, 424]], r: 13 },
+    ],
+  },
+};
 export const DEFAULT_MAP = 'rift';
 
 export function createGame({ seed = 1, map = DEFAULT_MAP } = {}) {
   const M = MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
-    seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts,
+    seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
     posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap,
   });
   state.mapName = MAPS[map] ? map : DEFAULT_MAP;
   return state;
 }
 
-export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], posts = [], supplies = 0, spawnCap = 0 } = {}) {
+export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], terrain = null, posts = [], supplies = 0, spawnCap = 0 } = {}) {
   const state = {
     tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
     map: { w: map.w, h: map.h },
     sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, tech: { weapons: 0, shields: 0, engines: 0 } })),
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
+    terrain,      // free-form ground (plateaus, cliffs, chasms, ramps); never changed, shared with the map it came from
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
     posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null })),
     units: [],
@@ -317,11 +380,115 @@ function riftPoint(f, x, y) {      // the nearest point on a rift's centre line
 }
 export function inRift(state, p, extra = 0) {
   for (const f of state.rifts) { const q = riftPoint(f, p.x, p.y); if (Math.hypot(p.x - q.x, p.y - q.y) < f.r + extra) return true; }
+  const g = groundOf(state);
+  return !!g && g.near[gcell(g, p.x, p.y)] <= extra;
+}
+
+// ---- free-form ground. A map may carry `terrain`: shapes painted in order
+// (high ground, chasms, ramps), with every edge roughened by smooth noise.
+// From them comes a picture of the map one unit to the square:
+//   level 0 low ground, 1 high ground, 2 ramp, 3 chasm.
+// Where low and high ground meet there is a cliff. Cliffs and chasms are
+// `wall`: nobody stands there. A ramp is a stretch with no cliff. Like the
+// route tables, the picture is worked out when first needed and kept outside
+// the battle.
+export const LOW = 0, HIGH = 1, RAMP = 2, CHASM = 3;
+export const CLIFF = 2;            // a cliff is impassable this far either side of its edge
+function hash2(ix, iy, s) {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(s, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, y, s) {      // smooth, 0 to 1, whole-number sums only so every device agrees
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, s), b = hash2(ix + 1, iy, s), c = hash2(ix, iy + 1, s), d = hash2(ix + 1, iy + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const KIND_LEVEL = { high: HIGH, ramp: RAMP, chasm: CHASM, low: LOW };
+function shapeBox(sh) {
+  if (sh.box) return sh.box;
+  const pts = sh.poly || sh.line, pad = (sh.r || 0);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return (sh.box = [x0 - pad, y0 - pad, x1 + pad, y1 + pad]);
+}
+function inShape(sh, x, y) {
+  const b = shapeBox(sh);
+  if (x < b[0] || y < b[1] || x > b[2] || y > b[3]) return false;
+  if (sh.poly) {
+    let inside = false;
+    for (let i = 0, j = sh.poly.length - 1; i < sh.poly.length; j = i++) {
+      const [xi, yi] = sh.poly[i], [xj, yj] = sh.poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  for (let i = 0; i < sh.line.length - 1; i++) {
+    const [ax, ay] = sh.line[i], [bx, by] = sh.line[i + 1], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - ax - t * dx, ey = y - ay - t * dy;
+    if (ex * ex + ey * ey < sh.r * sh.r) return true;
+  }
   return false;
 }
+// The level of the ground at an exact point of a terrain (for drawing it finer than the rules need).
+export function groundLevel(T, x, y) {
+  const w = T.wobble ?? 4, g = T.grain ?? 24;
+  const px = x + (noise(x / g, y / g, 1) - 0.5) * 2 * w + (noise(x / 6, y / 6, 3) - 0.5) * 1.6;
+  const py = y + (noise(x / g, y / g, 2) - 0.5) * 2 * w + (noise(x / 6, y / 6, 4) - 0.5) * 1.6;
+  let L = LOW;
+  for (const sh of T.shapes) if (inShape(sh, px, py)) L = KIND_LEVEL[sh.kind];
+  return L;
+}
+const GROUNDS = new WeakMap();
+export function groundOf(state) {
+  const T = state.terrain;
+  if (!T) return null;
+  let g = GROUNDS.get(T);
+  if (g) return g;
+  const w = Math.ceil(state.map.w), h = Math.ceil(state.map.h);
+  const lev = new Uint8Array(w * h), wall = new Uint8Array(w * h), near = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lev[y * w + x] = groundLevel(T, x + 0.5, y + 0.5);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const L = lev[y * w + x];
+    if (L === CHASM) { wall[y * w + x] = 1; continue; }
+    if (L === RAMP) continue;
+    for (let j = -CLIFF; j <= CLIFF && !wall[y * w + x]; j++) for (let i = -CLIFF; i <= CLIFF; i++) {
+      if (i * i + j * j > CLIFF * CLIFF) continue;
+      const nx = x + i, ny = y + j;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const N = lev[ny * w + nx];
+      if (N !== L && N !== RAMP && N !== CHASM) { wall[y * w + x] = 1; break; }
+    }
+  }
+  // how far every square is from the nearest wall (two sweeps; plenty accurate for keeping clear of it)
+  const D = Math.SQRT2;
+  for (let i = 0; i < w * h; i++) near[i] = wall[i] ? 0 : 99;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = y * w + x; let d = near[c];
+    if (x > 0) d = Math.min(d, near[c - 1] + 1);
+    if (y > 0) { d = Math.min(d, near[c - w] + 1); if (x > 0) d = Math.min(d, near[c - w - 1] + D); if (x < w - 1) d = Math.min(d, near[c - w + 1] + D); }
+    near[c] = d;
+  }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+    const c = y * w + x; let d = near[c];
+    if (x < w - 1) d = Math.min(d, near[c + 1] + 1);
+    if (y < h - 1) { d = Math.min(d, near[c + w] + 1); if (x > 0) d = Math.min(d, near[c + w - 1] + D); if (x < w - 1) d = Math.min(d, near[c + w + 1] + D); }
+    near[c] = d;
+  }
+  g = { w, h, lev, wall, near };
+  GROUNDS.set(T, g);
+  return g;
+}
+const gcell = (g, x, y) => Math.min(g.h - 1, Math.max(0, Math.floor(y))) * g.w + Math.min(g.w - 1, Math.max(0, Math.floor(x)));
+export function levelAt(state, p) { const g = groundOf(state); return g ? g.lev[gcell(g, p.x, p.y)] : LOW; }
+// Is there anything on this map that walking has to go round?
+export function walled(state) { return state.rifts.length > 0 || !!state.terrain; }
 // Does the straight line from a to b cross a rift? (Melee creatures cannot reach across one.)
 export function riftBetween(state, a, b) {
-  if (!state.rifts.length) return false;
+  if (!walled(state)) return false;
   const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(d / 2));
   for (let i = 1; i < n; i++) if (inRift(state, { x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n })) return true;
   return false;
@@ -329,8 +496,8 @@ export function riftBetween(state, a, b) {
 
 const NAVS = new WeakMap();
 function navOf(state) {
-  const rifts = state.rifts;
-  if (!rifts || !rifts.length) return null;
+  if (!walled(state)) return null;
+  const rifts = state.terrain || state.rifts;      // whichever the tables hang off
   let nav = NAVS.get(rifts);
   if (nav) return nav;
   const cols = Math.ceil(state.map.w / RIFT_CELL), rows = Math.ceil(state.map.h / RIFT_CELL);
@@ -494,7 +661,7 @@ export function walkDistance(state, a, b) {
 }
 
 export function aliveModels(u) { let n = 0; for (const m of u.models) if (m.alive) n++; return n; }
-export function onRidge(state, p) { return state.ridges.some(r => Math.hypot(p.x - r.x, p.y - r.y) <= r.r); }
+export function onRidge(state, p) { return state.ridges.some(r => Math.hypot(p.x - r.x, p.y - r.y) <= r.r) || (!!state.terrain && levelAt(state, p) === HIGH); }
 // How far a battalion engages from. For a swarm that is the distance at which its members break and run in.
 export function rangeOf(state, u) { const T = TYPES[u.type]; return (T.reach || T.range) * (onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
 // Research multipliers for the side a battalion belongs to.
@@ -655,6 +822,26 @@ function clampTo(state, p, r) {
     if (d >= min) continue;
     if (d < 1e-6) { dx = f.y1 - f.y2; dy = f.x2 - f.x1; d = Math.hypot(dx, dy) || 1; if (!dx && !dy) dx = 1; }
     p.x = q.x + dx / d * min; p.y = q.y + dy / d * min;
+  }
+  // The same for cliffs and chasms: pushed back out the way the ground opens up.
+  const g = groundOf(state);
+  if (g) {
+    const min = Math.min(r, 3), c = gcell(g, p.x, p.y), d = g.near[c];
+    if (d >= min) return;
+    const x = c % g.w, y = (c - x) / g.w;
+    if (d > 0) {
+      const gx = g.near[y * g.w + Math.min(g.w - 1, x + 1)] - g.near[y * g.w + Math.max(0, x - 1)];
+      const gy = g.near[Math.min(g.h - 1, y + 1) * g.w + x] - g.near[Math.max(0, y - 1) * g.w + x];
+      const gl = Math.hypot(gx, gy);
+      if (gl > 1e-6) { p.x += gx / gl * (min - d); p.y += gy / gl * (min - d); return; }
+    }
+    let best = -1, bd = Infinity;
+    for (let ring = 1; ring <= 8 && best < 0; ring++) for (let j = y - ring; j <= y + ring; j++) for (let i = x - ring; i <= x + ring; i++) {
+      if (i < 0 || j < 0 || i >= g.w || j >= g.h || g.near[j * g.w + i] < 1) continue;
+      const dd = Math.hypot(i + 0.5 - p.x, j + 0.5 - p.y);
+      if (dd < bd) { bd = dd; best = j * g.w + i; }
+    }
+    if (best >= 0) { p.x = best % g.w + 0.5; p.y = Math.floor(best / g.w) + 0.5; }
   }
 }
 
@@ -823,7 +1010,7 @@ function behave(state, u) {
     let ml = Math.hypot(mx, my) || 1;
     mx /= ml; my /= ml;
     // Stepping round a friend must not mean stepping into a rift: if it would, keep to the route.
-    if (state.rifts.length && inRift(state, { x: u.x + mx * 5, y: u.y + my * 5 }, RIFT_CLEAR) && !inRift(state, { x: u.x + wx / wd * 5, y: u.y + wy / wd * 5 }, RIFT_CLEAR)) { mx = wx / wd; my = wy / wd; }
+    if (walled(state) && inRift(state, { x: u.x + mx * 5, y: u.y + my * 5 }, RIFT_CLEAR) && !inRift(state, { x: u.x + wx / wd * 5, y: u.y + wy / wd * 5 }, RIFT_CLEAR)) { mx = wx / wd; my = wy / wd; }
     const off = turnToward(u, Math.atan2(my, mx));
     if (off < 35 * DEG) {               // has to face roughly the right way before it walks
       const stepLen = Math.min(speedOf(state, u) * DT, d);
