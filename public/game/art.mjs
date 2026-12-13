@@ -965,7 +965,7 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
   };
   const S0 = SUN[0], S1 = SUN[1], E = 0.45;
   const facing = (F, x, y) => { const gx = S(F, x + E, y) - S(F, x - E, y), gy = S(F, x, y + E) - S(F, x, y - E), l = Math.hypot(gx, gy) || 1; return (gx * S0 + gy * S1) / l; };      // 1: this edge looks at the sun, -1: away
-  const cellOpen = new Map();
+  const cellOpen = new Map(), ss = (a, b, v) => { const t = v <= a ? 0 : v >= b ? 1 : (v - a) / (b - a); return t * t * (3 - 2 * t); };
 
   function paint(px0, py0, nx, ny, P) {
     const pic = document.createElement('canvas'); pic.width = nx; pic.height = ny;
@@ -973,23 +973,29 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const x = px0 + (i + 0.5) / P, y = py0 + (j + 0.5) / P;
       const mid = nz(x / 6 + 40, y / 6 + 90), sm = nz(x / 1.6 + 13, y / 1.6 + 57);
-      const e = (nz(x * 0.9 + 11, y * 0.9 + 5) - 0.5) * 0.7 + (sm - 0.5) * 0.25;      // edges wander a little, like rock
+      const m = S(sM, x, y);
+      const e = ((nz(x / 4.3 + 21, y / 4.3 + 66) - 0.5) * 2 + (nz(x * 0.9 + 11, y * 0.9 + 5) - 0.5) * 0.8 + (sm - 0.5) * 0.3) * Math.max(0, Math.min(1, (m + 0.3) / 3));      // edges wander like rock: bays, notches and crumbs; true where a ramp joins
+      const relief = nz(x / 9 + 3, y / 9 + 61) - nz((x + S0 * 2) / 9 + 3, (y + S1 * 2) / 9 + 61) + 0.35 * (sm - nz((x + S0 * 0.5) / 1.6 + 13, (y + S1 * 0.5) / 1.6 + 57));      // the lie of the land: swells and hollows, lit from the sun's side
       let n = 0.8 + 0.22 * nz(x / 23 + 7, y / 23 + 3) + 0.14 * mid + 0.09 * sm + (fineOK ? 0.08 * (nz(x * 2.9 + 101, y * 2.9 + 17) - 0.5) + 0.06 * (nz(x * 9.7 + 31, y * 9.7 + 77) - 0.5) : 0);
-      let r, gg, b, stones = true;
+      let r, gg, b, stones = true, tint = 0, foot = 0;
       const wx = x * 0.8 + y * 0.6 + (mid - 0.5) * 7, wy = y * 0.8 - x * 0.6 + (nz(x / 5 + 70, y / 5 + 12) - 0.5) * 7;      // bent, turned co-ordinates for cracks
       const crack = Math.abs(nz(wx / 4.2 + 5, wy / 4.2 + 9) + 0.5 * nz(wx / 1.9 + 31, wy / 1.9 + 3) - 0.75);
-      const c = S(sC, x, y) + e * 0.5, hg = S(sH, x, y) + e, m = S(sM, x, y);
+      const c = S(sC, x, y) + e * 0.6, hg = S(sH, x, y) + e;
       if (c < 0) {      // chasm: black, with rock layers showing on the wall that faces the sun
         const lit = Math.max(0, -facing(sC, x, y)), wall = lit * Math.max(0, 1 + c / 2.6), layers = 0.55 + 0.75 * nz(-c * 2.6 + sm * 1.2, (x - y) / 11 + 20) + (frac(-c * 1.9 + mid * 2) < 0.16 ? -0.25 : 0);
         const k = wall * Math.max(0.15, layers);
         r = 6 + 124 * k; gg = 4 + 80 * k; b = 4 + 58 * k; n = 1; stones = false;
       } else if (hg < 0) {      // the top of high ground: paler, cracked into plates, with a bright rim on its sunward edges
-        r = 126; gg = 86; b = 62;
+        r = 126; gg = 86; b = 62; tint = 0.6; n *= 1 + 1.1 * relief;
+        const up = hg + 3.2 + (nz(x / 7 + 19, y / 7 + 43) - 0.5) * 5 + (sm - 0.5) * 0.6;      // a second, higher shelf set back from the edge
+        if (up < 0) { r += 12; gg += 9; b += 6; if (up > -0.4) { const f = facing(sH, x, y); if (f > 0) n *= 1 + 0.32 * f * (1 + up / 0.4); } }
+        else if (up < 0.9) { const f = facing(sH, x, y); if (f < 0) n *= 1 + 0.42 * f * (1 - up / 0.9); }
         if (crack < 0.011) n *= 0.72; else if (crack < 0.022) n *= 1.06;
         if (hg > -0.5) { const f = facing(sH, x, y), k = 1 + hg / 0.5; if (f > 0.1) { const t = k * Math.min(1, f * 1.4); r += (216 - r) * t; gg += (162 - gg) * t; b += (120 - b) * t; } else n *= 1 - 0.14 * k; }
       } else {
-        r = 76; gg = 48; b = 37;
+        r = 76; gg = 48; b = 37; tint = m < 0 ? 0.5 : 1;
         let hh = 0, face = false;
+        if (m >= 0) n *= 1 + 1.5 * relief;
         if (m < 0) {      // a ramp: colour climbs from low to high, the slope is lit by which way it faces, and ledges step up it
           hh = S(Hh, x, y); const gx = S(Hh, x + 0.7, y) - S(Hh, x - 0.7, y), gy = S(Hh, x, y + 0.7) - S(Hh, x, y - 0.7);
           r = 76 + 48 * hh; gg = 48 + 36 * hh; b = 37 + 24 * hh;
@@ -998,13 +1004,13 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
           n *= 0.94 + 0.12 * nz((x * gy - y * gx) / gl * 1.3 + 4, hh * 2.5 + 8);      // faint streaks running down the slope
         } else {
           const rd = S(sR, x, y) + e * 0.6;
-          if (rd < 0) { const t = Math.min(1, -rd / 2.4), u = t * t * (3 - 2 * t); r += 28 * u; gg += 22 * u; b += 15 * u; if (t < 1) n *= 1 + 0.34 * facing(sR, x, y) * Math.sin(t * Math.PI); }
-          else if (rd < 2.2) { const f = facing(sR, x, y); if (f < 0) n *= 1 + 0.3 * f * (1 - rd / 2.2); }
+          if (rd < 0) { const t = Math.min(1, -rd / 2.4), u = t * t * (3 - 2 * t); r += 40 * u; gg += 31 * u; b += 21 * u; tint = 0.45; if (t < 1) n *= 1 + 0.55 * facing(sR, x, y) * Math.sin(t * Math.PI); }
+          else if (rd < 2.2) { const f = facing(sR, x, y); if (f < 0) n *= 1 + 0.48 * f * (1 - rd / 2.2); }
         }
         if (hg < 2.2 && m >= 0) {      // at the foot of high ground: a dark rock face away from the sun, a bright scree slope towards it
           const f = facing(sH, x, y);
-          if (f < 0) { if (hg < 0.2 + 1.25 * -f) { const lay = 0.7 + 0.6 * nz(hg * 3.1 + sm, (x - y) / 9 + 60) + (frac(hg * 2.3 + mid * 2) < 0.18 ? -0.2 : 0); r = 40 * lay; gg = 25 * lay; b = 19 * lay; n = 1; face = true; stones = false; } }
-          else if (hg < 1.8) { n *= 1 + 0.36 * f * (1 - hg / 1.8); if (fineOK && nz(x * 4.7 + 9, y * 4.7 + 44) > 0.7) n *= 0.8; }
+          if (f < 0) { if (hg < 0.2 + 1.25 * -f) { const lay = 0.7 + 0.6 * nz(hg * 3.1 + sm, (x - y) / 9 + 60) + (frac(hg * 2.3 + mid * 2) < 0.18 ? -0.2 : 0); r = 40 * lay; gg = 25 * lay; b = 19 * lay; n = 1; face = true; stones = false; tint = 0; } else if (hg < 3.5) foot = 1 - hg / 3.5; }
+          else if (hg < 1.8) { n *= 1 + 0.36 * f * (1 - hg / 1.8); foot = 1 - hg / 1.8; if (fineOK && nz(x * 4.7 + 9, y * 4.7 + 44) > 0.7) n *= 0.8; }
         }
         if (!face && hg < 7.6) {      // the shadow high ground throws: look towards the sun for something tall
           let res = 1;
@@ -1014,6 +1020,10 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
         if (!face && c < 0.45) { const f = facing(sC, x, y), k = 1 - c / 0.45; if (f < 0) { const t = k * -f; r += (164 - r) * t; gg += (114 - gg) * t; b += (86 - b) * t; } else n *= 1 - 0.34 * k * f; }      // a chasm's lit far lip, and its dark near one
         if (!face && m >= 0) {
           const k1 = nz(x / 37 + 3, y / 37 + 8); if (k1 > 0.5) { if (crack < (k1 - 0.5) * 0.06) n *= 0.64; else if (crack < (k1 - 0.5) * 0.1) n *= 1.06; }      // dry cracks, in patches
+          if (nz(x / 61 + 9, y / 61 + 71) > 0.42) {      // dry stream beds: winding, a shade darker, the bank towards the sun in shadow
+            const ch = Math.abs(nz(wx / 15 + 80, wy / 15 + 14) - 0.5), wd = 0.03 + 0.02 * mid;
+            if (ch < wd) { const t = 1 - ch / wd, ch2 = Math.abs(nz((wx + S0 * 0.5) / 15 + 80, (wy + S1 * 0.5) / 15 + 14) - 0.5); n *= (1 - 0.2 * ss(0, 0.6, t)) * (1 + Math.max(-0.25, Math.min(0.25, (ch - ch2) * 22))); gg *= 1 - 0.05 * t; }
+          }
           const k2 = nz(x / 31 + 60, y / 31 + 33); if (k2 > 0.52) n *= 1 + (k2 - 0.52) * 0.42 * Math.sin((x * 0.8 + y * 1.3) * 1.9 + mid * 9);      // wind ripples, in others
           const cx = Math.floor(x / 19), cy = Math.floor(y / 19);      // craters: the wall under the sun in shade, the far wall and the near rim lit
           if (ih(cx, cy, 40) < 0.34) {
@@ -1026,9 +1036,16 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
           }
         }
       }
+      if (tint) {      // the country changes colour from place to place: ochre dust, dark basalt, pale dry flats, deep rust
+        const o1 = ss(0.5, 0.72, nz(x / 53 + 17, y / 53 + 29) + (mid - 0.5) * 0.2) * tint, o2 = ss(0.56, 0.74, nz(x / 41 + 83, y / 41 + 7) + (sm - 0.5) * 0.18) * tint;
+        const o3 = ss(0.6, 0.76, nz(x / 37 + 3, y / 37 + 8)) * (tint === 1 ? 1 : 0), o4 = ss(0.55, 0.8, nz(x / 67 + 51, y / 67 + 38)) * tint;
+        r *= (1 + 0.2 * o1) * (1 - 0.34 * o2) * (1 + 0.42 * o3) * (1 + 0.1 * o4); gg *= (1 + 0.34 * o1) * (1 - 0.22 * o2) * (1 + 0.6 * o3) * (1 - 0.1 * o4); b *= (1 + 0.06 * o1) * (1 - 0.08 * o2) * (1 + 0.8 * o3) * (1 - 0.16 * o4);
+        if (o2 > 0.3 && fineOK) n *= 1 + 0.22 * o2 * (nz(x * 1.9 + 7, y * 1.9 + 3) - 0.5);      // basalt is rougher
+        foot = Math.max(foot, o2 * 0.5);
+      }
       if (stones) {      // stones with a lit side and a short shadow, thicker in some stretches than others
         const cx = Math.floor(x / 2.6), cy = Math.floor(y / 2.6);
-        if (ih(cx, cy, 20) < 0.05 + 0.16 * mid) {
+        if (ih(cx, cy, 20) < 0.05 + 0.16 * mid + 0.4 * foot) {      // more of them fallen at the foot of cliffs and on the dark rock
           const ox = (cx + 0.3 + 0.4 * ih(cx, cy, 21)) * 2.6, oy = (cy + 0.3 + 0.4 * ih(cx, cy, 22)) * 2.6, rr = 0.14 + 0.32 * ih(cx, cy, 23), dx = x - ox, dy = y - oy;
           const rq = rr * (0.78 + 0.44 * nz(dx / rr * 1.1 + cx * 3.7, dy / rr * 1.1 + cy * 5.3)), d2 = dx * dx + dy * dy;
           if (d2 < rq * rq) { const f = (dx * S0 + dy * S1) / rq; r = 96; gg = 70; b = 58; n = 0.78 + 0.6 * f + 0.2 * (sm - 0.5); }
@@ -1043,7 +1060,7 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
     return pic;
   }
 
-  const TS = 256, tiles = new Map(); let rough = null, tickNo = 0;
+  const TS = 160, tiles = new Map(); let rough = null, tickNo = 0;
   function draw(ctx, view, px) {
     if (!rough) rough = paint(x0, y0, Math.ceil(w * 1.5), Math.ceil(h * 1.5), 1.5);      // the whole map, roughly: shown until the sharp tiles are in
     const P = px <= 5 ? 4 : px <= 9 ? 8 : 12, U = TS / P, t0 = performance.now(); tickNo++;
@@ -1057,7 +1074,7 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
     if (made < want.length) ctx.drawImage(rough, x0, y0, rough.width / 1.5, rough.height / 1.5);
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const t = tiles.get(P + '|' + a + '|' + b); if (t) { t.used = tickNo; ctx.drawImage(t.pic, x0 + a * U - 1 / P, y0 + b * U - 1 / P, (TS + 2) / P, (TS + 2) / P); } }
     ctx.restore();
-    if (tiles.size > 170) { const old = [...tiles].sort((p, q) => p[1].used - q[1].used).slice(0, 50); for (const [k] of old) tiles.delete(k); }
+    if (tiles.size > 430) { const old = [...tiles].sort((p, q) => p[1].used - q[1].used).slice(0, 120); for (const [k] of old) tiles.delete(k); }
   }
   return { draw, paint, tiles };
 }
