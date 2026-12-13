@@ -153,7 +153,7 @@ function drawPlates(g, B, S, det, o) {
   const L = LIVERIES[o.livery] || LIVERIES.steel, T = TEAMS[o.team] || TEAMS.blue, r = rng((o.seed % 7 + 1) * 97);
   const wear = det >= 2 ? g.createPattern(wearCanvas(), 'repeat') : null;
   for (const [pi, p] of B.P.entries()) {
-    const painted = L.paint && p.paint, [hi, lo] = painted ? [shade(T.paint, 1.05), shade(T.paint, 0.5)] : L.tone[p.name];
+    const painted = L.paint && p.paint, [hi, lo] = painted ? [shade(T.paint, 1.05), shade(T.paint, 0.5)] : p.tone || L.tone[p.name];
     const [x0, y0, x1, y1] = bbox(p.pts), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rad = Math.hypot(x1 - x0, y1 - y0) / 2;
     if (L.rim) { path(g, p.pts, S[0] * 1.3, S[1] * 1.3); g.fillStyle = L.rim[p.low ? 1 : 0]; g.fill(); }      // sunlit edge
     const gr = g.createLinearGradient(cx + S[0] * rad, cy + S[1] * rad, cx - S[0] * rad, cy - S[1] * rad); gr.addColorStop(0, hi); gr.addColorStop(1, lo);
@@ -167,7 +167,7 @@ function drawPlates(g, B, S, det, o) {
       g.fillStyle = L.thin ? T.glow : T.paint; g.globalAlpha = L.thin ? 0.9 : 0.85; g.fillRect(x0, band[0] - (h - band[1]) / 2, x1 - x0, h); g.globalAlpha = 1;
     }
     // cut edges: a sloped face along every side, lit by how it faces the sun
-    const top = inset(p.pts, p.name === 'barrel' ? 0.4 : 0.7), n = p.pts.length;
+    const top = inset(p.pts, p.cut || (p.name === 'barrel' ? 0.4 : 0.7)), n = p.pts.length;
     for (let i = 0; i < n; i++) {
       const a = p.pts[i], b = p.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * S[0] + (-dx / l) * S[1];
       g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath();
@@ -205,7 +205,8 @@ function drawPlates(g, B, S, det, o) {
   const big = det === 0 ? 1.6 : 1;
   g.fillStyle = T.light; if (det >= 1) { g.shadowColor = T.glow; g.shadowBlur = L.lights ? 9 : 6; }
   const [sx, sy, sw, sh] = B.sensor; g.fillRect(sx - sw * (big - 1) / 2, sy - sh * (big - 1) / 2, sw * big, sh * big);
-  if (L.lights) for (const [x, y, w, h] of B.lights) g.fillRect(x, y, w, h * big);
+  if (L.lights || B.lit) for (const [x, y, w, h] of B.lights) g.fillRect(x, y, w, h * big);
+  if (B.hot) { g.fillStyle = '#ffc070'; if (det >= 1) { g.shadowColor = '#ff8a2a'; g.shadowBlur = 8; } for (const [x, y, w, h] of B.hot) g.fillRect(x, y, w, h); }      // furnace light
   g.shadowBlur = 0;
 }
 
@@ -338,9 +339,62 @@ function drawNest(g, p, S, det, T) {
 }
 const silNest = () => [{ pts: nestEdge(), h: 1.5 }];
 
+// ---------- stations: old terraforming works, built from the same plate as the mechs ----------
+// Lights and stripes take the holder's colour (team 'grey' when nobody holds it).
+const SLAB = ['#6a5d52', '#3d352f'], MARK = ['#9a8648', '#5e5230'];
+const turn = (pts, a) => { const c = Math.cos(a), s = Math.sin(a); return pts.map(q => [q[0] * c - q[1] * s, q[0] * s + q[1] * c]); };
+const beam = (x1, y1, x2, y2, w) => { const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2; return [[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]]; };
+const slab = pts => ({ name: 'pad', tone: SLAB, pts, low: true, h: 0, cut: 0.94 });
+const mark = pts => ({ name: 'mark', tone: MARK, pts, h: 0, cut: 0.6 });
+function buildBase() {      // landing site: a pad, a dropship, a gun at each corner
+  const P = [slab(turn(oval(0, 0, 104, 104, 8), Math.PI / 8))];
+  for (const a of [0, 1, 2, 3]) P.push(mark(turn(box(0, -84, 34, 5, 1), a * Math.PI / 2)));
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    for (const o of [-4, 4]) P.push({ name: 'barrel', pts: box(sx * 62 + o, sy * 62 + sy * 14, 4, 20, 1) });
+    P.push({ name: 'pod', pts: oval(sx * 62, sy * 62, 14, 14, 8), paint: true, band: [10, 5] });
+    P.push({ name: 'head', pts: oval(sx * 62, sy * 62, 6, 6, 6) });
+  }
+  for (const sx of [-1, 1]) { P.push({ name: 'thigh', pts: box(sx * 30, 24, 16, 30, 4), band: [8, 6], paint: true }); P.push({ name: 'pack', pts: box(sx * 20, 44, 14, 16, 3) }); }
+  P.push({ name: 'hull', pts: [[0, -54], [15, -38], [20, 8], [26, 34], [18, 46], [-18, 46], [-26, 34], [-20, 8], [-15, -38]], bandB: [30, 6], detail: true, h: 1.3 });
+  P.push({ name: 'head', pts: [[-7, -40], [7, -40], [9, -24], [-9, -24]] });
+  return { P, sensor: [-5, -36, 10, 2.4], lights: [[-16, 30, 10, 3], [6, 30, 10, 3]], lit: true };
+}
+function buildPump() {      // extractor: a drill tower feeding three tanks
+  const P = [slab(turn(oval(0, 0, 84, 84, 8), Math.PI / 8))];
+  for (const a of [-Math.PI / 2, Math.PI / 6, Math.PI * 5 / 6]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    P.push({ name: 'barrel', pts: beam(0, 0, c * 54, s * 54, 7), h: 0.5 });
+    P.push({ name: 'pod', pts: oval(c * 56, s * 56, 19, 19, 10), paint: true, band: [14, 7] });
+    P.push({ name: 'head', pts: oval(c * 56, s * 56, 7, 7, 6) });
+  }
+  P.push({ name: 'hull', pts: turn(oval(0, 0, 27, 27, 8), Math.PI / 8), h: 1.8 });
+  P.push({ name: 'pack', pts: oval(0, 0, 14, 14, 6), h: 2.2 });
+  return { P, sensor: [-4, -1.5, 8, 3], lights: [], lit: true };
+}
+function buildFoundry() {      // foundry: a long hall with a ridged roof, two stacks and a bay door
+  const P = [slab(box(0, 0, 196, 160, 24))];
+  P.push(mark(box(-12, 70, 70, 5, 1)));
+  P.push({ name: 'hull', pts: box(-12, -4, 124, 96, 10), bandB: [22, 7], detail: true, h: 1.4 });
+  for (const i of [-1, 0, 1]) P.push({ name: 'pod', pts: box(-12 + i * 36, -12, 28, 58, 5), paint: true, h: 1.6 });
+  P.push({ name: 'pack', pts: box(-12, 48, 62, 14, 3) });
+  P.push({ name: 'thigh', pts: box(70, 4, 30, 78, 5), band: [8, 6], h: 1.2 });
+  for (const y of [-18, 16]) { P.push({ name: 'barrel', pts: oval(70, y, 12, 12, 8), cut: 0.7, h: 2.6 }); P.push({ name: 'leg', pts: oval(70, y, 6.5, 6.5, 8), h: 2.6 }); }
+  return { P, sensor: [-36, 46.5, 12, 2.6], lights: [[12, 46.5, 12, 2.6]], lit: true, hot: [[58, 36, 24, 3.5]] };
+}
+function buildLab() {      // lab: a faceted dome, an annex and a dish
+  const P = [slab(turn(oval(0, 0, 84, 84, 8), Math.PI / 8))];
+  P.push({ name: 'thigh', pts: box(46, 26, 32, 40, 5), band: [8, 6], paint: true });
+  P.push({ name: 'barrel', pts: beam(-18, -12, -46, -40, 6), h: 0.6 });
+  P.push({ name: 'head', pts: oval(-48, -42, 17, 17, 10), cut: 0.55, h: 1.5 });
+  P.push({ name: 'leg', pts: oval(-48, -42, 4, 4, 6), h: 1.8 });
+  P.push({ name: 'hull', pts: oval(0, 4, 36, 36, 12), cut: 0.45, h: 1.5 });
+  P.push({ name: 'pod', pts: oval(0, 4, 16, 16, 12), paint: true, cut: 0.5, band: [12, 6], h: 1.8 });
+  return { P, sensor: [-4, 2.5, 8, 3], lights: [[34, 40, 8, 2.6], [50, 40, 8, 2.6]], lit: true };
+}
+
 // ---------- kinds ----------
 // u: map units per design unit. e: half-size of the body picture in design units. walk: cycles a second. fire: shots a second.
-const mech = (build, extra) => ({ plates: true, build, sil: pose => build(pose).P.map(p => ({ pts: p.pts, h: p.low ? 0.4 : 1 })), ...extra });
+const mech = (build, extra) => ({ plates: true, build, sil: pose => build(pose).P.filter(p => p.h !== 0).map(p => ({ pts: p.pts, h: p.h ?? (p.low ? 0.4 : 1) })), ...extra });
 export const KINDS = {
   line: mech(buildLine, { u: 0.041, e: 58, walk: 0.83, fire: 2.2, guns: 2 }),
   siege: mech(buildSiege, { u: 0.047, e: 96, walk: 0.6, fire: 0.5, guns: 1, deploys: true }),
@@ -348,6 +402,10 @@ export const KINDS = {
   grazer: { draw: drawGrazer, sil: silGrazer, u: 0.055, e: 32, walk: 2.4, fire: 2.5, guns: 1, noFlash: true },
   hauler: { draw: drawHauler, sil: silHauler, u: 0.05, e: 62, walk: 0.7, fire: 1.2, guns: 1, noFlash: true },
   tender: { draw: drawTender, sil: silTender, u: 0.056, e: 34, walk: 1.1, fire: 1, guns: 1, spit: [0, -22] },
+  base: mech(buildBase, { u: 0.06, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
+  pump: mech(buildPump, { u: 0.06, e: 92, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
+  foundry: mech(buildFoundry, { u: 0.055, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
+  lab: mech(buildLab, { u: 0.06, e: 92, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   nest: { draw: drawNest, sil: silNest, u: 0.062, e: 150, walk: 0.35, fire: 0, guns: 0, noFlash: true, fixed: true, always: true },
 };
 
@@ -367,7 +425,7 @@ function shadowShape(g, sil, S, len) {      // one solid shape, so overlapping p
   g.fill('nonzero');
 }
 function bodyShape(g, K, pose, S, det, o) {
-  if (K.plates) drawPlates(g, K.build(pose), S, det, o); else K.draw(g, pose, S, det, TEAMS[o.team] || TEAMS.orange);
+  if (K.plates) drawPlates(g, K.build(pose), S, det, K.livery ? { ...o, livery: K.livery } : o); else K.draw(g, pose, S, det, TEAMS[o.team] || TEAMS.orange);
 }
 
 const FLASH = [
@@ -430,3 +488,65 @@ export function drawBody(ctx, kind, o) {
   if (o.firing && !K.noFlash && pose.kLive.some(v => v > 0.05)) { enter(ctx, K, o); flashes(ctx, K, pose, o, k < 0.5); ctx.restore(); }
 }
 export function drawUnit(ctx, kind, o) { drawShadow(ctx, kind, o); drawBody(ctx, kind, o); }
+
+// ---------- ground ----------
+// paintGround makes one picture of a piece of map, lit from the top left like everything else:
+// dusty low ground, lighter high ground with a sunlit rim, a shaded cliff face and a hard shadow,
+// ramps, black chasms whose far wall catches the light, and scattered rocks.
+//   level(x, y) gives 0 low, 1 high, 2 ramp, 3 chasm (the rules' groundLevel); leave it out for flat maps.
+//   rifts are the older maps' straight cracks ({x1,y1,x2,y2,r}); ridges their round rises ({x,y,r}).
+// Draw the result with ctx.drawImage(pic, x0, y0, w, h). Costs a fraction of a second; keep the picture.
+function ih(ix, iy, s) { let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function vn(x, y, s) { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), a = ih(ix, iy, s), b = ih(ix + 1, iy, s), c = ih(ix, iy + 1, s), d = ih(ix + 1, iy + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+export function paintGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], ridges = [], px = 2 }) {
+  const W = Math.ceil(w * px), H = Math.ceil(h * px), L = new Uint8Array(W * H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = x0 + (i + 0.5) / px, y = y0 + (j + 0.5) / px;
+    let v = level ? level(x, y) : 0;
+    if (v !== 3) for (const f of rifts) {
+      const dx = f.x2 - f.x1, dy = f.y2 - f.y1, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - f.x1) * dx + (y - f.y1) * dy) / l2)) : 0;
+      if (Math.hypot(x - f.x1 - t * dx, y - f.y1 - t * dy) < f.r * (0.78 + 0.4 * vn(x / 3, y / 3, 5))) { v = 3; break; }
+    }
+    if (v === 0) for (const r of ridges) if (Math.hypot(x - r.x, y - r.y) < r.r * (0.88 + 0.2 * vn(x / 5, y / 5, 6))) { v = 4; break; }      // 4: a gentle rise you can walk onto
+    L[j * W + i] = v;
+  }
+  const at = (i, j) => L[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
+  const pic = document.createElement('canvas'); pic.width = W; pic.height = H;
+  const g = pic.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+  const below = v => v === 0 || v === 3 || v === 4, REACH = Math.round(7 * px), EDGE = Math.max(1, Math.round(px * 0.7));
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = x0 + (i + 0.5) / px, y = y0 + (j + 0.5) / px, v = L[j * W + i];
+    let n = 0.8 + 0.24 * vn(x / 11, y / 11, 7) + 0.14 * vn(x / 2.7, y / 2.7, 8) + (ih(i, j, 9) - 0.5) * 0.12, r, gg, b;
+    if (v === 3) {
+      let k = 1; while (k <= 3 * px && at(i + k, j + k) === 3) k++;      // how far to the wall on the far side
+      const near = at(i - EDGE, j - EDGE) !== 3 || at(i - 2 * EDGE, j - 2 * EDGE) !== 3, far = k <= 3 * px ? 1 - (k - 1) / (3 * px) : 0;
+      const strata = 0.75 + 0.5 * vn(x / 9, y * 1.6, 12);
+      if (near) [r, gg, b] = [5, 3, 3]; else [r, gg, b] = [10 + 112 * far * strata, 7 + 72 * far * strata, 6 + 52 * far * strata];
+      n = 1;
+    } else if (v === 1) {
+      let face = false, rim = false;
+      for (let k = 1; k <= 2 * EDGE; k++) { if (below(at(i + k, j + k))) face = true; if (k <= EDGE + 1 && below(at(i - k, j - k))) rim = true; }
+      if (face) [r, gg, b] = [34, 21, 16]; else if (rim) [r, gg, b] = [206, 152, 112]; else [r, gg, b] = [122, 82, 60];
+    } else if (v === 4) {
+      [r, gg, b] = [102, 68, 50];
+      for (let k = 1; k <= 3 * EDGE; k++) { if (at(i - k, j - k) === 0) { n *= 1.28; break; } if (at(i + k, j + k) === 0) { n *= 0.68; break; } }
+    } else {
+      [r, gg, b] = v === 2 ? [100, 67, 49] : [74, 47, 36];
+      if (v === 2 && Math.abs(((x + y) / 2.6) % 1 - 0.5) < 0.09) n *= 1.22;      // faint tread lines across a ramp
+      for (let k = 1; k <= REACH; k++) { const q = at(i - k, j - k); if (q === 1) { n *= v === 2 ? 0.8 : 0.42; break; } if (q === 4 && k <= 3 * px) { n *= 0.74; break; } }
+      if (v === 0) { if (at(i - 1, j - 1) === 3) { [r, gg, b] = [156, 108, 80]; } else if (at(i + EDGE, j + EDGE) === 3) n *= 0.72; }      // a chasm's lit far lip, and its dark near one
+    }
+    if (v !== 3) {      // rocks: a dark stone with a lit side and a short shadow
+      const cx = Math.floor(x / 3.4), cy = Math.floor(y / 3.4);
+      if (ih(cx, cy, 20) < 0.05 + 0.1 * vn(x / 30, y / 30, 24)) {      // thicker in some stretches than others
+        const rx = (cx + 0.2 + 0.6 * ih(cx, cy, 21)) * 3.4, ry = (cy + 0.2 + 0.6 * ih(cx, cy, 22)) * 3.4, rr = 0.22 + 0.42 * ih(cx, cy, 23), dx = x - rx, dy = y - ry;
+        if (dx * dx + dy * dy < rr * rr) n *= dx + dy < 0 ? 1.45 : 0.6;
+        else if ((dx - rr * 0.9) ** 2 + (dy - rr * 0.9) ** 2 < rr * rr) n *= 0.6;
+      }
+    }
+    const c = (j * W + i) * 4;
+    d[c] = r * n; d[c + 1] = gg * n; d[c + 2] = b * n; d[c + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return pic;
+}

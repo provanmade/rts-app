@@ -31,13 +31,22 @@
 </div>
 <div id="list"></div>
 
+<h1 style="margin-top:30px">Stations</h1>
+<p>Old terraforming works, built from the same plate as the mechs. Lights and stripes take the colour of whoever holds the station: blue on the left of each pair, orange on the right, grey when nobody does.</p>
+<div id="posts"></div>
+
+<h1 style="margin-top:30px">Ground</h1>
+<p>Real pieces of two maps, at the usual battle zoom. High ground has a sunlit rim, a shaded cliff and a hard shadow; ramps are the smooth ways up; chasms and rifts are black with the far wall catching the light.</p>
+<section><h2>Broken mesa: plateau, ramps, a chasm</h2><canvas id="g-mesa"></canvas></section>
+<section><h2>Rift country: rifts</h2><canvas id="g-rift"></canvas></section>
+
 <section><h2>All together</h2><p>About 200 individuals at the usual battle zoom, to check that sides and types can be told apart, and that the phone keeps up.</p><canvas id="scene"></canvas><div class="cap" id="perf"></div></section>
 
 <script type="module">
 // The gallery for public/game/art.mjs. The game does not use the art yet.
 // Earlier studies (three looks, colour schemes, drawing styles, the hybrid) are in git history up to d03042b.
-import { TYPES } from './game/sim.mjs';
-import { drawShadow, drawBody, groundTile, LIVERIES, spriteCount, rng } from './game/art.mjs';
+import { TYPES, MAPS, POST_KINDS, groundLevel } from './game/sim.mjs';
+import { drawShadow, drawBody, groundTile, paintGround, LIVERIES, spriteCount, rng } from './game/art.mjs';
 
 const UNITS = [
   ['line', 'Line mechs', 'Six to a battalion. The wall: twin gun pods, heavy leg guards.', 42, 'blue'],
@@ -85,6 +94,37 @@ for (const x of [16, 42, 68, 94]) SCENE.push(...pack('tender', x, 31, DOWN, { se
 SCENE.push(['nest', { x: 55, y: 13, f: 0, seed: 0, team: 'orange' }, 'idle']);
 let cost = 0;
 
+const POSTS = Object.keys(POST_KINDS);
+for (const k of POSTS) document.getElementById('posts').insertAdjacentHTML('beforeend', `<section><h2>${POST_KINDS[k].name}</h2><canvas id="p-${k}"></canvas></section>`);
+function drawPosts() {
+  for (const k of POSTS) {
+    const [g, w, h] = fit(document.getElementById('p-' + k), 230);
+    ground(g, w, h, 0, 1.6);
+    group(g, w * 0.31, h * 0.5, 15, [[k, { x: 0, y: 0, f: 0, team: 'blue' }]]);
+    g.fillStyle = 'rgba(18,22,29,.5)'; g.fillRect(w * 0.62, 0, 1, h);
+    group(g, w * 0.81, h * 0.27, 3.75, [[k, { x: -7, y: 0, f: 0, team: 'blue' }], [k, { x: 7, y: 0, f: 0, team: 'orange' }]]);
+    group(g, w * 0.81, h * 0.7, 7.5, [[k, { x: 0, y: 0, f: 0, team: 'grey' }]]);
+  }
+}
+// two real pieces of map, with their stations and a few units standing on them
+const mesa = MAPS.mesa, riftMap = Object.values(MAPS).find(m => m.rifts && m.rifts.length);
+const PIECES = [
+  ['g-mesa', mesa, 60, 180, [['line', 118, 318, UP, 'blue'], ['siege', 150, 322, UP, 'blue'], ['flanker', 92, 322, UP, 'blue'], ['grazer', 140, 226, DOWN, 'orange'], ['hauler', 126, 240, DOWN, 'orange'], ['tender', 160, 236, DOWN, 'orange']]],
+  ['g-rift', riftMap, 80, 150, [['line', 120, 250, UP, 'blue'], ['grazer', 150, 190, DOWN, 'orange']]],
+];
+const pics = new Map();
+function drawPieces(t) {
+  for (const [id, M, x0, y0, units] of PIECES) {
+    if (!M) continue;
+    const [g, w, h] = fit(document.getElementById(id), 440), m = w / 110, mw = 110, mh = h / m;
+    if (!pics.has(id)) pics.set(id, paintGround({ w: mw, h: mh, x0, y0, px: 3, level: M.terrain ? (x, y) => groundLevel(M.terrain, x, y) : null, rifts: M.rifts || [], ridges: M.ridges || [] }));
+    g.drawImage(pics.get(id), 0, 0, w, h);
+    const items = M.posts.filter(p => p.x > x0 && p.x < x0 + mw && p.y > y0 && p.y < y0 + mh).map(p => [p.kind, { x: p.x - x0, y: p.y - y0, f: 0, team: p.owner === 0 ? 'blue' : 'orange' }]);
+    for (const [k, x, y, f, team] of units) items.push(...pack(k, x - x0, y - y0, f, { t, livery, team, seed: 3, moving: false }));
+    group(g, 0, 0, m, items);
+  }
+}
+
 function frame(ms) {
   const t = ms / 1000;
   for (const [kind, , , zoom, team] of UNITS) {
@@ -95,6 +135,7 @@ function frame(ms) {
     group(g, w * 0.81, h * 0.3, 7.5, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
     group(g, w * 0.81, h * 0.76, 3.75, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
   }
+  drawPosts(); drawPieces(t);
   const [g, w, h] = fit(document.getElementById('scene'), 440), m = w / 110, t0 = performance.now();
   ground(g, w, h, 0, 1.2);
   group(g, 0, 0, m, SCENE.map(([kind, o, st]) => [kind, { ...o, t, livery, moving: st === 'walk', firing: st === 'fire', deploy: 1 }]));
