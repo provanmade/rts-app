@@ -8,7 +8,7 @@ import { createSwarm } from './swarm.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'works test 1';
+const BUILD = 'works test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -169,7 +169,7 @@ function showIntro() {
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
-    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
+    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. Changed your mind? <b>Double-tap the ground</b> to deselect without giving an order. ${scrollWords().box}</p>
     <button id="go">Start</button>
     ${mapButton()}
     ${scrollButton()}
@@ -316,7 +316,7 @@ function updateBottom() {
       ${btn('adv', '', 'Advance', 'and fight', march ? '' : 'on')}
       ${btn('mar', '', 'March', 'no stopping', march ? 'on' : '')}
       ${btn('stop', '', 'Stop', ids.every(id => battle.units[id].type === 'siege') ? 'set up' : 'stay here', 'stop')}
-      ${btn('none', '', 'Deselect', 'no order', 'none')}
+      ${btn('none', '', 'Deselect', 'or double-tap', 'none')}
     </div>${foot}`);
 }
 
@@ -525,6 +525,26 @@ canvas.addEventListener('pointermove', e => {
     press.l = l; press.w = worldOf(l);
   }
 });
+// A tap on open ground with battalions selected is an order, unless a second tap follows at once in the same
+// place: that deselects and sends nothing. So the order waits a moment (DOUBLE_MS) to see which it is; the tap
+// ring shows straight away. Attacks, marches and drags are never held back.
+const DOUBLE_MS = 240, DOUBLE_PX = 44;
+let tapWait = null;
+function flushTap() { if (tapWait) { clearTimeout(tapWait.timer); tapWait = null; } }
+function groundTap(w, e) {
+  const now = performance.now();
+  if (tapWait && now - tapWait.t < DOUBLE_MS + 60 && Math.hypot(e.clientX - tapWait.sx, e.clientY - tapWait.sy) < DOUBLE_PX) {
+    flushTap();
+    sel = []; inspected = null; march = false;
+    toast('Deselected', 900);
+    updateBottom();
+    return;
+  }
+  flushTap();
+  const ids = sel.join(',');
+  effects.push({ kind: 'go', x: w.x, y: w.y, t: now });
+  tapWait = { t: now, sx: e.clientX, sy: e.clientY, timer: setTimeout(() => { tapWait = null; if (phase === 'playing' && sel.join(',') === ids) issue(w); }, DOUBLE_MS) };
+}
 function endPointer(e) {
   const up = e.type === 'pointerup';
   touches.delete(e.pointerId);
@@ -546,7 +566,11 @@ function endPointer(e) {
       sel = battle.units.filter(u => u.alive && u.side === HUMAN && u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1).map(u => u.id);
       inspected = null; if (sel.length) panelPost = null;
       updateBottom();
-    } else if (p.hasSel) issue(w, performance.now() - p.t >= HOLD_MS);
+    } else if (p.hasSel) {
+      const held = performance.now() - p.t >= HOLD_MS;
+      if (held || pick(w, FOE)) { flushTap(); issue(w, held); }
+      else groundTap(w, e);
+    }
     else {
       const foe = pick(w, FOE), post = foe ? null : postAt(w);
       inspected = foe ? foe.id : null; panelPost = post ? post.id : null;
