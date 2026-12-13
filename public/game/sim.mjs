@@ -53,13 +53,12 @@ export const BUILD_TIME = 12;           // seconds to build a battalion
 export const REFIT_RADIUS = 16;         // a battalion this close to a station that builds can be refitted
 export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
 export const REFIT_PRICE = 0.6;         // refitting costs this share of a new battalion, in proportion to what is missing
-const E_ = (n, d) => (typeof process !== 'undefined' && process.env[n] !== undefined ? Number(process.env[n]) : d);
-export const RESEARCH_TIME = E_('X_RT', 20);       // seconds a research takes; one at a time, and only while a lab is held
-export const LOOSE = E_('X_LOOSE', 1.15);             // mechs stand this much further apart than their drawn-up places
-export const WANDER = E_('X_WANDER', 0.5);             // each mech drifts this far around its place when standing
-export const WANDER_MARCH = E_('X_WANDER_MARCH', 1.3);       // and this far on the march
+export const RESEARCH_TIME = 20;       // seconds a research takes; one at a time, and only while a lab is held
+export const LOOSE = 1.15;             // mechs stand this much further apart than their drawn-up places
+export const WANDER = 0.5;             // each mech drifts this far around its place when standing
+export const WANDER_MARCH = 1.3;       // and this far on the march
 export const WANDER_PERIOD = 3.5;      // seconds for one slow drift
-export const STAGGER = E_('X_STAGGER', 0.5);            // seconds: mechs of a battalion start walking, and finish setting up or packing, up to this far apart
+export const STAGGER = 0.5;            // seconds: mechs of a battalion start walking, and finish setting up or packing, up to this far apart
 export const COST = { line: 180, siege: 240, flanker: 140 };
 // What each kind of station gives the side that holds it. `income` is supplies per second.
 export const POST_KINDS = {
@@ -290,7 +289,7 @@ export const MAPS = {
 };
 MAPS.mesa = {
   name: 'Broken mesa', blurb: 'Large. Plateaus and cliffs: the only way up is a ramp. High ground shoots further.',
-  w: 280, h: 480, timeCap: 20 * 60, spawnCap: (typeof process !== 'undefined' && Number(process.env.X_CAP)) || 110,
+  w: 280, h: 480, timeCap: 20 * 60, spawnCap: 100,
   posts: [
     { kind: 'base', x: 140, y: 450, owner: 0 },
     { kind: 'pump', x: 46, y: 384, owner: 1 },
@@ -1172,7 +1171,7 @@ function moveModels(state) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
-      if (a.u === b.u && (!a.own || a.fixed || E_('X_NOSEP', 0))) continue;      // creatures of one pack may crowd; mechs of one battalion walk round each other
+      if (a.u === b.u && (!a.own || a.fixed)) continue;      // creatures of one pack may crowd; mechs of one battalion walk round each other
       const min = (a.r + b.r) * (a.u === b.u ? 0.85 : 1);
       let dx = b.m.x - a.m.x, dy = b.m.y - a.m.y;
       if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue;
