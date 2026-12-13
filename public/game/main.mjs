@@ -650,7 +650,7 @@ function tick() {
       if (inspected === u.id) inspected = null;
       updateBottom();
     } else if (ev.type === 'bomb') {
-      if (inSight(ev.x, ev.y)) { effects.push({ kind: 'boom', x: ev.x, y: ev.y, t: now, side: ev.side }); effects.push({ kind: 'blast', x: ev.x, y: ev.y, r: ev.r, t: now }); }
+      if (inSight(ev.x, ev.y)) { effects.push({ kind: 'boom', x: ev.x, y: ev.y, t: now, side: ev.side }); if (look !== 'drawn') effects.push({ kind: 'blast', x: ev.x, y: ev.y, r: ev.r, t: now }); }      // the drawn look has its own blast
     } else if (ev.type === 'captured') {
       const p = battle.posts[ev.post], K = POST_KINDS[p.kind];
       if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
