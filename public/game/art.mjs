@@ -775,22 +775,22 @@ export function drawHit(ctx, x, y, k, o = {}) {
 export function drawTracer(ctx, x1, y1, x2, y2, o = {}) {
   const T = TEAMS[o.team] || TEAMS.blue, dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D;
   const c = o.c == null ? (o.t || 0) * (o.rate || 5) + (o.seed || 0) * 0.37 : o.c, ph = frac(c), FLY = 0.5;
-  if (ph >= FLY) { if (o.hit !== false) { const r = rng(Math.floor(c) + 3); drawHit(ctx, x2 + (r() - 0.5) * 1.2, y2 + (r() - 0.5) * 1.2, (ph - FLY) / (1 - FLY), { seed: Math.floor(c), size: 0.8 }); } return; }
+  if (ph >= FLY) { if (o.hit !== false) { const r = rng(Math.floor(c) + 3); drawHit(ctx, x2 + (r() - 0.5) * 1.2, y2 + (r() - 0.5) * 1.2, (ph - FLY) / (1 - FLY), { seed: Math.floor(c), size: 0.55 }); } return; }
   glowing(ctx, () => {
-    const h = ph / FLY * D, l = Math.min(D * 0.35, 3.4), a = Math.max(0, h - l), b = Math.max(0, h - l * 0.55);
-    ctx.lineCap = 'round'; ctx.strokeStyle = rgba(T.glow, 0.6); ctx.lineWidth = 0.5; seg(ctx, x1 + ux * a, y1 + uy * a, x1 + ux * h, y1 + uy * h);
-    ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 0.2; seg(ctx, x1 + ux * b, y1 + uy * b, x1 + ux * h, y1 + uy * h);
+    const h = ph / FLY * D, l = Math.min(D * 0.25, 2.4), a = Math.max(0, h - l), b = Math.max(0, h - l * 0.5);
+    ctx.lineCap = 'round'; ctx.strokeStyle = rgba(T.glow, 0.32); ctx.lineWidth = 0.24; seg(ctx, x1 + ux * a, y1 + uy * a, x1 + ux * h, y1 + uy * h);
+    ctx.strokeStyle = 'rgba(255,248,230,.85)'; ctx.lineWidth = 0.1; seg(ctx, x1 + ux * b, y1 + uy * b, x1 + ux * h, y1 + uy * h);
   });
 }
 
 // A siege shell on its way, k from 0 (leaving the barrel) to 1 (landing). It climbs and falls, so its shadow parts from it mid-flight.
 export function drawShell(ctx, x1, y1, x2, y2, k, o = {}) {
   const dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, x = x1 + dx * k, y = y1 + dy * k, h = Math.sin(Math.PI * k) * D * 0.16, ang = Math.atan2(dy, dx);
-  ctx.save(); ctx.translate(x - SUN[0] * h * 0.5, y - SUN[1] * h * 0.5); ctx.rotate(ang); ctx.fillStyle = 'rgba(7,6,6,.4)'; ctx.beginPath(); ctx.ellipse(0, 0, 0.6, 0.28, 0, 0, TAU); ctx.fill(); ctx.restore();
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(1 + h * 0.07, 1 + h * 0.07);
+  ctx.save(); ctx.translate(x - SUN[0] * h * 0.5, y - SUN[1] * h * 0.5); ctx.rotate(ang); ctx.fillStyle = 'rgba(7,6,6,.4)'; ctx.beginPath(); ctx.ellipse(0, 0, 0.4, 0.2, 0, 0, TAU); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(0.62 + h * 0.03, 0.62 + h * 0.03);
   ctx.fillStyle = '#26282b'; ctx.beginPath(); ctx.ellipse(0, 0, 0.62, 0.24, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = '#9499a0'; ctx.beginPath(); ctx.ellipse(0.26, -0.05, 0.26, 0.1, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(20,18,17,.3)'; ctx.lineWidth = 0.3; ctx.lineCap = 'round'; seg(ctx, -0.8, 0, -2.4, 0);      // a blur of speed behind it, no flame and no smoke
+  ctx.strokeStyle = 'rgba(20,18,17,.18)'; ctx.lineWidth = 0.3; ctx.lineCap = 'round'; seg(ctx, -0.8, 0, -1.8, 0);      // a blur of speed behind it, no flame and no smoke
   ctx.restore();
 }
 
@@ -806,9 +806,9 @@ export function drawSpit(ctx, x1, y1, x2, y2, k, o = {}) {
   });
 }
 
-// A shell landing, or anything blowing up: flash, fireball, dust ring, smoke and flung debris. o: { r (map units, default 4.5), seed }
+// A shell landing, or anything blowing up: flash, fireball, dust ring, smoke and flung debris. o: { r (map units, default 7), seed }
 export function drawBlast(ctx, x, y, k, o = {}) {
-  const r = o.r || 4.5, R = rng((o.seed || 0) * 7 + 1), e = 1 - (1 - k) * (1 - k);
+  const r = o.r || 7, R = rng((o.seed || 0) * 7 + 1), e = 1 - (1 - k) * (1 - k);
   disc(ctx, x, y, r * (0.4 + 0.9 * e)); ctx.strokeStyle = `rgba(176,126,96,${0.45 * (1 - k)})`; ctx.lineWidth = r * 0.2 * (1 - k) + 0.1; ctx.stroke();
   for (let i = 0; i < 6; i++) { const a = R() * TAU, d = r * 0.55 * R() * e, z = r * (0.25 + 0.35 * k) * (0.6 + R() * 0.6); disc(ctx, x + Math.cos(a) * d + k * r * 0.3, y + Math.sin(a) * d - k * r * 0.2, z); ctx.fillStyle = `rgba(24,21,20,${0.5 * Math.min(1, k * 4) * (1 - k)})`; ctx.fill(); }
   glowing(ctx, () => {

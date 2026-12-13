@@ -5,6 +5,7 @@ import {
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
+import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
 const BUILD = 'refit test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
@@ -16,7 +17,10 @@ try { const v = localStorage.getItem('rts.scroll'); if (v === 'one' || v === 'tw
 const scrollWords = () => (scrollMode === 'one'
   ? { map: 'Drag to scroll, pinch to zoom', box: 'To box-select, hold a finger down, then drag.', hint: 'Drag to scroll the map, pinch to zoom. Hold, then drag, to box-select.', label: 'one finger' }
   : { map: 'Two fingers scroll, a pinch zooms', box: 'Drag across the ground to box-select.', hint: 'Two fingers scroll the map, a pinch zooms. Drag on the ground to box-select.', label: 'two fingers' });
-const scrollButton = () => `<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button>`;
+// How the battle is drawn: 'drawn' (the art in art.mjs, through drawn.mjs) or 'blocks' (the plain shapes below).
+let look = 'drawn';
+try { const v = localStorage.getItem('rts.look'); if (v === 'blocks' || v === 'drawn') look = v; } catch {}
+const scrollButton = () => `<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
 let mapName = DEFAULT_MAP;
 try { const v = localStorage.getItem('rts.map'); if (MAPS[v]) mapName = v; } catch {}
@@ -25,6 +29,7 @@ function wireCard(redraw) {
   $('go').onclick = newBattle;
   $('mapOpt').onclick = () => { const names = Object.keys(MAPS); mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
+  $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
@@ -591,22 +596,24 @@ function drawUnit(u, x, y, f, now) {
   const hpPct = u.hp / (T.models * T.hpPer);
 
   if (T.structure) {
+    if (look !== 'drawn') {
     const pulse = 0.5 + 0.5 * Math.sin(now / 600);
     ctx.fillStyle = '#5a2414'; ctx.beginPath(); ctx.arc(x, y, T.modelR, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = 0.8; ctx.stroke();
     ctx.fillStyle = col; ctx.globalAlpha = 0.35 + 0.3 * pulse;
     ctx.beginPath(); ctx.arc(x, y, T.modelR * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.arc(x + Math.cos(a) * T.modelR, y + Math.sin(a) * T.modelR, 1.3, 0, Math.PI * 2); ctx.fill(); }
+    }
     const bw = 22, bx = x - bw / 2, by = y - T.modelR - 5;
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.2);
     ctx.fillStyle = '#ff7a4d'; ctx.fillRect(bx, by, bw * hpPct, 1.6);
     ctx.fillStyle = '#ffb59c'; ctx.font = 'bold 3px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('NEST', x, y + 1);
+    if (look !== 'drawn') ctx.fillText('NEST', x, y + 1);
     return;
   }
   if (T.creature) {
     // creatures: just the animals, and a small bar once the pack is hurt
-    for (const m of u.models) {
+    if (look !== 'drawn') for (const m of u.models) {
       if (!m.alive) continue;
       const q = mechAt(m);
       ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
@@ -635,7 +642,7 @@ function drawUnit(u, x, y, f, now) {
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
   const per = maxShield(battle, u) / T.models;
-  for (let mi = 0; mi < u.models.length; mi++) {
+  if (look !== 'drawn') for (let mi = 0; mi < u.models.length; mi++) {
     const m = u.models[mi];
     if (!m.alive) continue;
     const q = mechAt(m);
@@ -738,6 +745,10 @@ function draw(now) {
   ctx.fillStyle = '#2b1c16'; ctx.fillRect(0, 0, MAP.w, MAP.h);
   ctx.strokeStyle = '#4a3327'; ctx.lineWidth = 0.4; ctx.strokeRect(0, 0, MAP.w, MAP.h);
   if (!battle) return;
+  const drawn = look === 'drawn';
+  const env = drawn ? { t: now / 1000, px: sc * dpr, at: mechAt, view: [view.cx - view.w / 2 / sc - 10, view.cy - view.h / 2 / sc - 10, view.cx + view.w / 2 / sc + 10, view.cy + view.h / 2 / sc + 10] } : null;
+  if (drawn) Drawn.ground(ctx, battle, MAP);
+  else {
   for (const r of battle.ridges) {
     ctx.fillStyle = '#463024'; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#6b4b39'; ctx.lineWidth = 0.4; ctx.stroke();
@@ -768,6 +779,7 @@ function draw(now) {
     ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2 + 0.01, f.y2); ctx.stroke();
   }
   ctx.lineCap = 'butt';
+  }
 
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
@@ -780,6 +792,7 @@ function draw(now) {
       ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.prog); ctx.stroke();
     }
     if (panelPost === p.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, POST_RADIUS + 1.6, 0, Math.PI * 2); ctx.stroke(); }
+    if (!(drawn && Drawn.post(ctx, p, env))) {
     ctx.fillStyle = '#1a1512'; ctx.strokeStyle = col; ctx.lineWidth = 0.6;
     ctx.beginPath();
     if (p.kind === 'pump') ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
@@ -788,6 +801,8 @@ function draw(now) {
     else ctx.rect(p.x - 4, p.y - 4, 8, 8);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = col;
     if (p.aim) {
       // the landing site's guns firing
       ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 0.5; ctx.globalAlpha = 0.5 + 0.5 * ((frameNo >> 1) & 1);
@@ -920,7 +935,8 @@ function draw(now) {
   }
 
   // wrecks stay where mechs fell
-  for (const w of wrecks) {
+  if (drawn) Drawn.wrecks(ctx, wrecks, env);
+  else for (const w of wrecks) {
     ctx.fillStyle = COLORS[w.side]; ctx.globalAlpha = 0.22;
     if (w.side === FOE) { const r = w.type === 'hauler' ? 2 : 0.8; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; continue; }
     ctx.fillRect(w.x - 1.2, w.y - 1.2, 2.4, 2.4);
@@ -930,7 +946,7 @@ function draw(now) {
   }
 
   // fire: every mech shoots at the mech it has picked
-  for (const u of battle.units) {
+  if (!drawn) for (const u of battle.units) {
     if (!u.alive || !u.firing) continue;
     ctx.strokeStyle = COLORS[u.side];
     u.models.forEach((m, i) => {
@@ -951,6 +967,7 @@ function draw(now) {
     });
   }
 
+  if (drawn) { Drawn.bodies(ctx, battle, env); Drawn.fire(ctx, battle, env); }      // bodies and shots from the art; drawUnit then adds only bars and marks
   for (const u of battle.units) if (u.alive) { const p = P[u.id]; drawUnit(u, p.x, p.y, p.f, now); }
 
   // short-lived effects
@@ -958,7 +975,8 @@ function draw(now) {
   for (const e of effects) {
     const k = clamp((now - e.t) / 700, 0, 1);
     ctx.globalAlpha = 1 - k;
-    if (e.kind === 'pop') {
+    if (drawn && (e.kind === 'pop' || e.kind === 'boom')) { ctx.globalAlpha = 1; Drawn.effect(ctx, e, k); }
+    else if (e.kind === 'pop') {
       ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(e.x, e.y, 0.8 + k * 3, 0, Math.PI * 2); ctx.fill();
     } else if (e.kind === 'boom') {
       ctx.strokeStyle = COLORS[e.side]; ctx.lineWidth = 1.2;
