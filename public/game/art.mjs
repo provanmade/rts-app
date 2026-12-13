@@ -113,23 +113,39 @@ function buildLine(p) {
   P.push({ name: 'pack', pts: box(hx, 20 + hy, 22, 11, 3) });
   return { P, sensor: [hx - 3.5, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
 }
-// Siege: four legs, one long gun. Set up (d = 1) the legs splay into braced spades and the barrel runs out to twice its length.
+// Siege: a self-propelled gun on four jointed legs. Each leg is a real chain: hull mount, upper arm,
+// knee, lower arm, foot, with a hydraulic ram. Set up (d = 1) the legs reach out and the feet turn
+// into broad spades, and the barrel runs out to twice its length.
+const ROD = ['#aab0b6', '#565b60'], BRASS = ['#b89a54', '#6e5a2c'];
+const place = (pts, x, y, a) => { const c = Math.cos(a), s = Math.sin(a); return pts.map(q => [x + q[0] * c - q[1] * s, y + q[0] * s + q[1] * c]); };
+const strut = (x1, y1, x2, y2, w) => { const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2; return [[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]]; };
 function buildSiege(p) {
-  const d = p.d, stride = p.moving && d < 0.05 ? Math.sin(p.w) * 7 : 0, hy = p.moving && d < 0.05 ? Math.sin(p.w * 2) * 0.8 : 0, k = p.k[0], P = [];
+  const d = p.d, walking = p.moving && d < 0.05, stride = walking ? Math.sin(p.w) * 7 : 0, hy = walking ? Math.sin(p.w * 2) * 0.8 : 0, k = p.k[0], P = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const st = stride * sx * sy;
-    P.push({ name: 'leg', pts: box(sx * (19 + 4 * d), sy * (17 + 7 * d) + st * 0.5, 12, 11, 2), low: true });
-    P.push({ name: 'foot', pts: box(sx * (27 + 10 * d), sy * (22 + 13 * d) + st, 14 + 8 * d, 22 - 7 * d, 4), low: true });
+    const mx = sx * 15, my = sy * 18 + hy, kx = sx * (27 + 5 * d), ky = sy * (22 + 9 * d) + st * 0.5, fx = sx * (31 + 13 * d), fy = sy * (27 + 19 * d) + st;
+    P.push({ name: 'foot', pts: place(box(0, 0, 12 + 3 * d, 15 + 9 * d, 3), fx, fy, Math.atan2(fy - ky, fx - kx)), low: true });
+    P.push({ name: 'leg', pts: strut(kx, ky, fx, fy, 6.5), low: true, cut: 0.5 });
+    P.push({ name: 'rod', tone: ROD, pts: strut(sx * 9, sy * 25 + hy, kx, ky, 2.8), low: true, cut: 0.4 });
+    P.push({ name: 'pack', pts: strut(mx, my, kx, ky, 9), h: 0.6, cut: 0.55 });
+    P.push({ name: 'head', pts: oval(kx, ky, 5.2, 5.2, 8), h: 0.6, cut: 0.5 });
   }
-  const L = 30 + 36 * d, by = -20 + hy + k * 8;
-  P.push({ name: 'barrel', pts: box(0, by - L / 2, 8.5, L, 2) });
-  P.push({ name: 'head', pts: box(0, by - L + 2, 14, 9, 3) });      // muzzle brake
-  for (const sx of [-1, 1]) P.push({ name: 'thigh', pts: box(sx * 24, 3 + hy, 10, 28, 3), band: [6, 5], paint: true });
-  P.push({ name: 'hull', pts: [[-14, -26], [14, -26], [21, -14], [21, 18], [14, 28], [-14, 28], [-21, 18], [-21, -14]].map(q => [q[0], q[1] + hy]), bandB: [17, 4.5], detail: true });
-  P.push({ name: 'pod', pts: box(0, -17 + hy + k * 3, 20, 19, 4), paint: true });      // gun cradle
-  P.push({ name: 'head', pts: box(0, -1 + hy, 13, 11, 3) });
-  P.push({ name: 'pack', pts: box(0, 20 + hy, 26, 11, 3) });
-  return { P, sensor: [-3.5, hy - 3, 7, 1.8], lights: [[-18, hy + 13, 8, 2.2], [10, hy + 13, 8, 2.2]], flash: [[0, by - L - 6, 1.9]] };
+  const L = 34 + 36 * d, by = -16 + hy + k * 8;
+  P.push({ name: 'barrel', pts: box(0, by - L / 2, 6, L, 1.5) });
+  P.push({ name: 'barrel', pts: box(0, by - L * 0.2, 9.5, L * 0.4, 2), cut: 0.55 });
+  P.push({ name: 'head', pts: box(0, by - L * 0.62, 11, 9, 3) });      // fume extractor
+  P.push({ name: 'head', pts: box(0, by - L + 8, 12, 4.5, 1.5) });      // muzzle brake, two baffles
+  P.push({ name: 'head', pts: box(0, by - L + 1.5, 13.5, 5, 2) });
+  for (const sx of [-1, 1]) P.push({ name: 'rod', tone: ROD, pts: box(sx * 7.5, -25 + hy + k * 2, 3.4, 16, 1), cut: 0.4 });      // recoil cylinders
+  for (const sx of [-1, 1]) P.push({ name: 'thigh', pts: box(sx * 23, 4 + hy, 9, 30, 3), band: [6, 4.5], paint: true });
+  P.push({ name: 'hull', pts: [[-13, -28], [13, -28], [19, -18], [19, 22], [13, 30], [-13, 30], [-19, 22], [-19, -18]].map(q => [q[0], q[1] + hy]), bandB: [13, 4] });
+  P.push({ name: 'pack', pts: box(0, 21.5 + hy, 26, 11, 2), cut: 0.8 });      // engine deck
+  for (const i of [-1, 0, 1]) P.push({ name: 'shell', tone: BRASS, pts: oval(i * 7, 21.5 + hy, 2.8, 2.8, 6), cut: 0.5 });      // ready rounds
+  P.push({ name: 'pod', pts: [[-9, -22], [9, -22], [14, -12], [14, 6], [9, 12], [-9, 12], [-14, 6], [-14, -12]].map(q => [q[0], q[1] + hy + k * 2]), paint: true, cut: 0.62 });      // turret
+  P.push({ name: 'head', pts: box(0, -21 + hy + k * 3, 14, 8, 2) });      // mantlet
+  P.push({ name: 'head', pts: oval(-6, 2 + hy + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
+  P.push({ name: 'leg', pts: box(6.5, -3 + hy + k * 2, 6, 7, 1) });      // sight
+  return { P, sensor: [4.3, hy - 4 + k * 2, 4.4, 1.6], lights: [[-17, hy + 9, 6, 2.2], [11, hy + 9, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
 }
 // Flanker: narrow, long-legged, built to run. Big stride, slim arrowhead hull, tail fin.
 function buildFlanker(p) {
@@ -218,89 +234,217 @@ function implant(g, x, y, w, h, S) {      // a small plate of hardware set into 
   g.strokeStyle = 'rgba(8,9,10,.85)'; g.lineWidth = 0.6; g.strokeRect(x, y, w, h);
 }
 
-// Grazer: small, low, six legs, a soil-layer. Comes in tens.
+// Shared tools for living things. Shapes are smooth closed curves; `form` fills one, then rounds it
+// with a shaded band on the side away from the sun and a lit band on the side toward it.
+function smooth(g, pts) {
+  const n = pts.length; g.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n], e = pts[(i + 2) % n];
+    if (!i) g.moveTo(b[0], b[1]);
+    g.bezierCurveTo(b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6, c[0], c[1]);
+  }
+  g.closePath();
+}
+function form(g, mk, S, fill, depth, tex = null, edge = 0.5) {
+  mk(); g.fillStyle = fill; g.fill();
+  g.save(); mk(); g.clip();
+  if (tex) { g.fillStyle = g.createPattern(tex, 'repeat'); g.fillRect(-200, -200, 400, 400); g.fillRect(-200, -200, 400, 400); }
+  for (const [m, a] of [[1, 0.24], [0.6, 0.24], [0.3, 0.26]]) { g.save(); g.translate(S[0] * depth * m, S[1] * depth * m); mk(); g.lineWidth = depth * 2 * m; g.strokeStyle = `rgba(0,0,0,${a})`; g.stroke(); g.restore(); }
+  g.save(); g.translate(-S[0] * depth * 0.3, -S[1] * depth * 0.3); mk(); g.lineWidth = depth * 0.6; g.strokeStyle = 'rgba(255,240,215,.2)'; g.stroke(); g.restore();
+  g.restore();
+  mk(); g.strokeStyle = 'rgba(10,7,6,.62)'; g.lineWidth = edge; g.stroke();
+}
+// a limb through joints, tapering by the widths given; returns its outline
+function limb(pts, ws) {
+  const L = [], R = [], n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * ws[i] / 2, ny = dx / l * ws[i] / 2;
+    L.push([pts[i][0] + nx, pts[i][1] + ny]); R.push([pts[i][0] - nx, pts[i][1] - ny]);
+  }
+  return L.concat(R.reverse());
+}
+function leg(g, pts, ws, S, hex, depth = 1.4) { const o = limb(pts, ws); form(g, () => path(g, o), S, lit(g, pts[1][0], pts[1][1], 10, S, hex, 1.3, 0.6), depth, null, 0.6); }
+function hard(g, pts, S, base = METAL, c = 0.6) {      // a piece of hardware: flat plate with cut, lit edges, like the mechs
+  const top = inset(pts, c), n = pts.length;
+  path(g, pts); g.fillStyle = base; g.fill();
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * S[0] + (-dx / l) * S[1]; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath(); g.fillStyle = f > 0 ? `rgba(255,250,240,${f * 0.3})` : `rgba(0,0,0,${-f * 0.45})`; g.fill(); }
+  path(g, pts); g.strokeStyle = 'rgba(8,9,10,.9)'; g.lineWidth = 0.6; g.stroke();
+}
+let hideTex = null, shellTex = null;
+function hideCanvas() {      // pores, flecks and creases
+  if (hideTex) return hideTex;
+  const n = 96, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), r = rng(41);
+  for (let i = 0; i < 900; i++) { g.fillStyle = r() < 0.7 ? `rgba(0,0,0,${0.08 + r() * 0.2})` : `rgba(210,170,140,${0.05 + r() * 0.1})`; const s = 0.4 + r() * 0.9; g.fillRect(r() * n, r() * n, s, s); }
+  g.lineWidth = 0.4; for (let i = 0; i < 70; i++) { g.strokeStyle = `rgba(0,0,0,${0.12 + r() * 0.16})`; const x = r() * n, y = r() * n, a = r() * 6.3, l = 2 + r() * 5; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (r() - 0.5) * 2, y + Math.sin(a) * l * 0.5 + (r() - 0.5) * 2, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  return (hideTex = c);
+}
+function shellCanvas() {      // pits, stains and fine growth lines
+  if (shellTex) return shellTex;
+  const n = 96, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), r = rng(43);
+  for (let i = 0; i < 10; i++) { g.fillStyle = `rgba(40,24,14,${0.08 + r() * 0.12})`; g.beginPath(); g.ellipse(r() * n, r() * n, 4 + r() * 10, 3 + r() * 6, r() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 500; i++) { g.fillStyle = r() < 0.6 ? `rgba(0,0,0,${0.1 + r() * 0.2})` : `rgba(255,244,222,${0.06 + r() * 0.12})`; const s = 0.4 + r() * 0.8; g.fillRect(r() * n, r() * n, s, s); }
+  g.lineWidth = 0.35; for (let y = 0; y < n; y += 2.4) { g.strokeStyle = `rgba(30,18,10,${0.05 + r() * 0.1})`; g.beginPath(); g.moveTo(0, y + r()); g.lineTo(n, y + r()); g.stroke(); }
+  return (shellTex = c);
+}
+const claw = (g, x, y, a, l, w) => { const c = Math.cos(a), s = Math.sin(a); g.beginPath(); g.moveTo(x - s * w, y + c * w); g.quadraticCurveTo(x + c * l * 0.6 - s * w * 0.4, y + s * l * 0.6 + c * w * 0.4, x + c * l, y + s * l); g.quadraticCurveTo(x + c * l * 0.5 + s * w, y + s * l * 0.5 - c * w, x + s * w, y - c * w); g.closePath(); g.fillStyle = '#d9c9ad'; g.fill(); g.strokeStyle = 'rgba(10,7,6,.8)'; g.lineWidth = 0.4; g.stroke(); };
+
+// Grazer: a low armoured soil-layer built like a woodlouse. Overlapping back plates, six jointed legs
+// working underneath, digging jaws, feelers. The mesh shows as hot seams between the plates.
+const GRAZ_W = [10.5, 12.2, 12.4, 11.2, 9.2, 6.6];
 function drawGrazer(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
+  const tex = det >= 2 ? shellCanvas() : null;
   for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-    const a = p.w + (i + (s > 0 ? 1 : 0)) * Math.PI, sw = p.moving ? Math.sin(a) * 5 : 0, by = -9 + i * 10;
-    g.strokeStyle = HIDE_D; g.lineWidth = 2.8;
-    g.beginPath(); g.moveTo(s * 6, by); g.lineTo(s * 13.5, by - 3 + sw * 0.4); g.lineTo(s * 19.5, by + 3 + sw); g.stroke();
+    const a = p.w + (i + (s > 0 ? 1 : 0)) * Math.PI, sw = p.moving ? Math.sin(a) * 4.5 : 0, by = -7 + i * 9.5;
+    const kx = s * 16, ky = by - 4 + sw * 0.5, fx = s * 21.5, fy = by + 3.5 + sw;
+    leg(g, [[s * 7, by], [kx, ky], [fx, fy]], [3.6, 2.6, 0.9], S, '#3a2c25', 1);
+    if (det >= 1) { g.strokeStyle = '#1a1310'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(kx, ky); g.lineTo(kx + s * 2.4, ky - 2.6); g.stroke(); }      // knee spine
   }
-  ell(g, 0, 11, 9.5, 14); g.fillStyle = lit(g, 0, 11, 14, S, HIDE); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.8; g.stroke();
-  if (det >= 1) { g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 0.8; for (const y of [6, 12, 18]) { g.beginPath(); g.moveTo(-8.5, y - 1); g.quadraticCurveTo(0, y + 3, 8.5, y - 1); g.stroke(); } }
-  ell(g, 0, -5, 9, 8.5); g.fillStyle = lit(g, 0, -5, 9, S, SHELL_D, 1.5); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.8; g.stroke();
-  ell(g, 0, -16, 6, 5.5); g.fillStyle = lit(g, 0, -16, 6, S, '#4d3f35'); g.fill(); g.stroke();
-  const open = 1.5 + p.k[0] * 3.5;      // jaws
-  g.strokeStyle = '#c9b89c'; g.lineWidth = 1.4;
-  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 3.2, -20); g.quadraticCurveTo(s * (4 + open), -25, s * open * 0.7, -27.5); g.stroke(); }
-  if (det >= 1) implant(g, -3.2, -8.5, 6.4, 5, S);
-  glowOn(g, T, det); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 5 : 1.8;
-  g.beginPath(); g.moveTo(0, det === 0 ? -6 : 0); g.lineTo(0, 22); g.stroke();
-  g.fillStyle = T.light; for (const y of [3, 11, 19]) { g.beginPath(); g.arc(0, y, det === 0 ? 2.4 : 1.5, 0, TAU); g.fill(); }
-  g.shadowBlur = 0;
+  // tail plate, then the back plates from the rear forward so each overlaps the one behind
+  form(g, () => smooth(g, [[-5, 22], [0, 20.5], [5, 22], [3.2, 27], [0, 29.5], [-3.2, 27]]), S, lit(g, 0, 25, 6, S, '#5d4e42'), 1.4, tex);
+  for (let i = 5; i >= 0; i--) {
+    const w = GRAZ_W[i], y = -8 + i * 6.1;
+    if (i < 5) {      // the seam: light from the mesh leaking out from under this plate
+      glowOn(g, T, det, 3); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 2.4 : 0.7;
+      g.beginPath(); g.moveTo(-w * 0.6, y + 4.6); g.quadraticCurveTo(0, y + 3.5, w * 0.6, y + 4.6); g.stroke(); g.shadowBlur = 0;
+    }
+    form(g, () => smooth(g, [[-w, y + 1], [-w * 0.82, y - 3.4], [0, y - 5], [w * 0.82, y - 3.4], [w, y + 1], [w * 0.74, y + 4.4], [0, y + 3.1], [-w * 0.74, y + 4.4]]), S, lit(g, 0, y, w, S, i % 2 ? '#5f5246' : '#6a5b4c', 1.4, 0.42), 2.6, tex);
+    if (det >= 1) { g.strokeStyle = 'rgba(255,240,215,.22)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(-w * 0.6, y - 3.2); g.quadraticCurveTo(0, y - 4.6, w * 0.6, y - 3.2); g.stroke(); }
+    if (det >= 2 && i > 0 && i < 4) hard(g, oval(0, y - 0.6, 1.5, 1.5, 6), S, METAL, 0.5);      // spinal studs
+  }
+  // head shield, eyes, feelers, jaws
+  const sway = p.moving ? Math.sin(p.w * 2) * 1.2 : 0;
+  g.strokeStyle = '#231a16'; g.lineWidth = 0.7;
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 3.5, -20.5); g.quadraticCurveTo(s * 8, -25 + sway * s, s * 12.5, -30 + sway); g.stroke(); }
+  const open = 1 + p.k[0] * 3.2;
+  for (const s of [-1, 1]) claw(g, s * 2.8, -21, -Math.PI / 2 + s * (0.25 - open * 0.16) * -1, 6.4, 1.3);
+  form(g, () => smooth(g, [[-9.4, -12.5], [-8.4, -19], [0, -22.6], [8.4, -19], [9.4, -12.5], [0, -10.4]]), S, lit(g, 0, -16, 9, S, '#40342c', 1.4, 0.42), 2.6, tex);
+  for (const s of [-1, 1]) { g.beginPath(); g.arc(s * 6.4, -16.6, 1, 0, TAU); g.fillStyle = '#0b0807'; g.fill(); }
+  if (det >= 1) hard(g, box(2.2, -14.4, 4.4, 3, 0.6), S, METAL, 0.55);      // implant
 }
-const silGrazer = () => [{ pts: oval(0, 11, 9.5, 14), h: 0.45 }, { pts: oval(0, -8, 9, 13), h: 0.45 }, { pts: box(0, 1, 38, 26, 8), h: 0.15 }];
+const silGrazer = () => [{ pts: oval(0, 8, 12, 20), h: 0.5 }, { pts: oval(0, -14, 9.5, 9), h: 0.45 }, { pts: box(0, 3, 42, 28, 8), h: 0.15 }];
 
-// Hauler: huge and slow, four thick legs, a cargo frame grown into its back, and a wall of shell across the front.
-function shieldPath(g) { g.beginPath(); g.arc(0, 8, 47, Math.PI * 1.11, Math.PI * 1.89); g.arc(0, 8, 30, Math.PI * 1.84, Math.PI * 1.16, true); g.closePath(); }
+// Hauler: a huge four-legged beast of burden, armoured like an ankylosaur. Rows of bony scutes down the
+// back, a harness of hardware bolted along the spine, and a frill of overlapping shell plates across the front.
+const HAUL_R = rng(19), HAUL_CHIP = Array.from({ length: 40 }, () => HAUL_R());
+function frill(g, i) {      // one of five plates of the front shield, outer edge chipped
+  const a0 = Math.PI * (1.1 + i * 0.16) - 0.03, a1 = a0 + Math.PI * 0.16 + 0.06, pts = [];
+  for (let k = 0; k <= 5; k++) { const a = a0 + (a1 - a0) * k / 5, r = 46 + (i === 2 ? 2.5 : 0) + (HAUL_CHIP[i * 6 + k] - 0.5) * 3.4; pts.push([Math.cos(a) * r, 8 + Math.sin(a) * r]); }
+  for (let k = 5; k >= 0; k--) { const a = a0 + (a1 - a0) * k / 5; pts.push([Math.cos(a) * 29, 8 + Math.sin(a) * 29]); }
+  path(g, pts);
+}
 function drawHauler(g, p, S, det, T) {
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const sw = p.moving ? Math.sin(p.w + (sx * sy > 0 ? 0 : Math.PI)) * 6 : 0, fx = sx * 33, fy = sy * 24 + 8 + sw;
-    ell(g, fx, fy, 10, 13); g.fillStyle = lit(g, fx, fy, 13, S, '#2b201b'); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.9; g.stroke();
-    if (det >= 1) { g.strokeStyle = '#cdbda3'; g.lineWidth = 1.6; g.lineCap = 'round'; for (const c of [-5, 0, 5]) { g.beginPath(); g.moveTo(fx + c, fy - 11); g.lineTo(fx + c, fy - 15); g.stroke(); } }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const hide = det >= 2 ? hideCanvas() : null, shell = det >= 2 ? shellCanvas() : null;
+  const w = p.moving ? p.w : 0, mv = p.moving ? 1 : 0;
+  for (const sx of [-1, 1]) for (const front of [1, 0]) {      // legs: shoulder or hip under the body, elbow out, foot planted
+    const sw = Math.sin(w + (sx * (front ? 1 : -1) > 0 ? 0 : Math.PI)) * 6 * mv;
+    const J = front ? [[sx * 20, -4], [sx * 37, 0 + sw * 0.4], [sx * 40, -13 + sw]] : [[sx * 20, 36], [sx * 37, 41 + sw * 0.4], [sx * 41, 29 + sw]];
+    leg(g, J, [15, 11, 8.5], S, '#33261f', 2.6);
+    const [fx, fy] = J[2];
+    form(g, () => smooth(g, [[fx - 6, fy + 3], [fx - 6.5, fy - 4], [fx, fy - 7.5], [fx + 6.5, fy - 4], [fx + 6, fy + 3], [fx, fy + 5]]), S, lit(g, fx, fy, 7, S, '#2b201a'), 1.6, hide);
+    for (const c of [-4, 0, 4]) claw(g, fx + c, fy - 6.2, -Math.PI / 2 + c * 0.06, 5, 1.3);
   }
-  ell(g, 0, 16, 30, 40); g.fillStyle = lit(g, 0, 16, 40, S, HIDE); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 1; g.stroke();
-  if (det >= 1) for (const [y, w] of [[2, 24], [16, 21], [30, 17], [43, 11]]) {      // ridge plates down the spine
-    const pts = [[0, y - 6], [w / 2, y], [w / 2 - 3, y + 5], [0, y + 2], [-w / 2 + 3, y + 5], [-w / 2, y]];
-    path(g, pts); g.fillStyle = lit(g, 0, y, w / 2, S, SHELL_D); g.fill(); g.strokeStyle = 'rgba(8,6,5,.7)'; g.lineWidth = 0.6; g.stroke();
+  const tail = Math.sin(w) * 4 * mv;
+  leg(g, [[0, 48], [tail * 0.5, 60], [tail, 70]], [15, 8, 2], S, '#33261f', 2);
+  const body = () => smooth(g, [[0, -22], [18, -18], [28, -2], [30.5, 18], [26, 38], [14, 52], [0, 56], [-14, 52], [-26, 38], [-30.5, 18], [-28, -2], [-18, -18]]);
+  form(g, body, S, lit(g, 0, 16, 40, S, HIDE, 1.4, 0.45), 8, hide, 0.9);
+  if (det >= 1) {      // creases across the flanks
+    g.save(); body(); g.clip(); g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = 0.6;
+    for (const y of [-8, 2, 12, 22, 32, 42]) for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 32, y + 3); g.quadraticCurveTo(s * 24, y - 1, s * 19, y + 1.5); g.stroke(); }
+    g.restore();
   }
-  for (const sx of [-1, 1]) {      // cargo frame
-    g.fillStyle = lit(g, sx * 15, 20, 20, S, METAL); g.fillRect(sx * 15 - 2.2, 0, 4.4, 40); g.strokeStyle = 'rgba(8,9,10,.85)'; g.lineWidth = 0.6; g.strokeRect(sx * 15 - 2.2, 0, 4.4, 40);
+  for (let row = 0; row < 6; row++) for (const col of [-2, -1, 1, 2]) {      // scutes: keeled bony plates, lit on one face and shaded on the other
+    const y = -8 + row * 10.4 + (Math.abs(col) === 2 ? 4 : 0), x = col * (Math.abs(col) === 2 ? 10.5 : 6.2) * (1 - Math.max(0, row - 3) * 0.14), s = (Math.abs(col) === 2 ? 3.6 : 4.4) * (1 - row * 0.05);
+    if (y > 50) continue;
+    const pts = [[x, y - s * 1.2], [x + s, y - s * 0.2], [x + s * 0.7, y + s], [x - s * 0.7, y + s], [x - s, y - s * 0.2]];
+    path(g, pts); g.fillStyle = shade(SHELL_D, 0.95); g.fill();
+    g.beginPath(); g.moveTo(x, y - s * 1.2); g.lineTo(x, y + s); g.lineTo(S[0] < 0 ? x - s * 0.7 : x + s * 0.7, y + s); g.lineTo(S[0] < 0 ? x - s : x + s, y - s * 0.2); g.closePath(); g.fillStyle = 'rgba(255,240,215,.26)'; g.fill();
+    g.beginPath(); g.moveTo(x, y - s * 1.2); g.lineTo(x, y + s); g.lineTo(S[0] < 0 ? x + s * 0.7 : x - s * 0.7, y + s); g.lineTo(S[0] < 0 ? x + s : x - s, y - s * 0.2); g.closePath(); g.fillStyle = 'rgba(0,0,0,.3)'; g.fill();
+    path(g, pts); g.strokeStyle = 'rgba(10,7,6,.75)'; g.lineWidth = 0.5; g.stroke();
   }
-  if (det >= 1) for (const y of [6, 20, 34]) { g.fillStyle = shade(METAL, 0.8); g.fillRect(-17, y - 1.6, 34, 3.2); g.strokeStyle = 'rgba(8,9,10,.7)'; g.strokeRect(-17, y - 1.6, 34, 3.2); }
-  glowOn(g, T, det); g.fillStyle = T.light; for (const sx of [-1, 1]) for (const y of [2, 38]) { g.beginPath(); g.arc(sx * 15, y, det === 0 ? 3.4 : 2.2, 0, TAU); g.fill(); } g.shadowBlur = 0;
-  // the armoured front
-  shieldPath(g); g.fillStyle = lit(g, 0, -26, 46, S, SHELL, 1.35, 0.6); g.fill();
-  g.save(); g.clip();
-  for (let i = 0; i < 5; i++) {      // lit and shaded faces of the shell segments
-    const a0 = Math.PI * (1.11 + i * 0.156), a1 = a0 + Math.PI * 0.156, am = (a0 + a1) / 2, f = Math.cos(am) * S[0] + Math.sin(am) * S[1];
-    g.beginPath(); g.moveTo(0, 8); g.arc(0, 8, 50, a0, a1); g.closePath(); g.fillStyle = f > 0 ? `rgba(255,248,232,${f * 0.22})` : `rgba(0,0,0,${-f * 0.38})`; g.fill();
-    if (det >= 1) { g.strokeStyle = 'rgba(8,6,5,.55)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(Math.cos(a0) * 30, 8 + Math.sin(a0) * 30); g.lineTo(Math.cos(a0) * 48, 8 + Math.sin(a0) * 48); g.stroke(); }
+  // the harness: straps round the barrel of the body, a spine of plate with couplings and lights
+  g.save(); body(); g.clip();
+  for (const y of [4, 36]) { g.strokeStyle = '#14100e'; g.lineWidth = 4.4; g.beginPath(); g.moveTo(-32, y + 3); g.quadraticCurveTo(0, y - 4, 32, y + 3); g.stroke(); g.strokeStyle = 'rgba(120,125,130,.5)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(-32, y + 1.4); g.quadraticCurveTo(0, y - 5.6, 32, y + 1.4); g.stroke(); }
+  g.restore();
+  hard(g, box(0, 20, 9, 42, 2.5), S, METAL, 0.62);
+  for (const y of [2, 20, 38]) hard(g, box(0, y, 15, 6.5, 2), S, shade(METAL, 0.85), 0.6);
+  if (det >= 1) for (const sx of [-1, 1]) hard(g, box(sx * 26, 4, 5, 5, 1.2), S, METAL, 0.5);
+  glowOn(g, T, det); g.fillStyle = T.light; for (const y of [11, 29]) { g.beginPath(); g.arc(0, y, det === 0 ? 3.2 : 1.7, 0, TAU); g.fill(); } g.shadowBlur = 0;
+  // head, tucked behind the shield
+  form(g, () => smooth(g, [[-8, -16], [-7, -25], [0, -29], [7, -25], [8, -16], [0, -13]]), S, lit(g, 0, -21, 9, S, '#2f231d'), 2, hide);
+  // the frill: horns first, then five overlapping plates, light from the mesh in the joints between them
+  for (const sx of [-1, 1]) { const o = limb([[sx * 21, -29], [sx * 26, -41], [sx * 24.5, -53]], [8, 5, 0.8]); path(g, o); const hg = g.createLinearGradient(0, -29, 0, -53); hg.addColorStop(0, '#8d7d68'); hg.addColorStop(0.6, '#d9c9ad'); hg.addColorStop(1, '#f1e6d0'); g.fillStyle = hg; g.fill(); g.strokeStyle = 'rgba(10,7,6,.85)'; g.lineWidth = 0.6; g.stroke(); }
+  for (const i of [0, 4, 1, 3, 2]) {
+    const am = Math.PI * (1.18 + i * 0.16), f = Math.cos(am) * S[0] + Math.sin(am) * S[1];
+    form(g, () => frill(g, i), S, lit(g, Math.cos(am) * 38, 8 + Math.sin(am) * 38, 16, S, shade(SHELL, 0.86 + 0.24 * f), 1.3, 0.6), 2.4, shell, 0.8);
+    if (det >= 1) {      // growth rings and a crack
+      g.save(); frill(g, i); g.clip(); g.strokeStyle = 'rgba(40,24,14,.3)'; g.lineWidth = 0.5;
+      for (const r of [34, 38.5, 42.5]) { g.beginPath(); g.arc(0, 8, r, am - 0.3, am + 0.3); g.stroke(); }
+      g.strokeStyle = 'rgba(10,7,6,.55)'; g.lineWidth = 0.45; const c0 = am + (HAUL_CHIP[30 + i] - 0.5) * 0.3; g.beginPath(); g.moveTo(Math.cos(c0) * 47, 8 + Math.sin(c0) * 47); g.lineTo(Math.cos(c0 + 0.04) * 41, 8 + Math.sin(c0 + 0.04) * 41); g.lineTo(Math.cos(c0 - 0.02) * 37, 8 + Math.sin(c0 - 0.02) * 37); g.stroke();
+      g.restore();
+    }
   }
-  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 5; g.beginPath(); g.arc(0, 8, 31, Math.PI * 1.1, Math.PI * 1.9); g.stroke();      // shade where the shell meets the body
-  g.fillStyle = T.paint; g.globalAlpha = 0.9;      // the mesh shows through the shell as three hot marks
-  for (const a of [1.33, 1.5, 1.67]) { const w = det === 0 ? 0.09 : 0.055; g.beginPath(); g.arc(0, 8, 43, Math.PI * (a - w), Math.PI * (a + w)); g.arc(0, 8, 35, Math.PI * (a + w * 0.4), Math.PI * (a - w * 0.4), true); g.closePath(); g.fill(); }
-  g.globalAlpha = 1; g.restore();
-  shieldPath(g); g.strokeStyle = 'rgba(8,6,5,.95)'; g.lineWidth = 1.1; g.stroke();
-  for (const sx of [-1, 1]) { const pts = [[sx * 20, -32], [sx * 26, -29], [sx * 27, -47]]; path(g, pts); g.fillStyle = '#e2d3b9'; g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.7; g.stroke(); }      // tusks
+  glowOn(g, T, det, 6); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 3.6 : 1.4;
+  for (let i = 1; i < 5; i++) { const a = Math.PI * (1.1 + i * 0.16); g.beginPath(); g.moveTo(Math.cos(a) * 31, 8 + Math.sin(a) * 31); g.lineTo(Math.cos(a) * (det === 0 ? 44 : 40), 8 + Math.sin(a) * (det === 0 ? 44 : 40)); g.stroke(); }
+  g.shadowBlur = 0;
+  if (det >= 1) for (const a of [1.26, 1.5, 1.74]) hard(g, oval(Math.cos(Math.PI * a) * 43, 8 + Math.sin(Math.PI * a) * 43, 1.7, 1.7, 6), S, METAL, 0.5);      // bolts through the shell
 }
-const silHauler = () => [{ pts: oval(0, 16, 30, 40, 14), h: 1 }, { pts: oval(0, -14, 46, 26, 14), h: 1.1 }, { pts: box(0, 8, 86, 74, 14), h: 0.3 }];
+const silHauler = () => [{ pts: oval(0, 18, 30, 40, 14), h: 1 }, { pts: oval(0, -16, 46, 26, 14), h: 1.1 }, { pts: box(0, 14, 88, 70, 14), h: 0.3 }];
 
-// Tender: primate build, walks on its knuckles, stands back and spits from the glowing sac on its back.
+// Tender: built like a great ape and walks on its knuckles. Heavy shoulders and forearms, a ridged skull,
+// and a caged bladder on its back that feeds whatever it spits.
 function drawTender(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
-  const sw = p.moving ? Math.sin(p.w) * 5 : 0, k = p.k[0];
-  for (const s of [-1, 1]) { ell(g, s * 9, 20 - sw * s, 4.5, 7); g.fillStyle = lit(g, s * 9, 20, 7, S, '#2b201b'); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.7; g.stroke(); }
-  for (const s of [-1, 1]) {      // long arms
-    const a = sw * s, ex = s * 21, ey = -13 + a * 0.5, hx = s * 15, hy = -25 + a;
-    g.strokeStyle = 'rgba(8,6,5,.95)'; g.lineWidth = 6.4; g.beginPath(); g.moveTo(s * 12, -4); g.lineTo(ex, ey); g.lineTo(hx, hy); g.stroke();
-    g.strokeStyle = shade(HIDE, S[0] * s < 0 ? 0.8 : 1.35); g.lineWidth = 4.6; g.beginPath(); g.moveTo(s * 12, -4); g.lineTo(ex, ey); g.lineTo(hx, hy); g.stroke();
-    g.beginPath(); g.arc(hx, hy, 3.6, 0, TAU); g.fillStyle = SHELL; g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.7; g.stroke();
+  const hide = det >= 2 ? hideCanvas() : null, sw = p.moving ? Math.sin(p.w) * 4.5 : 0, k = p.k[0], HAIR = '#3a2b24';
+  for (const s of [-1, 1]) {      // hind legs
+    const a = -sw * s, kx = s * 13.5, ky = 20 + a * 0.5, fx = s * 10.5, fy = 27.5 + a;
+    leg(g, [[s * 6, 13], [kx, ky], [fx, fy]], [8.5, 6.5, 4.5], S, HAIR, 1.6);
+    form(g, () => smooth(g, [[fx - 3.4, fy + 1], [fx - 2.6, fy - 4.6], [fx + 2.6, fy - 4.6], [fx + 3.4, fy + 1], [fx, fy + 3]]), S, lit(g, fx, fy, 4, S, '#241a15'), 1, hide);
   }
-  ell(g, 0, 10, 8.5, 12); g.fillStyle = lit(g, 0, 10, 12, S, HIDE); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.8; g.stroke();
-  ell(g, 0, -4, 15, 8.5); g.fillStyle = lit(g, 0, -4, 15, S, '#5a473c'); g.fill(); g.stroke();
-  // the sac and the tube that feeds the throat
-  glowOn(g, T, det, 9);
-  const sg = g.createRadialGradient(0, 7, 0.5, 0, 7, 9); sg.addColorStop(0, T.light); sg.addColorStop(0.55, T.glow); sg.addColorStop(1, shade(T.paint, 0.55));
-  ell(g, 0, 7, det === 0 ? 7 : 5.8, det === 0 ? 10 : 8.8); g.fillStyle = sg; g.fill();
-  g.strokeStyle = T.glow; g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, -1); g.lineTo(0, -12); g.stroke();
-  g.shadowBlur = 0;
-  if (det >= 1) { g.strokeStyle = shade(METAL, 0.9); g.lineWidth = 1.3; for (const y of [3, 7.5, 12]) { g.beginPath(); g.moveTo(-5.6, y); g.quadraticCurveTo(0, y + 2, 5.6, y); g.stroke(); } }      // cage bands
-  ell(g, 0, -14, 6, 6.5); g.fillStyle = lit(g, 0, -14, 6.5, S, SHELL); g.fill(); g.strokeStyle = 'rgba(8,6,5,.9)'; g.lineWidth = 0.8; g.stroke();
-  if (det >= 1) { g.strokeStyle = METAL; g.lineWidth = 1.6; g.beginPath(); g.arc(0, -13, 7.2, Math.PI * 0.15, Math.PI * 0.85); g.stroke(); }      // collar
-  glowOn(g, T, det); g.fillStyle = T.light; g.beginPath(); g.arc(0, -19.5, 1.6 + k * 2.2, 0, TAU); g.fill(); g.shadowBlur = 0;
+  for (const s of [-1, 1]) {      // arms: upper arm, a heavier forearm, the hand turned under onto its knuckles
+    const a = sw * s, ex = s * 23.5, ey = -11 + a * 0.5, hx = s * 17.5, hy = -24.5 + a;
+    leg(g, [[s * 12.5, -5], [ex, ey], [hx, hy]], [8.5, 9.5, 6.4], S, HAIR, 2);
+    form(g, () => smooth(g, [[hx - 4.4, hy + 1.5], [hx - 4.6, hy - 2.6], [hx, hy - 4.6], [hx + 4.6, hy - 2.6], [hx + 4.4, hy + 1.5], [hx, hy + 3]]), S, lit(g, hx, hy, 5, S, '#241a15'), 1.2, hide);
+    if (det >= 1) { g.strokeStyle = 'rgba(10,7,6,.7)'; g.lineWidth = 0.45; for (const c of [-2.2, 0, 2.2]) { g.beginPath(); g.moveTo(hx + c, hy - 4); g.lineTo(hx + c * 0.9, hy - 0.6); g.stroke(); } }
+  }
+  const torso = () => smooth(g, [[0, -10], [11, -9.5], [16.5, -4], [13.5, 4], [8.5, 14], [5.4, 20], [0, 21.5], [-5.4, 20], [-8.5, 14], [-13.5, 4], [-16.5, -4], [-11, -9.5]]);
+  form(g, torso, S, lit(g, 0, 4, 20, S, '#46352c', 1.4, 0.45), 4.5, hide, 0.8);
+  if (det >= 1) {      // coat: short strokes lying back along the body, and the shoulder blades
+    g.save(); torso(); g.clip();
+    const r = rng(61); g.lineWidth = 0.5;
+    for (let i = 0; i < 160; i++) { const x = (r() - 0.5) * 32, y = -10 + r() * 31, l = 1.6 + r() * 2.8; g.strokeStyle = r() < 0.5 ? 'rgba(0,0,0,.42)' : 'rgba(200,160,130,.24)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + x * 0.05, y + l); g.stroke(); }
+    for (const s of [-1, 1]) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(s * 4, -7); g.quadraticCurveTo(s * 12, -4, s * 9, 3); g.stroke(); }
+    g.restore();
+  }
+  // the bladder, its veins, and the cage and clamps that hold it
+  const sac = () => smooth(g, [[0, -1.5], [5.6, 2], [6.2, 9], [3.4, 15.6], [0, 17], [-3.4, 15.6], [-6.2, 9], [-5.6, 2]]);
+  glowOn(g, T, det, 4);
+  const sg = g.createRadialGradient(S[0] * 1.5, 7 + S[1] * 2, 0.5, 0, 8, 10); sg.addColorStop(0, T.glow); sg.addColorStop(0.45, shade(T.paint, 0.8)); sg.addColorStop(1, shade(T.paint, 0.3));
+  sac(); g.fillStyle = sg; g.fill(); g.shadowBlur = 0;
+  if (det >= 1) {
+    g.save(); sac(); g.clip(); g.strokeStyle = 'rgba(90,20,6,.55)'; g.lineWidth = 0.5;
+    for (const s of [-1, 1]) { g.beginPath(); g.moveTo(0, 16); g.quadraticCurveTo(s * 2, 10, s * 5.5, 6); g.moveTo(s * 1.6, 11); g.lineTo(s * 4.6, 12.5); g.moveTo(s * 0.6, 5); g.quadraticCurveTo(s * 2.4, 2.4, s * 4.4, 1.6); g.stroke(); }
+    g.fillStyle = 'rgba(255,250,235,.55)'; g.beginPath(); g.ellipse(S[0] * 2.6, 5 + S[1] * 2.4, 1.7, 0.9, -0.6, 0, TAU); g.fill();
+    g.restore();
+  }
+  sac(); g.strokeStyle = 'rgba(10,7,6,.85)'; g.lineWidth = 0.6; g.stroke();
+  if (det >= 1) {
+    for (const y of [3, 9.5]) { g.strokeStyle = '#15181b'; g.lineWidth = 2; g.beginPath(); g.moveTo(-6.4, y); g.quadraticCurveTo(0, y + 2.2, 6.4, y); g.stroke(); g.strokeStyle = shade(METAL, 1.5); g.lineWidth = 0.6; g.beginPath(); g.moveTo(-6.2, y - 0.5); g.quadraticCurveTo(0, y + 1.7, 6.2, y - 0.5); g.stroke(); }
+    for (const s of [-1, 1]) hard(g, box(s * 7, 6.2, 3, 5.4, 0.8), S, METAL, 0.55);
+    for (const s of [-1, 1]) { g.strokeStyle = '#120e0c'; g.lineWidth = 1.7; g.beginPath(); g.moveTo(s * 3.6, 0); g.quadraticCurveTo(s * 6.5, -6, s * 3.4, -11); g.stroke(); g.strokeStyle = T.glow; g.globalAlpha = 0.75; g.lineWidth = 0.6; g.stroke(); g.globalAlpha = 1; }      // feed hoses
+  }
+  // head: skull plate with a crest, brow, eye pits, and the collar
+  if (det >= 1) hard(g, [[-6.6, -11.4], [6.6, -11.4], [5.6, -8.2], [-5.6, -8.2]], S, METAL, 0.6);
+  form(g, () => smooth(g, [[0, -22], [4.6, -19.6], [6.2, -14.5], [4.8, -10], [0, -8.8], [-4.8, -10], [-6.2, -14.5], [-4.6, -19.6]]), S, lit(g, 0, -15, 7, S, SHELL_D, 1.45, 0.5), 2, det >= 2 ? shellCanvas() : null);
+  if (det >= 1) {
+    g.strokeStyle = 'rgba(10,7,6,.6)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(0, -20.5); g.lineTo(0, -10); g.stroke();
+    g.strokeStyle = 'rgba(255,240,215,.3)'; g.lineWidth = 0.4; g.beginPath(); g.moveTo(-0.7, -20.5); g.lineTo(-0.7, -10); g.stroke();
+    for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * 3, -18.2, 1.4, 0.9, s * 0.4, 0, TAU); g.fillStyle = '#0b0807'; g.fill(); }
+  }
+  glowOn(g, T, det); g.fillStyle = T.light; g.beginPath(); g.arc(0, -21.6, 0.9 + k * 2.4, 0, TAU); g.fill(); g.shadowBlur = 0;
 }
-const silTender = () => [{ pts: oval(0, 6, 9, 16), h: 0.7 }, { pts: oval(0, -6, 16, 12), h: 0.8 }, { pts: box(0, -12, 46, 30, 8), h: 0.25 }];
+const silTender = () => [{ pts: oval(0, 6, 10, 17), h: 0.7 }, { pts: oval(0, -7, 17, 13), h: 0.8 }, { pts: box(0, -10, 50, 34, 8), h: 0.25 }];
 
 // Nest: a mound of hide and shell around a glowing pit, roots running out, relay masts grown into it.
 const NEST_R = rng(77), NEST_EDGE = Array.from({ length: 26 }, () => 0.9 + NEST_R() * 0.13), NEST_ROOT = Array.from({ length: 9 }, (_, i) => [i * TAU / 9 + NEST_R() * 0.4, 118 + NEST_R() * 26, NEST_R() - 0.5]);
@@ -397,11 +541,11 @@ function buildLab() {      // lab: a faceted dome, an annex and a dish
 const mech = (build, extra) => ({ plates: true, build, sil: pose => build(pose).P.filter(p => p.h !== 0).map(p => ({ pts: p.pts, h: p.h ?? (p.low ? 0.4 : 1) })), ...extra });
 export const KINDS = {
   line: mech(buildLine, { u: 0.041, e: 58, walk: 0.83, fire: 2.2, guns: 2 }),
-  siege: mech(buildSiege, { u: 0.047, e: 96, walk: 0.6, fire: 0.5, guns: 1, deploys: true }),
+  siege: mech(buildSiege, { u: 0.047, e: 102, walk: 0.6, fire: 0.5, guns: 1, deploys: true }),
   flanker: mech(buildFlanker, { u: 0.044, e: 50, walk: 1.7, fire: 3, guns: 2 }),
   grazer: { draw: drawGrazer, sil: silGrazer, u: 0.055, e: 32, walk: 2.4, fire: 2.5, guns: 1, noFlash: true },
-  hauler: { draw: drawHauler, sil: silHauler, u: 0.05, e: 62, walk: 0.7, fire: 1.2, guns: 1, noFlash: true },
-  tender: { draw: drawTender, sil: silTender, u: 0.056, e: 34, walk: 1.1, fire: 1, guns: 1, spit: [0, -22] },
+  hauler: { draw: drawHauler, sil: silHauler, u: 0.05, e: 74, walk: 0.7, fire: 1.2, guns: 1, noFlash: true },
+  tender: { draw: drawTender, sil: silTender, u: 0.056, e: 36, walk: 1.1, fire: 1, guns: 1, spit: [0, -22] },
   base: mech(buildBase, { u: 0.06, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   pump: mech(buildPump, { u: 0.06, e: 92, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   foundry: mech(buildFoundry, { u: 0.055, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
