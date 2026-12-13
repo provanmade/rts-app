@@ -9,7 +9,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'air test 1';
+const BUILD = 'tablet test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -90,13 +90,17 @@ let acc = 0, last = performance.now(), alpha = 1, frameNo = 0, raidSeen = 0;
 const routes = new Map();
 
 // ---------- layout ----------
+const BIG_PX = 6.2;      // points per map unit at the usual zoom on a big screen (a phone is about 4.7)
 function resize() {
   const r = stage.getBoundingClientRect();
   view.dpr = Math.min(3, window.devicePixelRatio || 1);
   canvas.width = Math.round(r.width * view.dpr);
   canvas.height = Math.round(r.height * view.dpr);
   view.w = r.width; view.h = r.height;
-  view.base = Math.min((r.width - 12) / 78, (r.height - 12) / 132);      // the usual zoom: about 78 map units across (was 100: units were too small to see)
+  // The usual zoom: about 78 map units across a phone held upright. A bigger screen (a tablet) does not blow
+  // that up: past BIG_PX points to the map unit it shows more of the map instead.
+  view.big = Math.min(r.width, r.height) >= 520;
+  view.base = Math.min((r.width - 12) / 78, (r.height - 12) / 60, BIG_PX);
   view.min = Math.min(r.width / (MAP.w + 8), r.height / (MAP.h + 8));       // zoomed right out: the whole map
   view.max = view.base * 2.2;
   if (!view.sc) view.sc = view.base;
@@ -118,7 +122,7 @@ const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.cli
 const worldOf = l => ({ x: (l.x - view.w / 2) / view.sc + view.cx, y: (l.y - view.h / 2) / view.sc + view.cy });
 const screenOf = p => ({ x: (p.x - view.cx) * view.sc + view.w / 2, y: (p.y - view.cy) * view.sc + view.h / 2 });
 // The mini-map sits in the top right corner of the battlefield.
-function miniRect() { const h = 124, w = h * MAP.w / MAP.h; return { x: view.w - w - 6, y: 6, w, h, k: h / MAP.h }; }
+function miniRect() { const h = view.big ? Math.min(210, view.h * 0.3) : 124, w = h * MAP.w / MAP.h; return { x: view.w - w - 6, y: 6, w, h, k: h / MAP.h }; }
 function lookFromMini(l) { const r = miniRect(); lookAt((l.x - r.x) / r.k, (l.y - r.y) / r.k); }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
