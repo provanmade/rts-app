@@ -24,7 +24,7 @@
 const TAU = Math.PI * 2;
 const SUN = [-0.6, -0.8];      // points at the sun, on the map (top left)
 const SHADOW = 26.5;           // shadow length in design units for a full-height part
-const ND = 16, NF = 6;         // directions and walk frames kept as pictures
+const ND = 16, NF = 8;         // directions and walk frames kept as pictures
 
 export function rng(seed) { let s = seed | 0; return () => { let t = (s = (s + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const box = (cx, cy, w, h, c = 3) => { const x = w / 2, y = h / 2; return [[cx - x + c, cy - y], [cx + x - c, cy - y], [cx + x, cy - y + c], [cx + x, cy + y - c], [cx + x - c, cy + y], [cx - x + c, cy + y], [cx - x, cy + y - c], [cx - x, cy - y + c]]; };
@@ -202,14 +202,15 @@ function drawPlates(g, B, S, det, o) {
         g.fillStyle = L.number; g.font = 'bold 6px Menlo, monospace'; g.textAlign = 'center'; g.fillText('2·1', cx, y0 + h * 0.59); g.textAlign = 'start';
         g.fillStyle = 'rgba(20,22,24,.8)'; for (const [rx, ry] of [[x0 + 3.5, y0 + h * 0.5], [x1 - 3.5, y0 + h * 0.5], [x0 + 3.5, y1 - h * 0.3], [x1 - 3.5, y1 - h * 0.3]]) { g.beginPath(); g.arc(rx, ry, 1, 0, 7); g.fill(); }
       }
-      const ox = x0 + pi * 23, oy = y0 + pi * 31;      // anchored to the plate, so the wear travels with the part
-      g.globalAlpha = L.wear; g.fillStyle = wear; g.translate(ox, oy); g.fillRect(-200, -200, 400, 400); g.translate(-ox, -oy); g.globalAlpha = 1;
+      const e0 = p.pts[0], e1 = p.pts[1];      // anchored to the plate's first edge, so the wear travels and turns with the part
+      g.save(); g.globalAlpha = L.wear; g.fillStyle = wear; g.translate(e0[0], e0[1]); g.rotate(Math.atan2(e1[1] - e0[1], e1[0] - e0[0])); g.translate(pi * 23, pi * 31); g.fillRect(-300, -300, 600, 600); g.restore();
       for (let i = 0; i < n; i++) {      // paint chipped back along the edges
-        const a = p.pts[i], b = p.pts[(i + 1) % n], nChips = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 9);
-        for (let c = 0; c < nChips; c++) {
-          if (r() < L.chipSkip) continue;
-          const u = r(), qx = a[0] + (b[0] - a[0]) * u, qy = a[1] + (b[1] - a[1]) * u, s = 1 + r() * 2.4;
-          g.fillStyle = r() < L.rustShare ? L.chip[1] : L.chip[0];
+        const a = p.pts[i], b = p.pts[(i + 1) % n], nChips = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 9), cr = rng((o.seed % 7 + 1) * 97 + pi * 131 + i * 17);
+        for (let c = 0; c < 12; c++) {      // every edge has its own fixed list of chips; a longer edge only shows more of the list
+          const skip = cr() < L.chipSkip, u = cr(), s = 1 + cr() * 2.4, rust = cr() < L.rustShare;
+          if (c >= nChips || skip) continue;
+          const qx = a[0] + (b[0] - a[0]) * u, qy = a[1] + (b[1] - a[1]) * u;
+          g.fillStyle = rust ? L.chip[1] : L.chip[0];
           g.beginPath(); g.moveTo(qx - s, qy - s * 0.6); g.lineTo(qx + s * 0.7, qy - s); g.lineTo(qx + s, qy + s * 0.5); g.lineTo(qx - s * 0.4, qy + s); g.closePath(); g.fill();
         }
       }
@@ -286,6 +287,11 @@ function shellCanvas() {      // pits, stains and fine growth lines
   g.lineWidth = 0.35; for (let y = 0; y < n; y += 2.4) { g.strokeStyle = `rgba(30,18,10,${0.05 + r() * 0.1})`; g.beginPath(); g.moveTo(0, y + r()); g.lineTo(n, y + r()); g.stroke(); }
   return (shellTex = c);
 }
+// One step: the foot is planted and slides back under the body, then lifts and swings forward. Returns [along, lift].
+function gait(ph, mv) { if (!mv) return [0, 0]; const u = frac(ph); if (u < 0.62) return [-1 + 2 * u / 0.62, 0]; const v = (u - 0.62) / 0.38; return [1 - 2 * v * v * (3 - 2 * v), Math.sin(v * Math.PI)]; }
+// Where the middle joint goes, given both ends and the two bone lengths; `side` picks which way it bends.
+function ik(a, b, l1, l2, side) { const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(l1 + l2 - 0.01, Math.hypot(dx, dy))), ang = Math.atan2(dy, dx) + side * Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)); return [a[0] + Math.cos(ang) * l1, a[1] + Math.sin(ang) * l1]; }
+const about = (g, x, y, a) => { g.translate(x, y); g.rotate(a); g.translate(-x, -y); };
 const claw = (g, x, y, a, l, w) => { const c = Math.cos(a), s = Math.sin(a); g.beginPath(); g.moveTo(x - s * w, y + c * w); g.quadraticCurveTo(x + c * l * 0.6 - s * w * 0.4, y + s * l * 0.6 + c * w * 0.4, x + c * l, y + s * l); g.quadraticCurveTo(x + c * l * 0.5 + s * w, y + s * l * 0.5 - c * w, x + s * w, y - c * w); g.closePath(); g.fillStyle = '#d9c9ad'; g.fill(); g.strokeStyle = 'rgba(10,7,6,.8)'; g.lineWidth = 0.4; g.stroke(); };
 
 // Grazer: a low armoured soil-layer built like a woodlouse. Overlapping back plates, six jointed legs
@@ -294,16 +300,22 @@ const GRAZ_W = [10.5, 12.2, 12.4, 11.2, 9.2, 6.6];
 function drawGrazer(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   const tex = det >= 2 ? shellCanvas() : null;
-  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-    const a = p.w + (i + (s > 0 ? 1 : 0)) * Math.PI, sw = p.moving ? Math.sin(a) * 4.5 : 0, by = -7 + i * 9.5;
-    const kx = s * 16, ky = by - 4 + sw * 0.5, fx = s * 21.5, fy = by + 3.5 + sw;
-    leg(g, [[s * 7, by], [kx, ky], [fx, fy]], [3.6, 2.6, 0.9], S, '#3a2c25', 1);
-    if (det >= 1) { g.strokeStyle = '#1a1310'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(kx, ky); g.lineTo(kx + s * 2.4, ky - 2.6); g.stroke(); }      // knee spine
+  const mv = p.moving ? 1 : 0, ph = p.w / TAU, idle = p.breathe || 0;
+  const bend = i => Math.sin(p.w - i * 0.85) * 0.9 * mv;      // the body snakes a little as it runs
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {      // legs in two sets of three; hip, knee, ankle, toe
+    const [al, up] = gait(ph + ((i + (s > 0 ? 1 : 0)) % 2) * 0.5, mv), by = -7 + i * 9.5;
+    const hip = [s * 6 + bend(i * 1.6), by], ank = [s * (18.5 - up * 4.5), by + (i - 1) * 4.5 + al * 5.5];
+    const kn = ik(hip, ank, 9.5, 9, i < 2 ? -s : s), toe = [ank[0] + s * (4.2 - up * 1.5), ank[1] + 2.4 - (i - 1) * 1.2 - up * 2];
+    leg(g, [hip, kn, ank, toe], [3.6, 3, 1.9, 0.7], S, '#3a2c25', 1);
+    if (det >= 1) { g.beginPath(); g.arc(kn[0], kn[1], 1.5, 0, TAU); g.fillStyle = '#2a1f1a'; g.fill(); g.strokeStyle = 'rgba(10,7,6,.6)'; g.lineWidth = 0.4; g.stroke(); }      // knee joint
   }
   // tail plate, then the back plates from the rear forward so each overlaps the one behind
+  g.save(); g.translate(bend(7), 0);
   form(g, () => smooth(g, [[-5, 22], [0, 20.5], [5, 22], [3.2, 27], [0, 29.5], [-3.2, 27]]), S, lit(g, 0, 25, 6, S, '#5d4e42'), 1.4, tex);
+  g.restore();
   for (let i = 5; i >= 0; i--) {
     const w = GRAZ_W[i], y = -8 + i * 6.1;
+    g.save(); g.translate(bend(i + 1), 0);
     if (i < 5) {      // the seam: light from the mesh leaking out from under this plate
       glowOn(g, T, det, 3); g.strokeStyle = T.glow; g.lineWidth = det === 0 ? 2.4 : 0.7;
       g.beginPath(); g.moveTo(-w * 0.6, y + 4.6); g.quadraticCurveTo(0, y + 3.5, w * 0.6, y + 4.6); g.stroke(); g.shadowBlur = 0;
@@ -311,16 +323,19 @@ function drawGrazer(g, p, S, det, T) {
     form(g, () => smooth(g, [[-w, y + 1], [-w * 0.82, y - 3.4], [0, y - 5], [w * 0.82, y - 3.4], [w, y + 1], [w * 0.74, y + 4.4], [0, y + 3.1], [-w * 0.74, y + 4.4]]), S, lit(g, 0, y, w, S, i % 2 ? '#5f5246' : '#6a5b4c', 1.4, 0.42), 2.6, tex);
     if (det >= 1) { g.strokeStyle = 'rgba(255,240,215,.22)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(-w * 0.6, y - 3.2); g.quadraticCurveTo(0, y - 4.6, w * 0.6, y - 3.2); g.stroke(); }
     if (det >= 2 && i > 0 && i < 4) hard(g, oval(0, y - 0.6, 1.5, 1.5, 6), S, METAL, 0.5);      // spinal studs
+    g.restore();
   }
-  // head shield, eyes, feelers, jaws
-  const sway = p.moving ? Math.sin(p.w * 2) * 1.2 : 0;
+  // head shield, eyes, feelers, jaws: the head swings side to side, the feelers sweep, the jaws work
+  g.save(); g.translate(bend(0), 0); about(g, 0, -11, Math.sin(p.w) * 0.09 * mv + idle * 0.04);
+  const sway = p.moving ? Math.sin(p.w * 2) * 2.4 : idle * 1.6;
   g.strokeStyle = '#231a16'; g.lineWidth = 0.7;
-  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 3.5, -20.5); g.quadraticCurveTo(s * 8, -25 + sway * s, s * 12.5, -30 + sway); g.stroke(); }
-  const open = 1 + p.k[0] * 3.2;
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 3.5, -20.5); g.quadraticCurveTo(s * 8, -25 + sway * s, s * (12.5 + sway * s), -30 + sway * 0.6); g.stroke(); }
+  const open = 1 + p.k[0] * 3.2 + mv * (0.5 + 0.5 * Math.sin(p.w * 2)) * 1.3;
   for (const s of [-1, 1]) claw(g, s * 2.8, -21, -Math.PI / 2 + s * (0.25 - open * 0.16) * -1, 6.4, 1.3);
   form(g, () => smooth(g, [[-9.4, -12.5], [-8.4, -19], [0, -22.6], [8.4, -19], [9.4, -12.5], [0, -10.4]]), S, lit(g, 0, -16, 9, S, '#40342c', 1.4, 0.42), 2.6, tex);
   for (const s of [-1, 1]) { g.beginPath(); g.arc(s * 6.4, -16.6, 1, 0, TAU); g.fillStyle = '#0b0807'; g.fill(); }
   if (det >= 1) hard(g, box(2.2, -14.4, 4.4, 3, 0.6), S, METAL, 0.55);      // implant
+  g.restore();
 }
 const silGrazer = () => [{ pts: oval(0, 8, 12, 20), h: 0.5 }, { pts: oval(0, -14, 9.5, 9), h: 0.45 }, { pts: box(0, 3, 42, 28, 8), h: 0.15 }];
 
@@ -338,15 +353,17 @@ function drawHauler(g, p, S, det, T) {
   const hide = det >= 2 ? hideCanvas() : null, shell = det >= 2 ? shellCanvas() : null;
   const w = p.moving ? p.w : 0, mv = p.moving ? 1 : 0;
   for (const sx of [-1, 1]) for (const front of [1, 0]) {      // legs: shoulder or hip under the body, elbow out, foot planted
-    const sw = Math.sin(w + (sx * (front ? 1 : -1) > 0 ? 0 : Math.PI)) * 6 * mv;
-    const J = front ? [[sx * 20, -4], [sx * 37, 0 + sw * 0.4], [sx * 40, -13 + sw]] : [[sx * 20, 36], [sx * 37, 41 + sw * 0.4], [sx * 41, 29 + sw]];
+    const [al, up] = gait(w / TAU + (front ? 0.25 : 0) + (sx > 0 ? 0.5 : 0), mv);      // a slow four-beat walk
+    const top = front ? [sx * 19, -2] : [sx * 19, 38], foot = front ? [sx * (39 - up * 3.5), -12 + al * 8] : [sx * (40 - up * 3.5), 31 + al * 8];
+    const J = [top, ik(top, foot, 15, 15, front ? sx : -sx), foot];      // elbows bend back, knees bend forward
     leg(g, J, [15, 11, 8.5], S, '#33261f', 2.6);
     const [fx, fy] = J[2];
     form(g, () => smooth(g, [[fx - 6, fy + 3], [fx - 6.5, fy - 4], [fx, fy - 7.5], [fx + 6.5, fy - 4], [fx + 6, fy + 3], [fx, fy + 5]]), S, lit(g, fx, fy, 7, S, '#2b201a'), 1.6, hide);
     for (const c of [-4, 0, 4]) claw(g, fx + c, fy - 6.2, -Math.PI / 2 + c * 0.06, 5, 1.3);
   }
-  const tail = Math.sin(w) * 4 * mv;
-  leg(g, [[0, 48], [tail * 0.5, 60], [tail, 70]], [15, 8, 2], S, '#33261f', 2);
+  const idle = p.breathe || 0, tw = k => (Math.sin(w - k * 0.9) * 1.7 * mv + idle * 0.6) * k;      // the tail swings in a travelling wave
+  leg(g, [[0, 46], [tw(1), 54], [tw(2), 61], [tw(3), 67], [tw(4), 72]], [15, 10.5, 7, 4, 1.4], S, '#33261f', 2);
+  g.save(); about(g, 0, 16, Math.sin(w) * 0.03 * mv);      // the barrel of the body rolls with the walk
   const body = () => smooth(g, [[0, -22], [18, -18], [28, -2], [30.5, 18], [26, 38], [14, 52], [0, 56], [-14, 52], [-26, 38], [-30.5, 18], [-28, -2], [-18, -18]]);
   form(g, body, S, lit(g, 0, 16, 40, S, HIDE, 1.4, 0.45), 8, hide, 0.9);
   if (det >= 1) {      // creases across the flanks
@@ -371,7 +388,9 @@ function drawHauler(g, p, S, det, T) {
   for (const y of [2, 20, 38]) hard(g, box(0, y, 15, 6.5, 2), S, shade(METAL, 0.85), 0.6);
   if (det >= 1) for (const sx of [-1, 1]) hard(g, box(sx * 26, 4, 5, 5, 1.2), S, METAL, 0.5);
   glowOn(g, T, det); g.fillStyle = T.light; for (const y of [11, 29]) { g.beginPath(); g.arc(0, y, det === 0 ? 3.2 : 1.7, 0, TAU); g.fill(); } g.shadowBlur = 0;
-  // head, tucked behind the shield
+  g.restore();
+  // head and frill: they swing against the body, and drive forward when it strikes
+  g.save(); g.translate(0, -p.k[0] * 4.5); about(g, 0, 8, Math.sin(w + 0.9) * 0.055 * mv + idle * 0.015);
   form(g, () => smooth(g, [[-8, -16], [-7, -25], [0, -29], [7, -25], [8, -16], [0, -13]]), S, lit(g, 0, -21, 9, S, '#2f231d'), 2, hide);
   // the frill: horns first, then five overlapping plates, light from the mesh in the joints between them
   for (const sx of [-1, 1]) { const o = limb([[sx * 21, -29], [sx * 26, -41], [sx * 24.5, -53]], [8, 5, 0.8]); path(g, o); const hg = g.createLinearGradient(0, -29, 0, -53); hg.addColorStop(0, '#8d7d68'); hg.addColorStop(0.6, '#d9c9ad'); hg.addColorStop(1, '#f1e6d0'); g.fillStyle = hg; g.fill(); g.strokeStyle = 'rgba(10,7,6,.85)'; g.lineWidth = 0.6; g.stroke(); }
@@ -389,6 +408,7 @@ function drawHauler(g, p, S, det, T) {
   for (let i = 1; i < 5; i++) { const a = Math.PI * (1.1 + i * 0.16); g.beginPath(); g.moveTo(Math.cos(a) * 31, 8 + Math.sin(a) * 31); g.lineTo(Math.cos(a) * (det === 0 ? 44 : 40), 8 + Math.sin(a) * (det === 0 ? 44 : 40)); g.stroke(); }
   g.shadowBlur = 0;
   if (det >= 1) for (const a of [1.26, 1.5, 1.74]) hard(g, oval(Math.cos(Math.PI * a) * 43, 8 + Math.sin(Math.PI * a) * 43, 1.7, 1.7, 6), S, METAL, 0.5);      // bolts through the shell
+  g.restore();
 }
 const silHauler = () => [{ pts: oval(0, 18, 30, 40, 14), h: 1 }, { pts: oval(0, -16, 46, 26, 14), h: 1.1 }, { pts: box(0, 14, 88, 70, 14), h: 0.3 }];
 
@@ -396,18 +416,19 @@ const silHauler = () => [{ pts: oval(0, 18, 30, 40, 14), h: 1 }, { pts: oval(0, 
 // and a caged bladder on its back that feeds whatever it spits.
 function drawTender(g, p, S, det, T) {
   g.lineCap = 'round'; g.lineJoin = 'round';
-  const hide = det >= 2 ? hideCanvas() : null, sw = p.moving ? Math.sin(p.w) * 4.5 : 0, k = p.k[0], HAIR = '#3a2b24';
+  const hide = det >= 2 ? hideCanvas() : null, mv = p.moving ? 1 : 0, ph = p.w / TAU, idle = p.breathe || 0, k = p.k[0], HAIR = '#3a2b24';
   for (const s of [-1, 1]) {      // hind legs
-    const a = -sw * s, kx = s * 13.5, ky = 20 + a * 0.5, fx = s * 10.5, fy = 27.5 + a;
+    const [al, up] = gait(ph + (s > 0 ? 0.5 : 0), mv), fx = s * (10.5 - up * 2), fy = 26.5 + al * 5.5, [kx, ky] = ik([s * 6, 13], [fx, fy], 9, 9, -s);
     leg(g, [[s * 6, 13], [kx, ky], [fx, fy]], [8.5, 6.5, 4.5], S, HAIR, 1.6);
     form(g, () => smooth(g, [[fx - 3.4, fy + 1], [fx - 2.6, fy - 4.6], [fx + 2.6, fy - 4.6], [fx + 3.4, fy + 1], [fx, fy + 3]]), S, lit(g, fx, fy, 4, S, '#241a15'), 1, hide);
   }
   for (const s of [-1, 1]) {      // arms: upper arm, a heavier forearm, the hand turned under onto its knuckles
-    const a = sw * s, ex = s * 23.5, ey = -11 + a * 0.5, hx = s * 17.5, hy = -24.5 + a;
+    const [al, up] = gait(ph + (s > 0 ? 0 : 0.5), mv), hx = s * (17.5 - up * 3), hy = -23 + al * 7 + k * 2.5, [ex, ey] = ik([s * 12.5, -5], [hx, hy], 12, 12.5, s);      // each arm reaches, plants and pulls, opposite the far leg
     leg(g, [[s * 12.5, -5], [ex, ey], [hx, hy]], [8.5, 9.5, 6.4], S, HAIR, 2);
     form(g, () => smooth(g, [[hx - 4.4, hy + 1.5], [hx - 4.6, hy - 2.6], [hx, hy - 4.6], [hx + 4.6, hy - 2.6], [hx + 4.4, hy + 1.5], [hx, hy + 3]]), S, lit(g, hx, hy, 5, S, '#241a15'), 1.2, hide);
     if (det >= 1) { g.strokeStyle = 'rgba(10,7,6,.7)'; g.lineWidth = 0.45; for (const c of [-2.2, 0, 2.2]) { g.beginPath(); g.moveTo(hx + c, hy - 4); g.lineTo(hx + c * 0.9, hy - 0.6); g.stroke(); } }
   }
+  g.save(); about(g, 0, 5, Math.sin(p.w) * 0.08 * mv);      // shoulders twist with each reach
   const torso = () => smooth(g, [[0, -10], [11, -9.5], [16.5, -4], [13.5, 4], [8.5, 14], [5.4, 20], [0, 21.5], [-5.4, 20], [-8.5, 14], [-13.5, 4], [-16.5, -4], [-11, -9.5]]);
   form(g, torso, S, lit(g, 0, 4, 20, S, '#46352c', 1.4, 0.45), 4.5, hide, 0.8);
   if (det >= 1) {      // coat: short strokes lying back along the body, and the shoulder blades
@@ -418,6 +439,7 @@ function drawTender(g, p, S, det, T) {
     g.restore();
   }
   // the bladder, its veins, and the cage and clamps that hold it
+  { const q = 1 + idle * 0.04 + k * 0.14; g.translate(0, 8); g.scale(q, q); g.translate(0, -8); }      // the bladder swells as it breathes, and bulges to spit
   const sac = () => smooth(g, [[0, -1.5], [5.6, 2], [6.2, 9], [3.4, 15.6], [0, 17], [-3.4, 15.6], [-6.2, 9], [-5.6, 2]]);
   glowOn(g, T, det, 4);
   const sg = g.createRadialGradient(S[0] * 1.5, 7 + S[1] * 2, 0.5, 0, 8, 10); sg.addColorStop(0, T.glow); sg.addColorStop(0.45, shade(T.paint, 0.8)); sg.addColorStop(1, shade(T.paint, 0.3));
@@ -434,6 +456,8 @@ function drawTender(g, p, S, det, T) {
     for (const s of [-1, 1]) hard(g, box(s * 7, 6.2, 3, 5.4, 0.8), S, METAL, 0.55);
     for (const s of [-1, 1]) { g.strokeStyle = '#120e0c'; g.lineWidth = 1.7; g.beginPath(); g.moveTo(s * 3.6, 0); g.quadraticCurveTo(s * 6.5, -6, s * 3.4, -11); g.stroke(); g.strokeStyle = T.glow; g.globalAlpha = 0.75; g.lineWidth = 0.6; g.stroke(); g.globalAlpha = 1; }      // feed hoses
   }
+  g.restore();
+  g.save(); g.translate(0, -k * 3); about(g, 0, -10, -Math.sin(p.w) * 0.1 * mv + idle * 0.03);      // the head counters the shoulders, and snaps forward to spit
   // head: skull plate with a crest, brow, eye pits, and the collar
   if (det >= 1) hard(g, [[-6.6, -11.4], [6.6, -11.4], [5.6, -8.2], [-5.6, -8.2]], S, METAL, 0.6);
   form(g, () => smooth(g, [[0, -22], [4.6, -19.6], [6.2, -14.5], [4.8, -10], [0, -8.8], [-4.8, -10], [-6.2, -14.5], [-4.6, -19.6]]), S, lit(g, 0, -15, 7, S, SHELL_D, 1.45, 0.5), 2, det >= 2 ? shellCanvas() : null);
@@ -443,6 +467,7 @@ function drawTender(g, p, S, det, T) {
     for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * 3, -18.2, 1.4, 0.9, s * 0.4, 0, TAU); g.fillStyle = '#0b0807'; g.fill(); }
   }
   glowOn(g, T, det); g.fillStyle = T.light; g.beginPath(); g.arc(0, -21.6, 0.9 + k * 2.4, 0, TAU); g.fill(); g.shadowBlur = 0;
+  g.restore();
 }
 const silTender = () => [{ pts: oval(0, 6, 10, 17), h: 0.7 }, { pts: oval(0, -7, 17, 13), h: 0.8 }, { pts: box(0, -10, 50, 34, 8), h: 0.25 }];
 
