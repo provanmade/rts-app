@@ -58,8 +58,12 @@ export const MAX_BATTALIONS = 8;
 //   fort: guns on the station (`guns`; the landing site, which has guns already, gets `homeGuns` instead).
 export const WORKS = {
   quarters: { name: 'Quarters', cost: 220, homeCost: 320, time: 30, room: 1, homeRoom: 2 },
-  fort: { name: 'Fortify', cost: 260, homeCost: 260, time: 30, guns: { range: 26, dps: 40 }, homeGuns: { range: 32, dps: 70 } },
+  // Fortifications have strength of their own (`hp`): while any is left the station cannot be taken. Enemies on
+  // the ground within FORT_REACH of the station wear it down at their usual damage; left alone it mends.
+  fort: { name: 'Fortify', cost: 260, homeCost: 260, time: 30, guns: { range: 26, dps: 40 }, homeGuns: { range: 32, dps: 70 }, hp: 800, homeHp: 1200 },
 };
+export const FORT_REACH = 18;            // enemies this close to a fortified station are breaking its fortifications
+export const FORT_MEND = 0.03;           // share of full strength a fortification regains each second with no enemy at it
 export const SIEGE_QUIET = 5;            // seconds with nothing in reach before siege mechs on an advance pack up and carry on
 export const BUILD_TIME = 12;           // seconds to build a battalion
 export const REFIT_RADIUS = 16;         // a battalion this close to any station its side holds can be refitted
@@ -234,7 +238,8 @@ const DEFAULT_ARMY = [
 ];
 
 function slotPos(u, slot) {
-  const c = Math.cos(u.facing), s = Math.sin(u.facing), T = TYPES[u.type], k = T.swarm || T.structure ? 1 : LOOSE;
+  // Siege mechs keep their places while set up: the battalion's facing may swing to a new target, the formation does not (`formF`).
+  const F = u.formF ?? u.facing, c = Math.cos(F), s = Math.sin(F), T = TYPES[u.type], k = T.swarm || T.structure ? 1 : LOOSE;
   return { x: u.x + (slot[0] * c - slot[1] * s) * k, y: u.y + (slot[0] * s + slot[1] * c) * k };
 }
 // A number from 0 to 1 that belongs to one mech of one battalion for the whole battle: its own small delay.
@@ -511,7 +516,7 @@ export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, 
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
     terrain,      // free-form ground (plateaus, cliffs, chasms, ramps); never changed, shared with the map it came from
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
-    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null, quarters: false, fort: false, work: null })),
+    posts: posts.map((p, id) => ({ id, kind: p.kind, x: p.x, y: p.y, owner: p.owner ?? -1, home: p.kind === 'base' ? p.owner ?? -1 : -1, by: -1, prog: 0, build: null, aim: null, quarters: false, fort: false, fortHp: 0, work: null })),
     units: [],
   };
   const bottom = (armies && armies[0]) || DEFAULT_ARMY;
@@ -885,6 +890,7 @@ export function whyNotWork(state, side, postId, kind) {
   return '';
 }
 // The guns a station has right now, if any.
+export const fortMax = p => (p.home >= 0 && p.home === p.owner ? WORKS.fort.homeHp : WORKS.fort.hp);
 export function postGuns(p) {
   if (p.owner < 0) return null;
   if (p.fort) return p.home === p.owner ? WORKS.fort.homeGuns : WORKS.fort.guns;
@@ -981,13 +987,29 @@ function economy(state) {
     const here = state.sides.map(() => false);
     for (const u of state.units) if (u.alive && !TYPES[u.type].structure && !TYPES[u.type].air && Math.hypot(u.x - p.x, u.y - p.y) <= POST_RADIUS) here[u.side] = true;
     const n = here.filter(Boolean).length, who = here.indexOf(true);
-    if (n === 1 && who !== p.owner) {
+    // Fortifications: enemies at the station wear them down; nothing can be taken while they stand.
+    if (p.fort) {
+      if (!(p.fortHp > 0)) p.fortHp = fortMax(p);
+      let dmg = 0;
+      for (const u of state.units) {
+        const T = TYPES[u.type];
+        if (!u.alive || u.side === p.owner || T.structure || (T.air && !u.landed)) continue;
+        for (const m of u.models) if (m.alive && Math.hypot(m.x - p.x, m.y - p.y) <= FORT_REACH) dmg += T.dps * DT;
+      }
+      if (dmg > 0) {
+        p.fortHp -= dmg;
+        if (p.fortHp <= 0) { p.fort = false; p.fortHp = 0; state.events.push({ type: 'fortdown', post: p.id, side: p.owner }); }
+      } else p.fortHp = Math.min(fortMax(p), p.fortHp + fortMax(p) * FORT_MEND * DT);
+    }
+    if (p.fort && who !== p.owner) {
+      if (p.prog > 0) { p.prog = 0; p.by = -1; }
+    } else if (n === 1 && who !== p.owner) {
       if (p.by !== who) { p.by = who; p.prog = 0; }
       p.prog += DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME);
       if (p.prog >= 1) {
         state.events.push({ type: 'captured', post: p.id, side: who, from: p.owner });
         p.owner = who; p.by = -1; p.prog = 0; p.build = null;
-        p.quarters = p.fort = false; p.work = null;          // whatever was built here goes with it
+        p.quarters = p.fort = false; p.fortHp = 0; p.work = null;          // whatever was built here goes with it
       }
     } else if (n !== 2 && p.prog > 0) {
       p.prog = Math.max(0, p.prog - DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME));
@@ -996,7 +1018,7 @@ function economy(state) {
     if (p.owner < 0) continue;
     const sd = state.sides[p.owner];
     sd.income += POST_KINDS[p.kind].income;
-    if (p.work && --p.work.ticks <= 0) { p[p.work.kind] = true; state.events.push({ type: 'worked', post: p.id, side: p.owner, work: p.work.kind }); p.work = null; }
+    if (p.work && --p.work.ticks <= 0) { p[p.work.kind] = true; if (p.work.kind === 'fort') p.fortHp = fortMax(p); state.events.push({ type: 'worked', post: p.id, side: p.owner, work: p.work.kind }); p.work = null; }
     if (p.build && --p.build.ticks <= 0) {
       const type = p.build.type, away = p.owner === 0 ? 1 : -1;
       p.build = null;
@@ -1209,6 +1231,7 @@ function bombRun(state, u) {
 // enemy battalion to engage. The individual mechs act afterwards.
 function behave(state, u) {
   const T = TYPES[u.type];
+  if (T.deploy) u.formF = u.mode === 'mobile' ? u.facing : u.formF ?? u.facing;      // the formation only swings round while driving
   u.moving = false;
   u.aimed = false;
   if (T.structure) return;
@@ -1422,6 +1445,8 @@ function moveModels(state) {
       }
       // With nothing to aim at, an individual turns back to face the way its group faces.
       if (T.turn && !m.busy && (u.moving || m.tu < 0)) m.f = turnAngle(m.f, u.facing, T.turn * DT);
+      // A siege mech's hull (`m.h`) only turns while it drives; set up, the hull stays and `m.f` is the turret alone.
+      if (T.deploy) m.h = u.mode === 'mobile' ? turnAngle(m.h ?? m.f, m.f, T.turn * DT) : m.h ?? m.f;
       list.push({ m, u, r: T.modelR, fixed, own, air: !!T.air, free: roams(T), px: 0, py: 0 });
     }
   }
@@ -1664,5 +1689,5 @@ export function fingerprint(state) {
   return state.tick + '|' + state.units.map(u =>
     [u.alive ? 1 : 0, u.x.toFixed(4), u.y.toFixed(4), u.hp.toFixed(3), u.shield.toFixed(3),
       u.models.map(m => (m.alive ? m.x.toFixed(3) + ':' + m.y.toFixed(3) + ':' + m.hp.toFixed(2) : 'x')).join('/')].join(',')).join(';') +
-    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3) + (p.quarters ? 'q' : '') + (p.fort ? 'f' : '') + (p.work ? p.work.kind + p.work.ticks : '')).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away + (sd.research ? sd.research.tech + sd.research.ticks : '')).join(',');
+    '|' + state.posts.map(p => p.owner + ':' + p.prog.toFixed(3) + (p.quarters ? 'q' : '') + (p.fort ? 'f' + Math.round(p.fortHp) : '') + (p.work ? p.work.kind + p.work.ticks : '')).join(',') + '|' + state.sides.map(sd => sd.res.toFixed(2) + JSON.stringify(sd.tech) + sd.away + (sd.research ? sd.research.tech + sd.research.ticks : '')).join(',');
 }

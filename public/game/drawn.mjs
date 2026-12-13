@@ -85,7 +85,7 @@ const LOOSE = { grazer: { side: 1.05, along: 1.6, rate: 1 }, hauler: { side: 0.7
 const roam = new WeakMap();
 function place(u, m, mi, env) {
   const q = env.at(m), A = LOOSE[u.type];
-  if (!A) return { x: q.x, y: q.y, f: m.f, moving: null };
+  if (!A) return { x: q.x, y: q.y, f: m.h ?? m.f, moving: null };      // siege mechs: `m.h` is the hull, `m.f` the turret (gameplay session's change)
   let st = roam.get(m);
   if (!st) { st = { ph: (u.id * 7 + mi) * 1.7, amp: 0.15, f: m.f, x: q.x, y: q.y, t: env.t, at: -1, out: null, sp: 0 }; roam.set(m, st); }
   if (st.at === env.t) return st.out;      // asked twice in one frame (once to draw it, once as somebody's target)
@@ -128,6 +128,7 @@ function gather(battle, env) {
       const q = place(u, m, mi, env);
       if (!inView(env, q.x, q.y)) return;
       const o = { x: q.x, y: q.y, f: q.f, t: env.t, px: env.px * BIG, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: q.moving == null ? Math.hypot(m.x - m.px, m.y - m.py) > still : q.moving, hurt: 1 - m.hp / T.hpPer, deploy };
+      if (m.h != null) o.aim = m.f;      // a siege turret points where the rules aim it, whatever the hull does
       if (u.firing && m.tu >= 0) {
         const tu = battle.units[m.tu], t2 = tu && tu.models[m.tm];
         if (t2 && t2.alive) { const b = place(tu, t2, m.tm, env); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }

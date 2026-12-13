@@ -2,7 +2,7 @@
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 import { generateMap, SIZES, PLANETS } from './mapgen.mjs';
@@ -10,7 +10,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'map test 1';
+const BUILD = 'fort test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -275,7 +275,7 @@ function postPanel(p) {
     const doing = p.work && p.work.kind === kind;
     return btn('work', kind, title, p[kind] ? 'built' : doing ? 'being built' : `${what} · ${workCost(battle, p, kind)}`, p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy');
   };
-  const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'stronger' : 'guns')}</div>`;
+  const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'must fall first' : 'guns · must fall first')}</div>`;
   if (K.builds) {
     const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), K.builds.length > 3 ? `${COST[t]}` : `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
     const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
@@ -658,6 +658,10 @@ function tick() {
       const u = battle.units[ev.unit];
       toast(`New ${TYPES[ev.unitType].name.toLowerCase()} ready at the ${postName(battle.posts[ev.post]).toLowerCase()}`);
       ping('b' + u.id, u.x, u.y, COLORS[HUMAN]);
+    } else if (ev.type === 'fortdown' && ev.side === HUMAN) {
+      const p = battle.posts[ev.post];
+      toast(`The ${postName(p).toLowerCase()}'s ${p.home === HUMAN ? 'heavy guns are' : 'fortifications are'} destroyed`, 3600);
+      ping('f' + p.id, p.x, p.y, '#ff5a4d');
     } else if (ev.type === 'worked' && ev.side === HUMAN) {
       const p = battle.posts[ev.post], name = postName(p).toLowerCase();
       toast(ev.work === 'quarters' ? `Quarters ready at the ${name}: room for ${battalionLimit(battle, HUMAN)} battalions` : p.home === HUMAN ? 'Landing site: heavier guns ready' : `The ${name} is fortified`, 3600);
@@ -1001,6 +1005,12 @@ function draw(now) {
       const tags = [p.quarters && 'quarters', p.fort && (p.home === HUMAN ? 'heavy guns' : 'fortified'), p.work && (p.work.kind === 'quarters' ? 'building quarters' : 'fitting guns')].filter(Boolean).join(' · ');
       ctx.font = `${fs * 0.82}px -apple-system, system-ui, sans-serif`;
       ctx.strokeText(tags, p.x, p.y + POST_RADIUS + fs * 2.15); ctx.fillStyle = '#e8ecf1'; ctx.fillText(tags, p.x, p.y + POST_RADIUS + fs * 2.15);
+      // a fortification under attack shows how much of it is left
+      if (p.fort && p.fortHp < fortMax(p) - 1) {
+        const w = 16, k = Math.max(0, p.fortHp / fortMax(p)), y = p.y - POST_RADIUS - 3.4;
+        ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(p.x - w / 2 - 0.3, y - 0.3, w + 0.6, 1.9);
+        ctx.fillStyle = k > 0.4 ? '#e8ecf1' : '#ff7a4d'; ctx.fillRect(p.x - w / 2, y, w * k, 1.3);
+      }
     }
   }
 

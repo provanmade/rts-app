@@ -284,3 +284,54 @@ test('siege mechs on an advance set up for a fight, then carry on to where they 
     assert.ok(diedAt > 0);
   }
 });
+
+test('fortifications must be destroyed before a station can be taken, and mend when left alone', async () => {
+  const { WORKS, FORT_REACH, fortMax } = await import('../public/game/sim.mjs');
+  const s = createGame({ seed: 4, map: 'mesa' });
+  for (const u of s.units) if (u.side === 1 && u.type !== 'nest') { u.alive = false; for (const m of u.models) m.alive = false; }      // the mechs stay at home, far away
+  s.units.find(u => u.type === 'nest').spawnTick = 1e9;
+  const home = s.posts.find(q => q.home === 0);
+  const p = s.posts.filter(q => q.kind === 'pump').sort((a, b) => Math.hypot(b.x - home.x, b.y - home.y) - Math.hypot(a.x - home.x, a.y - home.y))[0];
+  p.owner = 0; p.fort = true; p.fortHp = fortMax(p);
+  assert.equal(fortMax(p), WORKS.fort.hp);
+  const pack = s.units.find(u => u.type === 'hauler');
+  const put = () => { pack.alive = true; pack.x = pack.px = p.x; pack.y = pack.py = p.y + 3; pack.order = null; pack.models.forEach((m, i) => Object.assign(m, { alive: true, hp: 1e6, x: p.x + i * 3, y: p.y + 3, px: p.x + i * 3, py: p.y + 3 })); };
+  put();
+  for (let i = 0; i < 6 * TICK_HZ; i++) step(s);
+  assert.ok(p.fortHp < fortMax(p) && p.fort, 'the fortifications are being worn down');
+  assert.equal(p.prog, 0, 'and nothing is captured while they stand');
+  assert.equal(p.owner, 0);
+  const left = p.fortHp;
+  pack.alive = false; for (const m of pack.models) m.alive = false;
+  for (let i = 0; i < 5 * TICK_HZ; i++) step(s);
+  assert.ok(p.fortHp > left, 'left alone they mend');
+  put();
+  let fell = false;
+  for (let i = 0; i < 90 * TICK_HZ && p.owner === 0; i++) { step(s); if (s.events.some(e => e.type === 'fortdown' && e.post === p.id)) fell = true; }
+  assert.ok(fell, 'they fall in the end');
+  assert.equal(p.owner, 1, 'and only then is the station taken');
+  assert.equal(p.fort, false);
+  assert.ok(FORT_REACH > 12);
+});
+
+test('siege mechs set up keep their places and their hulls; only the turrets turn', () => {
+  const s = createGame({ seed: 6, map: 'landing' });
+  for (const u of s.units) if (u.side === 1 && u.type !== 'nest') { u.alive = false; for (const m of u.models) m.alive = false; }
+  s.units.find(u => u.type === 'nest').spawnTick = 1e9;
+  const g = s.units.find(u => u.type === 'siege' && u.side === 0);
+  step(s, [{ side: 0, unit: g.id, kind: 'stop' }]);
+  for (let i = 0; i < 6 * TICK_HZ; i++) step(s);
+  assert.equal(g.mode, 'deployed');
+  const before = g.models.map(m => ({ x: m.x, y: m.y, h: m.h, f: m.f }));
+  // something to shoot at, off to one side and behind
+  const t = s.units.find(u => u.type === 'hauler');
+  t.alive = true; t.x = t.px = g.x + 30; t.y = t.py = g.y + 14; t.order = null;
+  t.models.forEach((m, i) => Object.assign(m, { alive: true, hp: 1e6, x: t.x + i * 3, y: t.y, px: t.x + i * 3, py: t.y }));
+  t.speedMul = 0;
+  for (let i = 0; i < 4 * TICK_HZ; i++) { t.x = t.px = g.x + 30; t.y = t.py = g.y + 14; t.models.forEach((m, k) => { m.x = m.px = t.x + k * 3; m.y = m.py = t.y; }); step(s); }
+  g.models.forEach((m, i) => {
+    assert.ok(Math.hypot(m.x - before[i].x, m.y - before[i].y) < 1.6, `mech ${i} stayed in its place (moved ${Math.hypot(m.x - before[i].x, m.y - before[i].y).toFixed(1)})`);
+    assert.equal(m.h, before[i].h, 'its hull did not turn');
+    assert.ok(Math.abs(m.f - before[i].f) > 0.5, 'its turret did');
+  });
+});
