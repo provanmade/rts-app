@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>RTS App: art styles</title>
+<title>RTS App: art</title>
 <style>
   html, body { margin: 0; background: #12161d; color: #dfe6ee; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
   body { padding: max(14px, env(safe-area-inset-top)) 12px 40px; max-width: 460px; margin: 0 auto; }
   h1 { font-size: 20px; margin: 4px 0 2px; }
   p { color: #97a3b4; margin: 4px 0 10px; font-size: 13.5px; }
-  .bar { position: sticky; top: 0; z-index: 2; background: #12161d; padding: 8px 0; display: flex; gap: 8px; }
-  button, a.back { flex: 1; font: 600 15px -apple-system, system-ui, sans-serif; color: #dfe6ee; background: #1c2430; border: 1px solid #334158; border-radius: 9px; padding: 10px 0; text-align: center; text-decoration: none; }
+  .bar { position: sticky; top: 0; z-index: 2; background: #12161d; padding: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  button, a.back { flex: 1; font: 600 14px -apple-system, system-ui, sans-serif; color: #dfe6ee; background: #1c2430; border: 1px solid #334158; border-radius: 9px; padding: 9px 0; text-align: center; text-decoration: none; }
   button.on { background: #2a5f86; border-color: #58c4f6; }
+  button.wide { flex: 1 0 100%; }
   section { margin: 14px 0 22px; }
   h2 { font-size: 16px; margin: 0 0 2px; }
   canvas { display: block; width: 100%; border-radius: 10px; border: 1px solid #263042; margin-top: 6px; }
@@ -19,338 +20,89 @@
 </style>
 </head>
 <body>
-<h1>Mech: worn steel, three ways</h1>
-<p>You picked field-worn steel with the hard low-sun shadow. Here are three takes on it, same mech, same ground. Top picture is a close-up; the strip under it is a battalion at battle size (zoomed in, then the usual zoom).</p>
+<h1>Units in the chosen look</h1>
+<p>Worn steel with cut edges and a hard shadow for the mechs; dark hide, bone-coloured shell and glowing orange mesh for the creatures. Left is a close-up. Right is one battalion or pack at battle size: zoomed in on top, the usual zoom underneath.</p>
 <div class="bar">
   <button data-m="walk" class="on">Walk</button>
   <button data-m="fire">Fire</button>
   <button data-m="idle">Stand</button>
   <a class="back" href="/">Game</a>
+  <button class="wide" id="livery">Mech colours: bare steel</button>
 </div>
+<div id="list"></div>
 
-<section><h2>New · Steel with cut edges</h2><p>The hybrid you asked for: the original painted, chipped plate with its dark outline, plus a sloped face cut along every edge so each plate catches the sun on one side and falls into shade on the other. Shown in the bare-steel colours; it works in all three.</p><canvas id="c4"></canvas><div class="cap">In battle</div><canvas id="s4"></canvas></section>
-<section><h2>1 · Bare steel</h2><p>Grey plate, thin blue unit stripes, lots of chipped paint and rust. The look you saw, now with the hard shadow.</p><canvas id="c1"></canvas><div class="cap">In battle</div><canvas id="s1"></canvas></section>
-<section><h2>2 · Desert drab</h2><p>Sun-faded sand paint, with the gun pods and leg guards painted solid blue. The most team colour; easiest to tell sides apart when small.</p><canvas id="c2"></canvas><div class="cap">In battle</div><canvas id="s2"></canvas></section>
-<section><h2>3 · Scorched gunmetal</h2><p>Dark, soot-stained plate with a bright sunlit edge. Blue only as glowing lights and a thin stripe. The grimmest of the three.</p><canvas id="c3"></canvas><div class="cap">In battle</div><canvas id="s3"></canvas></section>
-<h1 style="margin-top:34px">Other ways to draw it</h1>
-<p>Still pictures only. Same mech and the same grey-and-blue colours each time, so the only thing that changes is the drawing style. The small ones on the right are battle size. For comparison, everything above is "flat plates with a dark outline".</p>
-<section><h2>A · Rendered metal</h2><p>No outlines. Bevelled plate edges, soft shading and a sheen, like a model photographed from above.</p><canvas id="kA"></canvas></section>
-<section><h2>B · Cut facets</h2><p>Each plate is cut into flat angled faces that catch the sun differently. Hard and angular, like folded steel.</p><canvas id="kB"></canvas></section>
-<section><h2>C · Pixel</h2><p>Chunky pixels and few colours, like a 1990s strategy game.</p><canvas id="kC"></canvas></section>
-<section><h2>D · Painted</h2><p>Loose brush dabs and wobbly edges, with light and dark laid on as strokes, like a field study in gouache.</p><canvas id="kD"></canvas></section>
+<section><h2>All together</h2><p>About 200 individuals at the usual battle zoom, to check that sides and types can be told apart, and that the phone keeps up.</p><canvas id="scene"></canvas><div class="cap" id="perf"></div></section>
 
 <script type="module">
-// Style study only. Nothing here is used by the game yet. Ben chose worn steel with a hard
-// low-sun shadow (2026-12-13); these are three variations of it. The first study's gun-camera
-// and ink looks are in git history (d59b2cd).
-let mode = 'walk';
-for (const b of document.querySelectorAll('button')) b.onclick = () => { mode = b.dataset.m; for (const o of document.querySelectorAll('button')) o.classList.toggle('on', o === b); };
+// The gallery for public/game/art.mjs. The game does not use the art yet.
+// Earlier studies (three looks, colour schemes, drawing styles, the hybrid) are in git history up to d03042b.
+import { TYPES } from './game/sim.mjs';
+import { drawShadow, drawBody, groundTile, LIVERIES, spriteCount, rng } from './game/art.mjs';
 
-function rng(seed) { let s = seed | 0; return () => { let t = (s = (s + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const box = (cx, cy, w, h, c = 3) => { const x = w / 2, y = h / 2; return [[cx - x + c, cy - y], [cx + x - c, cy - y], [cx + x, cy - y + c], [cx + x, cy + y - c], [cx + x - c, cy + y], [cx - x + c, cy + y], [cx - x, cy + y - c], [cx - x, cy - y + c]]; };
-const path = (g, pts, dx = 0, dy = 0) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0] + dx, p[1] + dy) : g.moveTo(p[0] + dx, p[1] + dy))); g.closePath(); };
-
-// The mech as a list of flat plates, facing up the screen. Everything that moves is worked out here.
-function build(t, m, phase = 0) {
-  const walk = m === 'walk', fire = m === 'fire';
-  const ph = t * 5.2 + phase, stride = walk ? Math.sin(ph) * 11 : 0;
-  const bob = walk ? Math.sin(ph * 2) * 1.1 : Math.sin(t * 1.4 + phase) * 0.35, sway = walk ? Math.sin(ph) * 1.3 : 0;
-  const kick = o => (fire ? Math.max(0, 1 - (((t * 2.2 + o + phase) % 1 + 1) % 1) * 5) : 0);
-  const kL = kick(0), kR = kick(0.5), shot = o => Math.floor(t * 2.2 + o + phase);
-  const P = [];
-  const add = (name, pts, extra = {}) => P.push({ name, pts, ...extra });
-  const hx = sway, hy = bob;
-  // legs stand out to the sides so the stride shows; each foot slides under its armoured thigh
-  for (const sx of [-1, 1]) {
-    const st = stride * sx;
-    add('foot', box(sx * 31, 2 + st * 1.25, 17, 30, 5), { low: true });
-    add('leg', box(sx * 23, 1 + st * 0.5, 12, 12, 2), { low: true });
-    add('thigh', box(sx * 30 + hx * 0.5, 1 + st * 0.35 + hy, 15, 19, 4), { side: sx });
-  }
-  for (const [sx, k] of [[-1, kL], [1, kR]]) {
-    add('barrel', box(sx * 9 + hx, -40 + hy + k * 6, 4.2, 22, 1));
-    add('barrel', box(sx * 15 + hx, -38 + hy + k * 6, 4.2, 20, 1));
-  }
-  add('hull', [[-12, -27], [12, -27], [20, -16], [20, 17], [13, 27], [-13, 27], [-20, 17], [-20, -16]].map(p => [p[0] + hx, p[1] + hy]));
-  for (const [sx, k] of [[-1, kL], [1, kR]]) add('pod', box(sx * 12 + hx, -21 + hy + k * 2.5, 13, 17, 3), { side: sx });
-  add('head', [[-4.5, -17], [4.5, -17], [6, -6], [-6, -6]].map(p => [p[0] + hx, p[1] + hy]));
-  add('pack', box(hx, 20 + hy, 22, 11, 3));
-  return { P, hx, hy, kL, kR, flash: [[-12 + hx, -53 + hy, kL, shot(0)], [12 + hx, -53 + hy, kR, shot(0.5)]] };
-}
-
-function grain(size, seed, draw) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  draw(c.getContext('2d'), rng(seed), size);
-  return c;
-}
-
-// ---------- A: field-worn steel ----------
-const groundA = grain(256, 3, (g, r, n) => {
-  g.fillStyle = '#4a2f24'; g.fillRect(0, 0, n, n);
-  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '25,14,10' : '150,98,70'},${0.05 + r() * 0.12})`; const s = 0.6 + r() * 2.2; g.fillRect(r() * n, r() * n, s, s); }
-  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(30,18,13,${0.25 + r() * 0.3})`; g.beginPath(); g.ellipse(r() * n, r() * n, 1.5 + r() * 4, 1 + r() * 3, r() * 3, 0, 7); g.fill(); }
-});
-const wearA = grain(128, 11, (g, r, n) => {
-  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(0,0,0,${0.1 + r() * 0.16})`; g.beginPath(); g.ellipse(r() * n, r() * n, 4 + r() * 12, 3 + r() * 8, r() * 3, 0, 7); g.fill(); }
-  for (let i = 0; i < 1300; i++) { g.fillStyle = `rgba(${r() < 0.6 ? '0,0,0' : '170,110,78'},${0.06 + r() * 0.2})`; g.fillRect(r() * n, r() * n, 1 + r() * 1.6, 1 + r() * 1.6); }
-  for (let i = 0; i < 16; i++) { g.strokeStyle = `rgba(122,62,30,${0.18 + r() * 0.22})`; g.lineWidth = 1 + r() * 2.2; const x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 3, y + 8 + r() * 18); g.stroke(); }
-  for (let i = 0; i < 12; i++) { g.strokeStyle = `rgba(200,205,210,${0.12 + r() * 0.14})`; g.lineWidth = 0.6; const x = r() * n, y = r() * n, a = r() * 6.3, l = 4 + r() * 10; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
-});
-// One drawing routine, three sets of choices. Shadow is the hard low-sun one from the gun-camera look.
-function steel(cfg) {
-  const fn = (g, t, m, seed = 1, phase = 0) => {
-    const B = build(t, m, phase), r = rng(seed * 97);
-    g.save(); g.fillStyle = '#070606'; g.globalAlpha = cfg.shadow;      // one solid shape, so overlapping plates do not darken it
-    g.beginPath();
-    for (const p of B.P) { const k = p.low ? 0.4 : 1; for (let i = 0; i <= 10; i++) { const o = i / 10 * k; p.pts.forEach((q, j) => (j ? g.lineTo(q[0] + 16 * o, q[1] + 21 * o) : g.moveTo(q[0] + 16 * o, q[1] + 21 * o))); g.closePath(); } }
-    g.fill('nonzero'); g.restore();
-    const wear = g.createPattern(wearA, 'repeat');
-    for (const [pi, p] of B.P.entries()) {
-      const [hi, lo] = cfg.tone[p.name];
-      const xs = p.pts.map(q => q[0]), ys = p.pts.map(q => q[1]);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      if (cfg.rim) { path(g, p.pts, -0.9, -0.9); g.fillStyle = p.low ? cfg.rim[1] : cfg.rim[0]; g.fill(); }      // sunlit edge
-      const gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, hi); gr.addColorStop(1, lo);
-      path(g, p.pts); g.fillStyle = gr; g.fill();
-      g.save(); g.clip();
-      cfg.marks(g, p, x0, y0, x1, y1);
-      if (cfg.facet) {      // cut edges: a sloped face along every side, lit by how it faces the sun
-        const top = inset(p.pts, p.name === 'barrel' ? 0.4 : cfg.facet), n = p.pts.length;
-        for (let i = 0; i < n; i++) {
-          const a = p.pts[i], b = p.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * -0.6 + (-dx / l) * -0.8;
-          g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath();
-          g.fillStyle = f > 0 ? `rgba(255,250,240,${f * 0.26})` : `rgba(0,0,0,${-f * 0.42})`; g.fill();
-        }
-        g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 0.5; path(g, top); g.stroke();
-        g.strokeStyle = 'rgba(255,255,255,.12)'; path(g, top, 0.6, 0.6); g.stroke();
-      }
-      if (p.name === 'hull') {
-        g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 0.9;      // panel lines
-        g.beginPath(); g.moveTo(x0, y0 + 24); g.lineTo(x1, y0 + 24); g.moveTo(x0 + 6, y0 + 24); g.lineTo(x0 + 6, y1 - 22); g.moveTo(x1 - 6, y0 + 24); g.lineTo(x1 - 6, y1 - 22); g.stroke();
-        g.fillStyle = 'rgba(0,0,0,.55)'; for (let i = 0; i < 4; i++) g.fillRect(x0 + 8 + i * 8, y1 - 12, 5, 2);      // vents
-        g.fillStyle = cfg.number; g.font = 'bold 6px Menlo, monospace'; g.fillText('2·1', x0 + 14, y0 + 32);
-        g.fillStyle = 'rgba(20,22,24,.8)'; for (const [rx, ry] of [[x0 + 3.5, y0 + 27], [x1 - 3.5, y0 + 27], [x0 + 3.5, y1 - 16], [x1 - 3.5, y1 - 16]]) { g.beginPath(); g.arc(rx, ry, 1, 0, 7); g.fill(); }
-      }
-      const ox = x0 + seed * 37 + pi * 23, oy = y0 + seed * 53 + pi * 31;      // anchored to the plate, so the wear travels with the part
-      g.globalAlpha = cfg.wear; g.fillStyle = wear; g.translate(ox, oy); g.fillRect(-400, -400, 800, 800); g.translate(-ox, -oy); g.globalAlpha = 1;
-      for (let i = 0; i < p.pts.length; i++) {      // paint chipped back along the edges
-        const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
-        const nChips = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 9);
-        for (let k = 0; k < nChips; k++) {
-          if (r() < cfg.chipSkip) continue;
-          const u = r(), cx = a[0] + (b[0] - a[0]) * u, cy = a[1] + (b[1] - a[1]) * u, s = 1 + r() * 2.4;
-          g.fillStyle = r() < cfg.rustShare ? cfg.chip[1] : cfg.chip[0];
-          g.beginPath(); g.moveTo(cx - s, cy - s * 0.6); g.lineTo(cx + s * 0.7, cy - s); g.lineTo(cx + s, cy + s * 0.5); g.lineTo(cx - s * 0.4, cy + s); g.closePath(); g.fill();
-        }
-      }
-      if (p.low) { g.fillStyle = cfg.dust; g.fillRect(x0, y0, x1 - x0, y1 - y0); }      // dust on the legs
-      g.restore();
-      path(g, p.pts); g.strokeStyle = 'rgba(8,9,10,.9)'; g.lineWidth = 0.8; g.stroke();
-      g.save(); g.clip(); g.strokeStyle = cfg.edge; g.lineWidth = 1.6; path(g, p.pts, 1.3, 1.3); g.stroke(); g.restore();      // lit top-left edge
-    }
-    g.fillStyle = '#9fe3ff'; g.shadowColor = '#58c4f6'; g.shadowBlur = cfg.lights ? 9 : 6; g.fillRect(B.hx - 3.5, B.hy - 14.5, 7, 1.8);      // sensor slit
-    if (cfg.lights) { g.fillRect(B.hx - 16, B.hy + 12, 9, 2.4); g.fillRect(B.hx + 7, B.hy + 12, 9, 2.4); }
-    g.shadowBlur = 0;
-    flashes(g, B, 'rgba(255,214,150,', '#fff6dc', cfg.lights ? 1.3 : 1);
-  };
-  fn.cfg = cfg; return fn;
-}
-const style1 = steel({
-  shadow: 0.55, wear: 1, chipSkip: 0.45, rustShare: 0.3, chip: ['rgba(176,182,188,.8)', 'rgba(118,62,34,.85)'], dust: 'rgba(150,92,62,.3)', edge: 'rgba(255,255,255,.16)', number: 'rgba(225,228,230,.42)',
-  tone: { thigh: ['#59606a', '#2c3036'], foot: ['#4c5157', '#24272b'], leg: ['#2e3135', '#17191b'], barrel: ['#2e3135', '#131416'], pod: ['#5d646b', '#30353a'], hull: ['#68707a', '#33383f'], head: ['#4b5158', '#24282c'], pack: ['#3f444a', '#1f2226'] },
-  marks(g, p, x0, y0, x1, y1) {
-    if (p.name === 'thigh') { g.fillStyle = 'rgba(64,138,188,.85)'; g.fillRect(x0, y0 + 5, x1 - x0, 5.5); }
-    if (p.name === 'hull') { g.fillStyle = 'rgba(70,146,196,.7)'; g.fillRect(x0, y1 - 20, x1 - x0, 4); }
-  },
-});
-const style2 = steel({
-  shadow: 0.55, wear: 0.8, chipSkip: 0.5, rustShare: 0.2, chip: ['rgba(92,96,100,.85)', 'rgba(110,58,32,.85)'], dust: 'rgba(150,92,62,.38)', edge: 'rgba(255,248,225,.22)', number: 'rgba(40,34,26,.6)',
-  tone: { thigh: ['#3f7fae', '#1f4666'], foot: ['#7d6f55', '#3f3729'], leg: ['#35312b', '#1a1815'], barrel: ['#33312e', '#151413'], pod: ['#4587b8', '#22506f'], hull: ['#b09a72', '#62533a'], head: ['#6f6450', '#39332a'], pack: ['#7b6d52', '#3d3528'] },
-  marks(g, p, x0, y0, x1, y1) {
-    if (p.name === 'pod' || p.name === 'thigh') { g.fillStyle = 'rgba(210,225,235,.13)'; g.fillRect(x0, y0, (x1 - x0) * 0.55, (y1 - y0) * 0.5); }      // sun-bleached patch
-    if (p.name === 'hull') { g.fillStyle = 'rgba(58,124,170,.85)'; g.fillRect(x0, y1 - 21, x1 - x0, 5); }
-  },
-});
-const style3 = steel({
-  shadow: 0.68, wear: 0.9, chipSkip: 0.6, rustShare: 0.45, chip: ['rgba(150,156,162,.75)', 'rgba(126,60,28,.85)'], dust: 'rgba(120,74,50,.3)', edge: 'rgba(255,255,255,.08)', number: 'rgba(225,228,230,.28)', lights: true,
-  rim: ['rgba(226,214,194,.8)', 'rgba(160,150,136,.5)'],
-  tone: { thigh: ['#343a41', '#16181b'], foot: ['#2b2e32', '#121315'], leg: ['#1b1d1f', '#0c0d0e'], barrel: ['#17181a', '#070708'], pod: ['#383e45', '#181b1e'], hull: ['#3d444c', '#191c20'], head: ['#2b2f34', '#111315'], pack: ['#24272b', '#0f1012'] },
-  marks(g, p, x0, y0, x1, y1) {
-    if (p.name === 'thigh') { g.fillStyle = 'rgba(88,196,246,.9)'; g.fillRect(x0, y0 + 6, x1 - x0, 2.6); }
-    if (p.name === 'pod') { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x0, y0, x1 - x0, 6); }      // soot behind the muzzles
-  },
-});
-const style4 = steel({ ...style1.cfg, facet: 0.7, edge: 'rgba(255,255,255,.08)' });      // the hybrid: bare steel with cut edges
-
-// Muzzle flash at each pod as it fires. Four shapes; each shot picks one, so a firing line never looks stamped.
-const FLASH = [
-  s => { const o = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.32 : (i === 0 ? s * 1.9 : s * 0.85); o.push([Math.cos(a) * r, Math.sin(a) * r]); } return o; },      // star
-  s => [[0, -s * 2.7], [s * 0.26, -s * 0.5], [s * 1.15, -s * 0.3], [s * 0.3, 0], [0, s * 0.4], [-s * 0.3, 0], [-s * 1.15, -s * 0.3], [-s * 0.26, -s * 0.5]],      // lance with side jets
-  s => { const o = []; for (let i = 0; i < 11; i++) { const a = i * Math.PI * 2 / 11, r = s * (i % 2 ? 0.62 : 1.05 - (i % 3) * 0.12); o.push([Math.cos(a) * r, -s * 0.55 + Math.sin(a) * r]); } return o; },      // ragged bloom
-  s => [[0, s * 0.3], [-s * 0.28, -s * 0.3], [-s * 0.95, -s * 2], [-s * 0.12, -s * 0.95], [0, -s * 1.3], [s * 0.12, -s * 0.95], [s * 0.95, -s * 2], [s * 0.28, -s * 0.3]],      // forked
+const UNITS = [
+  ['line', 'Line mechs', 'Six to a battalion. The wall: twin gun pods, heavy leg guards.', 42, 'blue'],
+  ['siege', 'Siege mechs', 'Three to a battalion. Walk shows them travelling; Fire shows them set up, legs braced and the barrel run out; Stand plays setting up and packing up.', 30, 'blue'],
+  ['flanker', 'Flankers', 'Four to a battalion. Fast and light: long stride, slim hull, tail fin.', 50, 'blue'],
+  ['grazer', 'Grazers', 'Ten to a pack. Small six-legged soil-layers that bite.', 56, 'orange'],
+  ['hauler', 'Haulers', 'Three to a pack. Huge, slow, a wall of shell across the front and a cargo frame grown into the back.', 27, 'orange'],
+  ['tender', 'Tenders', 'Five to a pack. Walk on their knuckles, stand back and spit from the sac on their back.', 48, 'orange'],
+  ['nest', 'The nest', 'A mound of hide and shell around a glowing pit, with relay masts grown into it.', 11, 'orange'],
 ];
-function flashes(g, B, glow, core, big = 1) {
-  for (const [x, y, k, n] of B.flash) {
-    if (k <= 0.05) continue;
-    const s = (6 + 12 * k) * big * (0.85 + (((n * 5) % 4 + 4) % 4) * 0.1);
-    g.save(); g.translate(x, y); g.rotate(((((n * 7) % 5 + 5) % 5) - 2) * 0.06);
-    const gr = g.createRadialGradient(0, -s * 0.4, 0, 0, -s * 0.4, s * 2.2); gr.addColorStop(0, glow + (0.7 * k) + ')'); gr.addColorStop(1, glow + '0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, -s * 0.4, s * 2.2, 0, 7); g.fill();
-    g.fillStyle = core; path(g, FLASH[((n * 3 + (x > 0 ? 1 : 0)) % 4 + 4) % 4](s)); g.fill();
-    g.restore();
-  }
+const list = document.getElementById('list');
+for (const [kind, name, text] of UNITS) list.insertAdjacentHTML('beforeend', `<section><h2>${name}</h2><p>${text}</p><canvas id="u-${kind}"></canvas></section>`);
+
+let mode = 'walk', livery = 'steel';
+for (const b of document.querySelectorAll('button[data-m]')) b.onclick = () => { mode = b.dataset.m; for (const o of document.querySelectorAll('button[data-m]')) o.classList.toggle('on', o === b); };
+document.getElementById('livery').onclick = e => { const k = Object.keys(LIVERIES); livery = k[(k.indexOf(livery) + 1) % k.length]; e.target.textContent = 'Mech colours: ' + LIVERIES[livery].name.toLowerCase(); };
+
+const dpr = Math.min(3, devicePixelRatio || 1);
+function fit(c, h) { const w = c.clientWidth; c.style.height = h + 'px'; if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h]; }
+function ground(g, w, h, scroll, scale) { g.save(); g.scale(scale, scale); g.translate(0, scroll % 256); g.fillStyle = g.createPattern(groundTile(), 'repeat'); g.fillRect(0, -256, w / scale + 1, h / scale + 512); g.restore(); }
+// draw a list of individuals at m screen points per map unit, with the map's 0,0 at cx, cy: every shadow first, then every body
+function group(g, cx, cy, m, items) {
+  g.save(); g.setTransform(dpr * m, 0, 0, dpr * m, dpr * cx, dpr * cy);
+  for (const [kind, o] of items) { o.px = m * dpr; drawShadow(g, kind, o); }
+  for (const [kind, o] of items) drawBody(g, kind, o);
+  g.restore();
+}
+function pack(kind, x, y, f, base) {      // one battalion or pack in its formation
+  const c = Math.cos(f), s = Math.sin(f);
+  return TYPES[kind].form.map(([fx, fy], i) => [kind, { ...base, x: x + c * fx - s * fy, y: y + s * fx + c * fy, f, seed: base.seed + i }]);
+}
+function state(kind, t) {
+  const o = { t, livery, moving: mode === 'walk', firing: mode === 'fire', deploy: 0 };
+  if (kind === 'siege') o.deploy = mode === 'fire' ? 1 : mode === 'idle' ? Math.max(0, Math.min(1, 0.5 + Math.sin(t * 0.9) * 0.9)) : 0;
+  return o;
 }
 
-// ---------- drawing styles: stills only ----------
-// Same mech and the same grey-and-blue colours each time, so only the way it is drawn changes.
-const TONE = { thigh: '#454b53', foot: '#3a3e43', leg: '#222527', barrel: '#1e2022', pod: '#484e55', hull: '#505860', head: '#393e44', pack: '#303439' };
-const BLUE = '#408abc';
-const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f)))).join(',')})`; };
-const bbox = pts => { const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-const mid = pts => [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
-const inset = (pts, f) => { const [cx, cy] = mid(pts); return pts.map(q => [cx + (q[0] - cx) * f, cy + (q[1] - cy) * f]); };
-function hardShadow(g, B, col, alpha, jit) {
-  g.save(); g.fillStyle = col; g.globalAlpha = alpha; g.beginPath();
-  for (const p of B.P) { const k = p.low ? 0.4 : 1; for (let i = 0; i <= 10; i++) { const o = i / 10 * k; p.pts.forEach((q, j) => { const x = q[0] + 16 * o + (jit ? jit() : 0), y = q[1] + 21 * o + (jit ? jit() : 0); j ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } }
-  g.fill('nonzero'); g.restore();
-}
-function stripe(g, p) {      // the blue unit marks, shared by every style
-  const [x0, y0, x1, y1] = bbox(p.pts);
-  g.fillStyle = BLUE;
-  if (p.name === 'thigh') g.fillRect(x0, y0 + 5, x1 - x0, 5.5);
-  if (p.name === 'hull') g.fillRect(x0, y1 - 20, x1 - x0, 4.5);
-}
-const sensor = (g, glow) => { g.fillStyle = '#9fe3ff'; if (glow) { g.shadowColor = '#58c4f6'; g.shadowBlur = 6; } g.fillRect(-3.5, -14.5, 7, 1.8); g.shadowBlur = 0; };
+// the battle picture: fixed places, everything animated
+const R = rng(5), UP = -Math.PI / 2, DOWN = Math.PI / 2, SCENE = [];
+for (const [k, x, y, st] of [['line', 34, 98, 'fire'], ['line', 76, 98, 'fire'], ['siege', 42, 113, 'fire'], ['siege', 68, 113, 'fire'], ['flanker', 10, 96, 'walk'], ['flanker', 100, 96, 'walk'], ['line', 55, 104, 'idle']])
+  SCENE.push(...pack(k, x, y, UP, { seed: SCENE.length * 3, team: 'blue' }).map(([kind, o]) => [kind, o, st]));
+for (let i = 0; i < 13; i++) { const px = 10 + (i % 7) * 15 + R() * 4, py = 52 + Math.floor(i / 7) * 16 + R() * 6; for (let j = 0; j < 10; j++) SCENE.push(['grazer', { x: px + (R() - 0.5) * 11, y: py + (R() - 0.5) * 10, f: DOWN + (R() - 0.5) * 1.6, seed: SCENE.length, team: 'orange' }, 'walk']); }
+for (const x of [24, 55, 86]) SCENE.push(...pack('hauler', x, 44, DOWN, { seed: SCENE.length, team: 'orange' }).map(([kind, o]) => [kind, o, 'walk']));
+for (const x of [16, 42, 68, 94]) SCENE.push(...pack('tender', x, 31, DOWN, { seed: SCENE.length, team: 'orange' }).map(([kind, o]) => [kind, o, 'fire']));
+SCENE.push(['nest', { x: 55, y: 13, f: 0, seed: 0, team: 'orange' }, 'idle']);
+let cost = 0;
 
-// A: rendered metal. No outlines; bevelled edges, soft shading, a sheen.
-function drawRendered(g, B) {
-  hardShadow(g, B, '#070606', 0.55);
-  const wear = g.createPattern(wearA, 'repeat');
-  for (const p of B.P) {
-    const c = TONE[p.name], [x0, y0, x1, y1] = bbox(p.pts);
-    g.save(); g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = 5; g.shadowOffsetX = 2; g.shadowOffsetY = 3; path(g, p.pts); g.fillStyle = shade(c, 0.5); g.fill(); g.restore();
-    path(g, p.pts); g.save(); g.clip();
-    const rim = g.createLinearGradient(x0, y0, x1, y1); rim.addColorStop(0, shade(c, 1.9)); rim.addColorStop(0.45, shade(c, 0.9)); rim.addColorStop(1, shade(c, 0.35)); g.fillStyle = rim; g.fillRect(x0, y0, x1 - x0, y1 - y0);      // the bevel
-    const top = inset(p.pts, 0.8), gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, shade(c, 1.35)); gr.addColorStop(1, shade(c, 0.78));
-    path(g, top); g.fillStyle = gr; g.fill();
-    g.save(); path(g, top); g.clip(); stripe(g, p);
-    g.globalAlpha = 0.45; g.fillStyle = wear; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = 1;
-    const sh = g.createLinearGradient(x0, y0, x0 + (x1 - x0) * 0.7, y0 + (y1 - y0) * 0.7); sh.addColorStop(0.15, 'rgba(255,255,255,0)'); sh.addColorStop(0.3, 'rgba(255,255,255,.16)'); sh.addColorStop(0.42, 'rgba(255,255,255,0)'); g.fillStyle = sh; g.fillRect(x0, y0, x1 - x0, y1 - y0);      // sheen
-    g.restore(); g.restore();
-  }
-  sensor(g, true);
-}
-
-// B: cut facets. Every plate is a low pyramid of flat faces, each lit by how it faces the sun.
-function drawFacets(g, B) {
-  hardShadow(g, B, '#070606', 0.6);
-  const L = [-0.6, -0.8];
-  for (const p of B.P) {
-    const c = TONE[p.name], top = inset(p.pts, p.name === 'barrel' ? 0.3 : 0.5), n = p.pts.length;
-    for (let i = 0; i < n; i++) {
-      const a = p.pts[i], b = p.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
-      const f = 0.85 + 0.6 * ((dy / l) * L[0] + (-dx / l) * L[1]);
-      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath();
-      g.fillStyle = g.strokeStyle = shade(c, f); g.lineWidth = 0.4; g.fill(); g.stroke();
-    }
-    path(g, top); g.fillStyle = shade(c, 1.12); g.fill();
-    g.save(); path(g, p.pts); g.clip(); g.globalAlpha = 0.6; stripe(g, p); g.restore();
-    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 0.4; path(g, top); g.stroke();
-    g.strokeStyle = 'rgba(6,7,8,.85)'; g.lineWidth = 0.6; path(g, p.pts); g.stroke();
-  }
-  sensor(g, true);
-}
-
-// C: pixel. Drawn flat, then shrunk to a coarse grid with few colours (see lowres).
-function drawFlat(g, B) {
-  hardShadow(g, B, '#000', 0.5);
-  for (const p of B.P) {
-    const c = TONE[p.name];
-    path(g, p.pts); g.fillStyle = c; g.fill();
-    g.save(); g.clip(); stripe(g, p);
-    g.strokeStyle = shade(c, 1.7); g.lineWidth = 3; path(g, p.pts, 1.6, 1.6); g.stroke(); g.restore();
-    path(g, p.pts); g.strokeStyle = '#0b0c0d'; g.lineWidth = 2.2; g.stroke();
-  }
-  sensor(g, false);
-}
-function lowres(g, x, y, w, h, px, draw) {
-  const c = document.createElement('canvas'); c.width = Math.ceil(w / px); c.height = Math.ceil(h / px);
-  const q = c.getContext('2d', { willReadFrequently: true }); q.scale(1 / px, 1 / px); q.translate(-x, -y); draw(q);
-  const d = q.getImageData(0, 0, c.width, c.height);
-  for (let i = 0; i < d.data.length; i += 4) {      // fewer brightness steps, colour kept
-    const m = Math.max(d.data[i], d.data[i + 1], d.data[i + 2], 1), k = Math.round(m / 22) * 22 / m;
-    d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k;
-  }
-  q.putImageData(d, 0, 0);
-  g.imageSmoothingEnabled = false; g.drawImage(c, x, y, c.width * px, c.height * px); g.imageSmoothingEnabled = true;
-}
-
-// D: painted. Loose dabs of colour, wobbly edges, light and dark laid on as strokes.
-function drawPainted(g, B, seed = 1) {
-  const r = rng(seed * 311), j = a => (r() - 0.5) * a;
-  hardShadow(g, B, '#1c0d08', 0.55, () => j(1.6));
-  const L = [-0.6, -0.8];
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  for (const p of B.P) {
-    const c = TONE[p.name], [x0, y0, x1, y1] = bbox(p.pts), rough = p.pts.map(q => [q[0] + j(2.2), q[1] + j(2.2)]);
-    path(g, rough); g.fillStyle = shade(c, 0.95); g.fill();
-    g.save(); g.clip();
-    for (let i = 0; i < 26; i++) { g.fillStyle = shade(c, 0.55 + r() * 1.0); g.globalAlpha = 0.22 + r() * 0.25; g.beginPath(); g.ellipse(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 2 + r() * 5, 1 + r() * 2.5, r() * 3, 0, 7); g.fill(); }
-    g.globalAlpha = 0.8; stripe(g, p);
-    for (let i = 0; i < 7; i++) { g.fillStyle = shade(c, 0.9 + r() * 0.4); g.globalAlpha = 0.5; g.fillRect(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 2 + r() * 5, 1 + r()); }      // paint dragged over the stripe
-    g.globalAlpha = 1;
-    for (let i = 0; i < rough.length; i++) {
-      const a = rough[i], b = rough[(i + 1) % rough.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * L[0] + (-dx / l) * L[1];
-      g.strokeStyle = f > 0.2 ? 'rgba(236,220,196,.55)' : f < -0.2 ? 'rgba(14,10,8,.6)' : 'rgba(0,0,0,0)'; g.lineWidth = 3.4;
-      g.beginPath(); g.moveTo(a[0] + j(1.5), a[1] + j(1.5)); g.lineTo(b[0] + j(1.5), b[1] + j(1.5)); g.stroke();
-    }
-    g.restore();
-    g.strokeStyle = 'rgba(18,12,9,.5)'; g.lineWidth = 0.9; path(g, rough.map(q => [q[0] + j(0.8), q[1] + j(0.8)])); g.stroke();
-  }
-  g.fillStyle = '#b5e2f2'; g.fillRect(-3.5 + j(1), -14.8, 7, 2.2);
-}
-
-function drawStills() {
-  const B = build(0, 'idle', 0);
-  const place = (g, w, h, fn, which) => {
-    const at = (x, y, s, seed) => { g.save(); g.translate(x, y); g.scale(s, s); fn(g, B, seed); g.restore(); };
-    if (which !== 'small') at(w * 0.34, h / 2 + 4, 2, 1);
-    if (which !== 'big') { at(w * 0.74, h * 0.3, 0.36, 2); at(w * 0.9, h * 0.3, 0.36, 3); for (let i = 0; i < 3; i++) at(w * (0.72 + i * 0.1), h * 0.72, 0.18, 4 + i); }
-  };
-  for (const [id, fn] of [['kA', drawRendered], ['kB', drawFacets], ['kD', drawPainted]]) {
-    const [g, w, h] = fit(document.getElementById(id), 250);
-    ground(g, groundA, w, h, 0, 1.6);
-    if (id === 'kD') { const r = rng(9); for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '40,20,14' : '170,110,80'},${0.05 + r() * 0.08})`; g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 26, 3 + r() * 9, r() * 3, 0, 7); g.fill(); } }
-    place(g, w, h, fn, 'all');
-  }
-  const [g, w, h] = fit(document.getElementById('kC'), 250);
-  lowres(g, 0, 0, w, h, 4, q => { ground(q, groundA, w, h, 0, 1.6); place(q, w, h, drawFlat, 'big'); });
-  lowres(g, w * 0.62, 0, w * 0.38, h, 1.5, q => { ground(q, groundA, w, h, 0, 1.6); place(q, w, h, drawFlat, 'small'); });      // battle-size ones need finer pixels to exist at all
-}
-addEventListener('resize', drawStills);
-
-// ---------- panels ----------
-const STYLES = { 1: [style1, groundA], 2: [style2, groundA], 3: [style3, groundA], 4: [style4, groundA] };
-function fit(c, h) { const dpr = Math.min(3, devicePixelRatio || 1), w = c.clientWidth; c.style.height = h + 'px'; if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h]; }
-function ground(g, tex, w, h, scroll, scale) {
-  g.save(); g.scale(scale, scale); g.translate(0, scroll % 256); g.fillStyle = g.createPattern(tex, 'repeat'); g.fillRect(0, -256, w / scale + 1, h / scale + 512); g.restore();
-}
 function frame(ms) {
   const t = ms / 1000;
-  for (const key of Object.keys(STYLES)) {
-    const [fn, tex] = STYLES[key];
-    let [g, w, h] = fit(document.getElementById('c' + key), 300);
-    const speed = mode === 'walk' ? 58 : 0;
-    ground(g, tex, w, h, t * speed, 1.6);
-    g.save(); g.translate(w / 2, h / 2 + 10); g.scale(2.5, 2.5); fn(g, t, mode, 1); g.restore();
-    [g, w, h] = fit(document.getElementById('s' + key), 110);
-    ground(g, tex, w, h, t * speed * 0.2, 0.42);
-    const form = [[-1, -0.55], [0, -0.55], [1, -0.55], [-1, 0.55], [0, 0.55], [1, 0.55]];
-    for (const [cx, s] of [[w * 0.3, 0.36], [w * 0.78, 0.18]]) form.forEach(([fx, fy], i) => { g.save(); g.translate(cx + fx * 235 * s, h / 2 + fy * 118 * s); g.scale(s, s); fn(g, t, mode, i + 2, i * 1.7); g.restore(); });
+  for (const [kind, , , zoom, team] of UNITS) {
+    const [g, w, h] = fit(document.getElementById('u-' + kind), 250), o = { ...state(kind, t), team };
+    ground(g, w, h, mode === 'walk' && kind !== 'nest' ? t * 60 : 0, 1.6);
+    group(g, w * 0.31, h * (kind === 'siege' ? 0.6 : 0.52), zoom, [[kind, { ...o, x: 0, y: 0, f: UP, seed: 1 }]]);
+    g.fillStyle = 'rgba(18,22,29,.5)'; g.fillRect(w * 0.62, 0, 1, h);
+    group(g, w * 0.81, h * 0.3, 7.5, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
+    group(g, w * 0.81, h * 0.76, 3.75, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
   }
+  const [g, w, h] = fit(document.getElementById('scene'), 440), m = w / 110, t0 = performance.now();
+  ground(g, w, h, 0, 1.2);
+  group(g, 0, 0, m, SCENE.map(([kind, o, st]) => [kind, { ...o, t, livery, moving: st === 'walk', firing: st === 'fire', deploy: 1 }]));
+  cost += (performance.now() - t0 - cost) * 0.05;
+  document.getElementById('perf').textContent = `${SCENE.length} individuals · ${cost.toFixed(1)} ms to draw a frame (16 ms is the budget) · ${spriteCount()} pictures kept`;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-drawStills();
 </script>
 </body>
 </html>
