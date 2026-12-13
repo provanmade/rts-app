@@ -9,7 +9,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'tablet test 1';
+const BUILD = 'tablet test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -61,10 +61,10 @@ const INFO = {
   nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
 const POST_INFO = {
-  base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on creatures that come close, but a raid still needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
+  base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on ferals that come close, but a raid still needs your help. If the ferals hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
   foundry: 'A forward base: builds battalions right here, and the only place that builds sentinels. Pays 0.5 a second. While the creatures hold it, the nest breeds climbers.',
-  skyport: 'Builds skiffs and strikers, and strikers rearm here. Pays 0.5 a second. While the creatures hold it, the nest breeds harriers and drakes.',
+  skyport: 'Builds skiffs and strikers, and strikers rearm here. Pays 0.5 a second. While the ferals hold it, the nest breeds harriers and drakes.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
 };
 const NEUTRAL = '#8a8f98';
@@ -180,9 +180,9 @@ const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 function showIntro() {
   $('card').innerHTML = `
     <h1>Take the nest</h1>
-    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
-    <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
-    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. <b>New units:</b> take the <b>skyport</b> to build skiffs (gunships that fire on the move) and strikers (bombers); the foundry builds sentinels (flak). While the creatures hold those stations the nest breeds harriers and drakes (flyers) and climbers (they cross cliffs). Only line mechs, sentinels and skiffs can shoot upward. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
+    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the ferals hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
+    <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no ferals near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The ferals will come to take them back.</p>
+    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. <b>New units:</b> take the <b>skyport</b> to build skiffs (gunships that fire on the move) and strikers (bombers); the foundry builds sentinels (flak). While the ferals hold those stations the nest breeds harriers and drakes (flyers) and climbers (they cross cliffs). Only line mechs, sentinels and skiffs can shoot upward. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
@@ -202,11 +202,11 @@ function showResult() {
   const mine = battle.units.filter(u => u.side === HUMAN);
   const kept = mine.filter(u => u.alive).length;
   const nest = nestOf(), nestPct = Math.round(100 * nest.hp / TYPES[nest.type].hpPer);
-  const why = w === HUMAN ? 'The nest is destroyed.' : battle.sides[HUMAN].away >= HOME_GRACE * TICK_HZ ? 'The creatures held your landing site too long.' : kept === 0 ? 'Every battalion was lost.' : 'Time ran out with the nest still standing.';
+  const why = w === HUMAN ? 'The nest is destroyed.' : battle.sides[HUMAN].away >= HOME_GRACE * TICK_HZ ? 'The ferals held your landing site too long.' : kept === 0 ? 'Every battalion was lost.' : 'Time ran out with the nest still standing.';
   $('card').innerHTML = `
     <h1>${title}</h1>
     <p>${why} The battle lasted ${clock(battle.tick)}.</p>
-    <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> creatures.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
+    <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> ferals.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
     ${mapButton()}
     ${scrollButton()}
@@ -614,7 +614,7 @@ function tick() {
     const away = battle.sides[HUMAN].away, d = $('danger');
     let msg = '';
     if (away > 0) msg = `Landing site lost. Retake it within ${Math.max(0, Math.ceil(HOME_GRACE - away / TICK_HZ))} s or the battle is over.`;
-    else if (home.by === FOE && home.prog > 0) msg = `Creatures are taking your landing site: ${Math.round(home.prog * 100)}%`;
+    else if (home.by === FOE && home.prog > 0) msg = `Ferals are taking your landing site: ${Math.round(home.prog * 100)}%`;
     if (msg) { if (battle.tick % 20 === 0) ping('home', home.x, home.y, '#ff5a4d'); }
     if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
   }
