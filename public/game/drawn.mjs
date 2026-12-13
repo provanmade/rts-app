@@ -40,11 +40,12 @@ function gather(battle, env) {
     const T = TYPES[u.type], tm = team(u.side);
     if (T.structure) { if (inView(env, u.x, u.y)) list.push({ u, m: null, o: { x: u.x, y: u.y, f: 0, t: env.t, px: env.px, team: tm, seed: u.id, hurt: 1 - u.hp / (T.models * T.hpPer) } }); continue; }
     const deploy = u.type !== 'siege' ? 0 : u.mode === 'deployed' ? 1 : u.mode === 'deploying' ? 1 - u.modeTicks / (T.deploy * TICK_HZ) : u.mode === 'undeploying' ? u.modeTicks / (T.undeploy * TICK_HZ) : 0;
+    const still = T.speed / TICK_HZ * 0.2;      // nudging about in formation is not walking: only a real stride counts
     u.models.forEach((m, mi) => {
       if (!m.alive) return;
       const q = env.at(m);
       if (!inView(env, q.x, q.y)) return;
-      const o = { x: q.x, y: q.y, f: m.f, t: env.t, px: env.px, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: Math.hypot(m.x - m.px, m.y - m.py) > 0.004, hurt: 1 - m.hp / T.hpPer, deploy };
+      const o = { x: q.x, y: q.y, f: m.f, t: env.t, px: env.px, team: tm, livery: 'steel', seed: u.id * 7 + mi, moving: Math.hypot(m.x - m.px, m.y - m.py) > still, hurt: 1 - m.hp / T.hpPer, deploy };
       if (u.firing && m.tu >= 0) {
         const tu = battle.units[m.tu], t2 = tu && tu.models[m.tm];
         if (t2 && t2.alive) { const b = env.at(t2); o.firing = true; o.aim = Math.atan2(b.y - q.y, b.x - q.x); o.tx = b.x; o.ty = b.y; }

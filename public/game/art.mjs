@@ -95,10 +95,10 @@ export function groundTile() {
 // bandB [from bottom, height] (team stripe), paint (painted team colour in the drab scheme), detail (hull fittings).
 // pose: { w walk phase in radians, moving, k [recoil per gun 0..1], d deploy 0..1, breathe }
 function buildLine(p) {      // legs stay where they are; everything above the hips turns to aim
-  const stride = p.moving ? Math.sin(p.w) * 11 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.1 : p.idle * 0.6, hx = p.moving ? Math.sin(p.w) * 1.3 : p.idle2 * 0.5;
+  const stride = p.moving ? Math.sin(p.w) * 11 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.1 : 0, hx = p.moving ? Math.sin(p.w) * 1.3 : p.shuf * 0.8;
   const [kL, kR] = p.k, P = [], T = { top: true };
   for (const sx of [-1, 1]) {
-    const st = stride * sx + (p.moving ? 0 : Math.max(0, p.idle2 * sx) * 2.2);      // standing, it shifts a foot now and then
+    const st = stride * sx - Math.max(0, p.shuf * sx) * 3.5;      // standing, it shifts a foot now and then
     P.push({ name: 'foot', pts: box(sx * 31, 2 + st * 1.25, 17, 30, 5), low: true });
     P.push({ name: 'leg', pts: box(sx * 23, 1 + st * 0.5, 12, 12, 2), low: true });
     P.push({ name: 'thigh', pts: box(sx * 30 + hx * 0.5, 1 + st * 0.35 + hy, 15, 19, 4), band: [5, 5.5], paint: true });
@@ -111,7 +111,7 @@ function buildLine(p) {      // legs stay where they are; everything above the h
   for (const [sx, k] of [[-1, kL], [1, kR]]) P.push({ ...T, name: 'pod', pts: box(sx * 12 + hx, -21 + hy + k * 2.5, 13, 17, 3), paint: true });
   P.push({ ...T, name: 'head', pts: [[-4.5, -17], [4.5, -17], [6, -6], [-6, -6]].map(q => [q[0] + hx, q[1] + hy]) });
   P.push({ ...T, name: 'pack', pts: box(hx, 20 + hy, 22, 11, 3) });
-  return { P, aim: Math.max(-1.1, Math.min(1.1, p.aim)) + p.idle * 0.06, pivot: [0, 0], sensor: [hx - 3.5 + p.idle2 * 1.2, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
+  return { P, aim: Math.max(-1.1, Math.min(1.1, p.aim + p.look * 0.4)), pivot: [0, 0], sensor: [hx - 3.5 + p.look * 1.5, hy - 14.5, 7, 1.8], lights: [[hx - 16, hy + 12, 9, 2.4], [hx + 7, hy + 12, 9, 2.4]], flash: [[-12 + hx, -53 + hy, 1], [12 + hx, -53 + hy, 1]] };
 }
 // Siege: a self-propelled gun on tracks. Set up (d = 1), four stabilising legs swing out from the ends
 // of the hull and plant broad spades, and the barrel runs out to twice its length.
@@ -147,14 +147,14 @@ function buildSiege(p) {      // tracked; the four stabilising legs stay folded 
   P.push({ top: true, name: 'head', pts: box(0, -21 + k * 3, 14, 8, 2) });      // mantlet
   P.push({ top: true, name: 'head', pts: oval(-6, 2 + k * 2, 4.5, 4.5, 8), cut: 0.6 });      // hatch
   P.push({ top: true, name: 'leg', pts: box(6.5, -3 + k * 2, 6, 7, 1) });      // sight
-  return { P, aim: p.aim + (p.k[0] > 0 ? 0 : p.idle * 0.09), pivot: [0, -5], fixedLights: true, sensor: [4.3, -4 + k * 2, 4.4, 1.6], lights: [[-13, 11, 6, 2.2], [7, 11, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
+  return { P, aim: p.aim + (p.k[0] > 0 ? 0 : p.look * 0.3), pivot: [0, -5], fixedLights: true, sensor: [4.3, -4 + k * 2, 4.4, 1.6], lights: [[-13, 11, 6, 2.2], [7, 11, 6, 2.2]], flash: [[0, by - L - 6, 1.9]] };
 }
 // Flanker: narrow, long-legged, built to run. Big stride, slim arrowhead hull, tail fin.
 function buildFlanker(p) {      // restless when standing: it rocks from foot to foot
-  const stride = p.moving ? Math.sin(p.w) * 15 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.6 - 1 : p.idle2 * 0.8, hx = p.moving ? Math.sin(p.w) * 1.6 : p.idle * 1.6;
+  const stride = p.moving ? Math.sin(p.w) * 15 : 0, hy = p.moving ? Math.sin(p.w * 2) * 1.6 - 1 : 0, hx = p.moving ? Math.sin(p.w) * 1.6 : p.shuf * 1.2;
   const [kL, kR] = p.k, P = [], T = { top: true };
   for (const sx of [-1, 1]) {
-    const st = stride * sx + (p.moving ? 0 : Math.max(0, p.idle * sx) * 3.5);
+    const st = stride * sx - Math.max(0, p.shuf * sx) * 4.5;
     P.push({ name: 'foot', pts: box(sx * 19, 7 + st * 1.2, 8, 25, 3), low: true });
     P.push({ name: 'leg', pts: box(sx * 14, 3 + st * 0.5, 9, 9, 2), low: true });
     P.push({ name: 'thigh', pts: box(sx * 17 + hx * 0.5, st * 0.3 + hy, 10.5, 15, 3), band: [4, 4], paint: true });
@@ -164,7 +164,7 @@ function buildFlanker(p) {      // restless when standing: it rocks from foot to
   P.push({ ...T, name: 'hull', pts: [[0, -31], [8, -20], [12, 2], [8, 22], [-8, 22], [-12, 2], [-8, -20]].map(q => [q[0] + hx, q[1] + hy]), bandB: [13, 3.5] });
   P.push({ ...T, name: 'head', pts: [[-3.5, -18], [3.5, -18], [5, -8], [-5, -8]].map(q => [q[0] + hx, q[1] + hy]) });
   P.push({ ...T, name: 'pod', pts: [[-2.2, 2], [2.2, 2], [3.4, 19], [-3.4, 19]].map(q => [q[0] + hx, q[1] + hy]), paint: true });      // tail fin
-  return { P, aim: Math.max(-1.3, Math.min(1.3, p.aim)) + p.idle2 * 0.07, pivot: [0, 0], sensor: [hx - 2.6, hy - 16, 5.2, 1.5], lights: [[hx - 9, hy + 15, 5, 2], [hx + 4, hy + 15, 5, 2]], flash: [[-5.5 + hx, -43 + hy, 0.7], [5.5 + hx, -43 + hy, 0.7]] };
+  return { P, aim: Math.max(-1.3, Math.min(1.3, p.aim + p.look * 0.5)), pivot: [0, 0], sensor: [hx - 2.6 + p.look * 1.2, hy - 16, 5.2, 1.5], lights: [[hx - 9, hy + 15, 5, 2], [hx + 4, hy + 15, 5, 2]], flash: [[-5.5 + hx, -43 + hy, 0.7], [5.5 + hx, -43 + hy, 0.7]] };
 }
 
 function drawPlates(g, B, S, det, o) {
@@ -600,10 +600,21 @@ function poseOf(K, o, quant) {
   let aim = o.aim == null || !K.plates || K.fixed ? 0 : o.aim - o.f;
   aim -= Math.round(aim / TAU) * TAU;
   const aimI = Math.round(aim / (TAU / NA)); if (quant) aim = aimI * TAU / NA;
-  const idle = moving ? 0 : Math.sin(ph * TAU), idle2 = moving ? 0 : Math.sin(ph * 2 * TAU + 1);
+  let idle = moving ? 0 : Math.sin(ph * TAU), idle2 = moving ? 0 : Math.sin(ph * 2 * TAU + 1), look = 0, shuf = 0, act = 0;
+  if (K.plates && !moving) {      // a standing mech is still, and now and then does one small thing: a look to one side, or a shift of a foot
+    idle = idle2 = 0; ph = 0;
+    const c = t / 4.5 + seed * 0.617, slot = Math.floor(c), r = rng(slot * 7 + (seed | 0) * 13 + 5), pick = r(), start = r() * 0.6, u = (frac(c) - start) / 0.3;
+    if (!o.firing && pick < 0.75 && u > 0 && u < 1) {
+      let e = Math.sin(Math.PI * u); e = Math.min(1, e * 1.6);      // out, hold, back
+      if (quant) e = Math.round(e * 5) / 5;
+      const kind = pick < 0.28 ? 1 : pick < 0.56 ? 2 : pick < 0.66 ? 3 : 4;      // look left, look right, shift left foot, shift right foot
+      if (kind < 3) look = (kind === 1 ? -1 : 1) * e; else shuf = (kind === 3 ? -1 : 1) * e;
+      act = e ? kind * 6 + Math.round(e * 5) : 0;
+    }
+  }
   const k = [], n = [];
   for (let i = 0; i < Math.max(1, K.guns); i++) { const c = t * K.fire + seed * 0.61 + i / Math.max(1, K.guns); n.push(Math.floor(c)); k.push(o.firing && K.fire ? Math.max(0, 1 - frac(c) * (K.plates ? 5 : 2.5)) : 0); }
-  return { w: ph * TAU, frame: Math.round(ph * nf) % nf, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
+  return { w: ph * TAU, frame: act || Math.round(ph * nf) % nf, look, shuf, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
 }
 const local = (S, phi) => { const c = Math.cos(phi), s = Math.sin(phi); return [S[0] * c + S[1] * s, -S[0] * s + S[1] * c]; };      // the sun's direction as the unit sees it
 
