@@ -1,7 +1,7 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
-  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, aliveModels, rangeOf, strength, angDiff, maxShield,
+  createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, aliveModels, rangeOf, strength, angDiff, maxShield,
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
@@ -39,7 +39,7 @@ const INFO = {
   nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
 const POST_INFO = {
-  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 a second. Its guns fire on creatures that come close, but a big raid needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
+  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 a second. Its guns fire on creatures that come close, but a raid still needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
   foundry: 'A forward base: builds and refits battalions right here. Pays 0.5 a second.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
@@ -64,6 +64,7 @@ let view = { sc: 0, cx: MAP.w / 2, cy: MAP.h / 2, dpr: 1, w: 1, h: 1, base: 1, m
 const touches = new Map();
 let gesture = null, swallow = false, mmDrag = false;
 let acc = 0, last = performance.now(), alpha = 1, frameNo = 0, raidSeen = 0;
+const routes = new Map();
 
 // ---------- layout ----------
 function resize() {
@@ -106,7 +107,7 @@ const toWorld = e => worldOf(local(e));
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName });
-  raidSeen = 0;
+  raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
   resize(); view.sc = view.base; lookAt(home.x, home.y - 22);
@@ -126,7 +127,7 @@ const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 function showIntro() {
   $('card').innerHTML = `
     <h1>Take the nest</h1>
-    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it; its guns hold off a small raid, not a big one.</p>
+    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
     <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
     <p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>
@@ -750,7 +751,10 @@ function draw(now) {
     if (!o || o.kind === 'stop' || o.kind === 'attack') continue;
     ctx.strokeStyle = o.kind === 'move' ? '#ffffff' : '#8fd3f7'; ctx.globalAlpha = 0.55; ctx.lineWidth = 0.4;
     ctx.setLineDash(u.pending ? [1, 1.6] : [3, 1.5]);
-    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(o.x, o.y); ctx.stroke(); ctx.setLineDash([]);
+    // The line follows the way the battalion will actually walk, round any rift (worked out afresh a few times a second).
+    let way = routes.get(u.id);
+    if (!way || way.x !== o.x || way.y !== o.y || frameNo - way.f > 8) { way = { x: o.x, y: o.y, f: frameNo, pts: battle.rifts.length ? route(battle, u, o) : [o] }; routes.set(u.id, way); }
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); for (const q of way.pts) ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(o.x, o.y, 1.2, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
   }

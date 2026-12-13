@@ -57,7 +57,7 @@ export const COST = { line: 180, siege: 240, flanker: 140 };
 // What each kind of station gives the side that holds it. `income` is supplies per second.
 export const POST_KINDS = {
   // The landing site defends itself while its first owner holds it: `guns` hit the nearest enemy in range.
-  base: { name: 'Landing site', income: 1.5, builds: true, capture: 12, guns: { range: 26, dps: 60 } },
+  base: { name: 'Landing site', income: 1.5, builds: true, capture: 12, guns: { range: 26, dps: 40 } },
   pump: { name: 'Extractor', income: 2 },
   foundry: { name: 'Foundry', income: 0.5, builds: true },
   lab: { name: 'Lab', income: 0.5, research: true },
@@ -467,6 +467,19 @@ export function waypoint(state, from, dest) {
     best = p;
   }
   return best || dest;
+}
+// The corners a battalion will turn at on its way from a to b, ending with b. For drawing.
+export function route(state, a, b) {
+  const pts = [];
+  let at = a;
+  for (let i = 0; i < 16; i++) {
+    const w = waypoint(state, at, b);
+    pts.push(w);
+    if (w === b || Math.hypot(w.x - at.x, w.y - at.y) < 0.5) break;
+    at = w;
+  }
+  if (pts[pts.length - 1] !== b) pts.push(b);
+  return pts;
 }
 // How far it is to walk from a to b (straight-line distance where there are no rifts).
 export function walkDistance(state, a, b) {
