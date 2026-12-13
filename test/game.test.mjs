@@ -344,10 +344,14 @@ test('a station is taken by individuals standing in its ring, wherever their gro
   const p = s.posts.filter(q => q.kind === 'pump').sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0];
   const u = s.units.find(v => v.side === 0 && v.type === 'line');
   // the battalion's centre is outside the ring (12), but its mechs reach into it
-  u.x = u.px = p.x; u.y = u.py = p.y + 15; u.order = null;
-  u.models.forEach((m, i) => { m.x = m.px = p.x + (i - 2.5) * 3; m.y = m.py = p.y + 10 + (i % 2) * 6; });
-  assert.ok(Math.hypot(u.x - p.x, u.y - p.y) > 12);
+  const dx = u.models[0].x - u.x, dy = u.models[0].y - u.y;      // move the whole battalion, keeping its formation
+  const shift = { x: p.x - u.x, y: p.y + 13.5 - u.y };
+  u.x = u.px = u.x + shift.x; u.y = u.py = u.y + shift.y; u.order = null;
+  for (const m of u.models) { m.x = m.px = m.x + shift.x; m.y = m.py = m.y + shift.y; }
+  void dx; void dy;
   for (let i = 0; i < 3 * TICK_HZ; i++) step(s);
+  assert.ok(Math.hypot(u.x - p.x, u.y - p.y) > 12, 'its centre is outside the ring');
+  assert.ok(u.models.some(m => Math.hypot(m.x - p.x, m.y - p.y) <= 12), 'some of its mechs are inside');
   assert.ok(p.prog > 0 && p.by === 0, 'the capture is under way');
   // and a feral pack whose centre is on the station but whose animals are all elsewhere does not hold it up
   const g = s.units.find(v => v.type === 'hauler');

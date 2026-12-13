@@ -745,6 +745,21 @@ function buildLab() {      // lab: a faceted dome, an annex and a dish
   P.push({ name: 'pod', pts: oval(0, 4, 16, 16, 12), paint: true, cut: 0.5, band: [12, 6], h: 1.8 });
   return { P, sensor: [-4, 2.5, 8, 3], lights: [[34, 40, 8, 2.6], [50, 40, 8, 2.6]], lit: true };
 }
+function buildSkyport() {      // skyport: a landing circle ringed with lights, a hangar, a control tower, two fuel tanks
+  const P = [slab(turn(oval(0, 0, 100, 100, 8), Math.PI / 8))], L = [];
+  for (let i = 0; i < 8; i++) { P.push(mark(turn(box(0, -40, 17, 4, 1), i * Math.PI / 4))); const a = i * Math.PI / 4 + Math.PI / 8; L.push([Math.cos(a) * 56 - 2, Math.sin(a) * 56 + 14 - 2, 4, 4]); }
+  for (const q of P.slice(1)) q.pts = q.pts.map(v => [v[0], v[1] + 14]);      // the circle sits toward the open end of the pad
+  P.push(mark(box(0, 14, 24, 4, 1))); P.push(mark(box(0, 14, 4, 24, 1)));
+  P.push({ name: 'hull', pts: box(0, -66, 80, 28, 6), bandB: [7, 5], h: 1.3 });      // hangar
+  for (const i of [-1, 0, 1]) P.push({ name: 'pod', pts: box(i * 25, -68, 21, 19, 4), paint: true, h: 1.5 });
+  P.push({ name: 'pack', pts: box(0, -50.5, 46, 5, 1.5) });      // its door
+  P.push({ name: 'thigh', pts: box(62, 40, 22, 22, 5), band: [6, 5], paint: true, h: 1.2 });      // tower
+  P.push({ name: 'head', pts: turn(oval(0, 0, 9.5, 9.5, 8), Math.PI / 8).map(v => [v[0] + 62, v[1] + 40]), cut: 0.6, h: 2.8 });
+  P.push({ name: 'leg', pts: oval(62, 40, 3.6, 3.6, 6), h: 3 });
+  P.push({ name: 'barrel', pts: beam(-62, 30, -50, 58, 5), h: 0.4 });      // tanks and the pipe between them
+  for (const [x, y] of [[-64, 28], [-48, 60]]) { P.push({ name: 'pod', pts: oval(x, y, 12, 12, 10), paint: true, band: [9, 5] }); P.push({ name: 'head', pts: oval(x, y, 4.5, 4.5, 6) }); }
+  return { P, sensor: [58, 38.5, 8, 3], lights: L, lit: true };
+}
 
 // ---------- kinds ----------
 // u: map units per design unit. e: half-size of the body picture in design units. walk: cycles a second. fire: shots a second.
@@ -753,13 +768,23 @@ export const KINDS = {
   line: mech(buildLine, { u: 0.041, e: 58, walk: 0.83, fire: 2.2, guns: 2 }),
   siege: mech(buildSiege, { u: 0.047, e: 102, walk: 0.6, fire: 0.5, guns: 1, deploys: true }),
   flanker: mech(buildFlanker, { u: 0.044, e: 50, walk: 1.7, fire: 3, guns: 2 }),
+  // `alt`: it flies, this many map units up (its shadow falls that far away). `still`: nothing in its picture moves with the
+  // walk cycle. `spin`: lift fans, drawn turning over the picture. For the striker `deploy` is the bomb load (1 = aboard).
+  sentinel: mech(buildSentinel, { u: 0.041, e: 62, walk: 0.83, fire: 3, guns: 2 }),
+  skiff: mech(buildSkiff, { u: 0.04, e: 50, walk: 1, fire: 4, guns: 2, alt: 3, still: true, spin: [[-24, -2, 8.6], [24, -2, 8.6]] }),
+  striker: mech(buildStriker, { u: 0.046, e: 50, walk: 1, fire: 0, guns: 0, noFlash: true, alt: 3.6, still: true, deploys: true, spin: [[-22, 5, 7.8], [22, 5, 7.8]] }),
   grazer: { draw: drawGrazer, sil: silGrazer, u: 0.055, e: 32, walk: 2.4, fire: 2.5, guns: 1, noFlash: true },
   hauler: { draw: drawHauler, sil: silHauler, u: 0.05, e: 74, walk: 0.7, fire: 1.2, guns: 1, noFlash: true },
   tender: { draw: drawTender, sil: silTender, u: 0.056, e: 36, walk: 1.1, fire: 1, guns: 1, spit: [0, -22] },
+  // For the harrier `deploy` is how far it is off the ground: 1 flying, 0 down and biting.
+  harrier: { draw: drawHarrier, sil: silHarrier, u: 0.05, e: 34, walk: 2.5, fire: 2.5, guns: 1, noFlash: true, alt: 3, always: true, deploys: true },
+  drake: { draw: drawDrake, sil: silDrake, u: 0.046, e: 56, walk: 1.2, fire: 1, guns: 1, spit: [0, -29], alt: 3.4, always: true },
+  climber: { draw: drawClimber, sil: silClimber, u: 0.052, e: 40, walk: 1.8, fire: 2.2, guns: 1, noFlash: true },
   base: mech(buildBase, { u: 0.06, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   pump: mech(buildPump, { u: 0.06, e: 92, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   foundry: mech(buildFoundry, { u: 0.055, e: 112, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   lab: mech(buildLab, { u: 0.06, e: 92, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
+  skyport: mech(buildSkyport, { u: 0.06, e: 108, walk: 0, fire: 0, guns: 0, noFlash: true, fixed: true, livery: 'steel' }),
   nest: { draw: drawNest, sil: silNest, u: 0.062, e: 150, walk: 0.35, fire: 0, guns: 0, noFlash: true, fixed: true, always: true },
 };
 
@@ -785,7 +810,7 @@ function poseOf(K, o, quant) {
   }
   const k = [], n = [];
   for (let i = 0; i < Math.max(1, K.guns); i++) { const c = t * K.fire + seed * 0.61 + i / Math.max(1, K.guns); n.push(Math.floor(c)); k.push(o.firing && K.fire ? Math.max(0, 1 - frac(c) * (K.plates ? 5 : 2.5)) : 0); }
-  return { w: ph * TAU, frame: act || Math.round(ph * nf) % nf, look, shuf, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
+  return { w: ph * TAU, frame: act || (K.still ? 0 : Math.round(ph * nf) % nf), look, shuf, moving, d: quant ? Math.round(d * 4) / 4 : d, k: quant && K.plates ? k.map(() => 0) : k, kLive: k, n, breathe: idle, idle, idle2, aim, aimI };
 }
 const local = (S, phi) => { const c = Math.cos(phi), s = Math.sin(phi); return [S[0] * c + S[1] * s, -S[0] * s + S[1] * c]; };      // the sun's direction as the unit sees it
 
@@ -829,11 +854,11 @@ function sprite(kind, K, layer, dir, pose, kq, o) {
   let c = cache.get(key);
   if (c) return c;
   if (cache.size > 4000) cache.clear();
-  const e = K.e + (layer === 's' ? SHADOW * 1.5 : 0), N = Math.ceil(2 * e * kq) + 2;
+  const e = K.e + (layer === 's' && !K.alt ? SHADOW * 1.5 : 0), N = Math.ceil(2 * e * kq) + 2;
   c = document.createElement('canvas'); c.width = c.height = N; c.e = e;
   const g = c.getContext('2d'), phi = K.fixed ? 0 : dir * TAU / ND + Math.PI / 2, S = local(SUN, phi);
   g.translate(N / 2, N / 2); g.scale(kq, kq); g.rotate(phi);
-  if (layer === 's') { g.fillStyle = '#070606'; shadowShape(g, K.sil({ ...pose, moving: false, w: 0 }), S, SHADOW); }
+  if (layer === 's') { g.fillStyle = '#070606'; shadowShape(g, K.sil({ ...pose, moving: false, w: 0 }), S, K.alt ? AIR_SHADOW : SHADOW); }
   else if (layer === 'w') {      // a wreck: the mark it left on the ground, bits thrown off, then the burnt and broken body
     const c2 = document.createElement('canvas'); c2.width = c2.height = N;
     const g2 = c2.getContext('2d'), sd = (o.seed || 0) % 3, r = rng(sd * 5 + 3), R = K.e * 0.6, mech = !!K.plates;
@@ -869,17 +894,23 @@ function stamp(ctx, c, K, o, dir) {
 }
 function enter(ctx, K, o) { const phi = K.fixed ? 0 : o.f + Math.PI / 2; ctx.save(); ctx.translate(o.x, o.y); ctx.scale(K.u, K.u); ctx.rotate(phi); return local(SUN, phi); }
 
+// Something in the air throws its shadow well away from itself, down-sun, and fainter. `o.up` (0 to 1, default 1) is how far
+// off the ground it is just now: a harrier coming down to bite brings its shadow in under it.
+const AIR_SHADOW = 3;
 export function drawShadow(ctx, kind, o) {
-  const { K, live, pose, kq, dir } = plan(kind, o), a = ctx.globalAlpha;
-  ctx.globalAlpha = a * 0.55;
-  if (live) { const S = enter(ctx, K, o); ctx.fillStyle = '#070606'; shadowShape(ctx, K.sil(pose), S, SHADOW); ctx.restore(); }
+  const { K, live, pose, kq, dir } = plan(kind, o), a = ctx.globalAlpha, up = K.alt ? (o.up == null ? 1 : Math.max(0, Math.min(1, o.up))) : 0;
+  ctx.globalAlpha = a * (0.55 - 0.2 * up);
+  if (K.alt) { ctx.save(); ctx.translate(-SUN[0] * K.alt * up, -SUN[1] * K.alt * up); }
+  if (live) { const S = enter(ctx, K, o); ctx.fillStyle = '#070606'; shadowShape(ctx, K.sil(pose), S, K.alt ? AIR_SHADOW : SHADOW); ctx.restore(); }
   else stamp(ctx, sprite(kind, K, 's', dir, pose, kq, o), K, o, dir);
+  if (K.alt) ctx.restore();
   ctx.globalAlpha = a;
 }
 export function drawBody(ctx, kind, o) {
   const { K, k, live, hq, pose, kq, dir } = plan(kind, o);
-  if (live) { const S = enter(ctx, K, o); bodyShape(ctx, K, pose, S, 2, o); flashes(ctx, K, pose, o, false); ctx.restore(); return; }
+  if (live) { const S = enter(ctx, K, o); bodyShape(ctx, K, pose, S, 2, o); if (K.spin) spins(ctx, K, o); flashes(ctx, K, pose, o, false); ctx.restore(); return; }
   stamp(ctx, sprite(kind, K, 'b', dir, pose, kq, hq ? { ...o, hurtQ: hq } : o), K, o, dir);
+  if (K.spin) { enter(ctx, K, o); spins(ctx, K, o); ctx.restore(); }
   if (o.firing && !K.noFlash && pose.kLive.some(v => v > 0.05)) { enter(ctx, K, o); flashes(ctx, K, pose, o, k < 0.5); ctx.restore(); }
   if (hq && K.plates && !K.fixed) {      // a hurt mech throws sparks; a badly hurt one trails smoke
     const c = (o.t || 0) * 1.7 + (o.seed || 0) * 0.37, r = rng(Math.floor(c) + 11), z = K.e * K.u;
@@ -1027,7 +1058,7 @@ export function drawScorch(ctx, x, y, r, o = {}) {
 // o: { x, y, f, px, t, team, level (0..1, how much is left), hit (1 the moment it is struck, fading to 0),
 //      hitDir (which way the blow came from, radians on the map; default the front), wall (true for line mechs:
 //      the heavy shield wall across the front), broke (0..1 while a collapsing shield flies apart) }
-const SHIELD_R = { line: 2.6, siege: 3.3, flanker: 2.2 };
+const SHIELD_R = { line: 2.6, siege: 3.3, flanker: 2.2, sentinel: 2.6, skiff: 2.2, striker: 2.6 };
 export function drawShield(ctx, kind, o) {
   const T = TEAMS[o.team] || TEAMS.blue, R = o.r || SHIELD_R[kind] || 2.5, lv = unit(o.level == null ? 1 : o.level), hit = unit(o.hit), t = o.t || 0, { x, y } = o, fine = (o.px || 4) * R > 14;
   glowing(ctx, () => {
