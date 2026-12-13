@@ -28,6 +28,7 @@
   <a class="back" href="/">Game</a>
 </div>
 
+<section><h2>New · Steel with cut edges</h2><p>The hybrid you asked for: the original painted, chipped plate with its dark outline, plus a sloped face cut along every edge so each plate catches the sun on one side and falls into shade on the other. Shown in the bare-steel colours; it works in all three.</p><canvas id="c4"></canvas><div class="cap">In battle</div><canvas id="s4"></canvas></section>
 <section><h2>1 · Bare steel</h2><p>Grey plate, thin blue unit stripes, lots of chipped paint and rust. The look you saw, now with the hard shadow.</p><canvas id="c1"></canvas><div class="cap">In battle</div><canvas id="s1"></canvas></section>
 <section><h2>2 · Desert drab</h2><p>Sun-faded sand paint, with the gun pods and leg guards painted solid blue. The most team colour; easiest to tell sides apart when small.</p><canvas id="c2"></canvas><div class="cap">In battle</div><canvas id="s2"></canvas></section>
 <section><h2>3 · Scorched gunmetal</h2><p>Dark, soot-stained plate with a bright sunlit edge. Blue only as glowing lights and a thin stripe. The grimmest of the three.</p><canvas id="c3"></canvas><div class="cap">In battle</div><canvas id="s3"></canvas></section>
@@ -97,14 +98,14 @@ const wearA = grain(128, 11, (g, r, n) => {
 });
 // One drawing routine, three sets of choices. Shadow is the hard low-sun one from the gun-camera look.
 function steel(cfg) {
-  return (g, t, m, seed = 1, phase = 0) => {
+  const fn = (g, t, m, seed = 1, phase = 0) => {
     const B = build(t, m, phase), r = rng(seed * 97);
     g.save(); g.fillStyle = '#070606'; g.globalAlpha = cfg.shadow;      // one solid shape, so overlapping plates do not darken it
     g.beginPath();
     for (const p of B.P) { const k = p.low ? 0.4 : 1; for (let i = 0; i <= 10; i++) { const o = i / 10 * k; p.pts.forEach((q, j) => (j ? g.lineTo(q[0] + 16 * o, q[1] + 21 * o) : g.moveTo(q[0] + 16 * o, q[1] + 21 * o))); g.closePath(); } }
     g.fill('nonzero'); g.restore();
     const wear = g.createPattern(wearA, 'repeat');
-    for (const p of B.P) {
+    for (const [pi, p] of B.P.entries()) {
       const [hi, lo] = cfg.tone[p.name];
       const xs = p.pts.map(q => q[0]), ys = p.pts.map(q => q[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -113,6 +114,16 @@ function steel(cfg) {
       path(g, p.pts); g.fillStyle = gr; g.fill();
       g.save(); g.clip();
       cfg.marks(g, p, x0, y0, x1, y1);
+      if (cfg.facet) {      // cut edges: a sloped face along every side, lit by how it faces the sun
+        const top = inset(p.pts, p.name === 'barrel' ? 0.4 : cfg.facet), n = p.pts.length;
+        for (let i = 0; i < n; i++) {
+          const a = p.pts[i], b = p.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, f = (dy / l) * -0.6 + (-dx / l) * -0.8;
+          g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(top[(i + 1) % n][0], top[(i + 1) % n][1]); g.lineTo(top[i][0], top[i][1]); g.closePath();
+          g.fillStyle = f > 0 ? `rgba(255,250,240,${f * 0.26})` : `rgba(0,0,0,${-f * 0.42})`; g.fill();
+        }
+        g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 0.5; path(g, top); g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,.12)'; path(g, top, 0.6, 0.6); g.stroke();
+      }
       if (p.name === 'hull') {
         g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 0.9;      // panel lines
         g.beginPath(); g.moveTo(x0, y0 + 24); g.lineTo(x1, y0 + 24); g.moveTo(x0 + 6, y0 + 24); g.lineTo(x0 + 6, y1 - 22); g.moveTo(x1 - 6, y0 + 24); g.lineTo(x1 - 6, y1 - 22); g.stroke();
@@ -120,7 +131,7 @@ function steel(cfg) {
         g.fillStyle = cfg.number; g.font = 'bold 6px Menlo, monospace'; g.fillText('2·1', x0 + 14, y0 + 32);
         g.fillStyle = 'rgba(20,22,24,.8)'; for (const [rx, ry] of [[x0 + 3.5, y0 + 27], [x1 - 3.5, y0 + 27], [x0 + 3.5, y1 - 16], [x1 - 3.5, y1 - 16]]) { g.beginPath(); g.arc(rx, ry, 1, 0, 7); g.fill(); }
       }
-      const ox = seed * 37 + (p.side || 0) * 19, oy = seed * 53;
+      const ox = x0 + seed * 37 + pi * 23, oy = y0 + seed * 53 + pi * 31;      // anchored to the plate, so the wear travels with the part
       g.globalAlpha = cfg.wear; g.fillStyle = wear; g.translate(ox, oy); g.fillRect(-400, -400, 800, 800); g.translate(-ox, -oy); g.globalAlpha = 1;
       for (let i = 0; i < p.pts.length; i++) {      // paint chipped back along the edges
         const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
@@ -142,6 +153,7 @@ function steel(cfg) {
     g.shadowBlur = 0;
     flashes(g, B, 'rgba(255,214,150,', '#fff6dc', cfg.lights ? 1.3 : 1);
   };
+  fn.cfg = cfg; return fn;
 }
 const style1 = steel({
   shadow: 0.55, wear: 1, chipSkip: 0.45, rustShare: 0.3, chip: ['rgba(176,182,188,.8)', 'rgba(118,62,34,.85)'], dust: 'rgba(150,92,62,.3)', edge: 'rgba(255,255,255,.16)', number: 'rgba(225,228,230,.42)',
@@ -168,6 +180,7 @@ const style3 = steel({
     if (p.name === 'pod') { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x0, y0, x1 - x0, 6); }      // soot behind the muzzles
   },
 });
+const style4 = steel({ ...style1.cfg, facet: 0.7, edge: 'rgba(255,255,255,.08)' });      // the hybrid: bare steel with cut edges
 
 // Muzzle flash at each pod as it fires. Four shapes; each shot picks one, so a firing line never looks stamped.
 const FLASH = [
@@ -316,7 +329,7 @@ function drawStills() {
 addEventListener('resize', drawStills);
 
 // ---------- panels ----------
-const STYLES = { 1: [style1, groundA], 2: [style2, groundA], 3: [style3, groundA] };
+const STYLES = { 1: [style1, groundA], 2: [style2, groundA], 3: [style3, groundA], 4: [style4, groundA] };
 function fit(c, h) { const dpr = Math.min(3, devicePixelRatio || 1), w = c.clientWidth; c.style.height = h + 'px'; if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h]; }
 function ground(g, tex, w, h, scroll, scale) {
   g.save(); g.scale(scale, scale); g.translate(0, scroll % 256); g.fillStyle = g.createPattern(tex, 'repeat'); g.fillRect(0, -256, w / scale + 1, h / scale + 512); g.restore();
