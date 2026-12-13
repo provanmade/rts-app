@@ -747,7 +747,7 @@ function draw(now) {
   if (!battle) return;
   const drawn = look === 'drawn';
   const env = drawn ? { t: now / 1000, px: sc * dpr, at: mechAt, view: [view.cx - view.w / 2 / sc - 10, view.cy - view.h / 2 / sc - 10, view.cx + view.w / 2 / sc + 10, view.cy + view.h / 2 / sc + 10] } : null;
-  if (drawn) Drawn.ground(ctx, battle, MAP);
+  if (drawn) Drawn.ground(ctx, battle, MAP, env);
   else {
   for (const r of battle.ridges) {
     ctx.fillStyle = '#463024'; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.fill();

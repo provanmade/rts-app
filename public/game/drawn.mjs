@@ -1,7 +1,7 @@
 // The battle in the drawn look. main.mjs calls these when Look is "drawn" (the switch on the start card).
 // Everything here only reads the game's state; nothing in the rules is touched. The art itself is in art.mjs.
 import { TYPES, TICK_HZ, groundLevel, maxShield } from './sim.mjs';
-import { KINDS, drawShadow, drawBody, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawShield, paintGround, muzzles } from './art.mjs';
+import { KINDS, drawShadow, drawBody, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawShield, makeGround, muzzles } from './art.mjs';
 
 const TAU = Math.PI * 2, frac = v => v - Math.floor(v);
 const team = side => (side === 0 ? 'blue' : side === 1 ? 'orange' : 'grey');
@@ -9,18 +9,17 @@ const inView = (env, x, y) => x > env.view[0] && y > env.view[1] && x < env.view
 
 // env: { t (seconds), px (device pixels per map unit), at (where a model is drawn this frame), view: [x0, y0, x1, y1] }
 
-// The whole map, painted once per map and kept.
-const pics = new WeakMap();
-export function ground(ctx, battle, MAP) {
+// The ground: worked out once per map, then painted in sharp tiles as they come into view.
+const grounds = new WeakMap();
+export function ground(ctx, battle, MAP, env) {
   const key = battle.terrain || battle.rifts || battle;
-  let pic = pics.get(key);
-  if (!pic) {
+  let gr = grounds.get(key);
+  if (!gr) {
     const T = battle.terrain;
-    pic = paintGround({ w: MAP.w, h: MAP.h, px: 2, level: T ? (x, y) => groundLevel(T, x, y) : null, rifts: battle.rifts || [], ridges: battle.ridges || [] });
-    pics.set(key, pic);
+    gr = makeGround({ w: MAP.w, h: MAP.h, level: T ? (x, y) => groundLevel(T, x, y) : null, rifts: battle.rifts || [], ridges: battle.ridges || [] });
+    grounds.set(key, gr);
   }
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(pic, 0, 0, MAP.w, MAP.h);
+  gr.draw(ctx, env.view, env.px);
 }
 
 // A station's building. Returns false for a kind the art does not have, so the caller can fall back.

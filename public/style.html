@@ -124,7 +124,7 @@ function drawPieces(t) {
   for (const [id, M, x0, y0, units] of PIECES) {
     if (!M) continue;
     const [g, w, h] = fit(document.getElementById(id), 440), m = w / 110, mw = 110, mh = h / m;
-    if (!pics.has(id)) pics.set(id, paintGround({ w: mw, h: mh, x0, y0, px: 3, level: M.terrain ? (x, y) => groundLevel(M.terrain, x, y) : null, rifts: M.rifts || [], ridges: M.ridges || [] }));
+    if (!pics.has(id)) pics.set(id, paintGround({ w: mw, h: mh, x0, y0, px: 10, level: M.terrain ? (x, y) => groundLevel(M.terrain, x, y) : null, rifts: M.rifts || [], ridges: M.ridges || [] }));
     g.drawImage(pics.get(id), 0, 0, w, h);
     const items = M.posts.filter(p => p.x > x0 && p.x < x0 + mw && p.y > y0 && p.y < y0 + mh).map(p => [p.kind, { x: p.x - x0, y: p.y - y0, f: 0, team: p.owner === 0 ? 'blue' : 'orange' }]);
     for (const [k, x, y, f, team] of units) items.push(...pack(k, x - x0, y - y0, f, { t, livery, team, seed: 3, moving: false }));

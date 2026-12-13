@@ -916,81 +916,150 @@ export function drawMarker(ctx, kind, x, y, k, o = {}) {
 }
 
 // ---------- ground ----------
-// paintGround makes one picture of a piece of map, lit from the top left like everything else:
-// dusty low ground, lighter high ground with a sunlit rim, a shaded cliff face and a hard shadow,
-// ramps, black chasms whose far wall catches the light, and scattered rocks.
+// The ground is worked out from smooth distance maps of the terrain, so cliffs, chasms and ramps have clean edges at any
+// zoom, and it is painted in square tiles at the sharpness the screen needs, a few each frame, and kept.
+// Lit from the top left like everything else: dusty low ground with cracks, wind ripples, craters and stones; lighter
+// high ground with a sunlit rim, a shaded rock face and a hard shadow; ramps that climb; black chasms whose far wall
+// catches the light.
 //   level(x, y) gives 0 low, 1 high, 2 ramp, 3 chasm (the rules' groundLevel); leave it out for flat maps.
 //   rifts are the older maps' straight cracks ({x1,y1,x2,y2,r}); ridges their round rises ({x,y,r}).
-// Draw the result with ctx.drawImage(pic, x0, y0, w, h). Costs a fraction of a second; keep the picture.
+// makeGround(...) returns { draw(ctx, [x0, y0, x1, y1] in view, px device pixels per map unit), paint(x, y, w, h, px) }.
 function ih(ix, iy, s) { let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vn(x, y, s) { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), a = ih(ix, iy, s), b = ih(ix + 1, iy, s), c = ih(ix, iy + 1, s), d = ih(ix + 1, iy + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
-export function paintGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], ridges = [], px = 2 }) {
-  const W = Math.ceil(w * px), H = Math.ceil(h * px), L = new Uint8Array(W * H);
+let NZ = null;
+function nz(x, y) {      // smooth noise from a table: far quicker than vn, for the per-pixel work
+  const X = Math.floor(x), Y = Math.floor(y); let fx = x - X, fy = y - Y; const i = X & 255, j = Y & 255, i1 = (i + 1) & 255, j1 = (j + 1) & 255;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = NZ[j * 256 + i], b = NZ[j * 256 + i1], c = NZ[j1 * 256 + i], d = NZ[j1 * 256 + i1];
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], ridges = [] }) {
+  if (!NZ) { NZ = new Float32Array(65536); for (let q = 0; q < 65536; q++) NZ[q] = ih(q & 255, q >> 8, 77); }
+  const G = Math.max(2, Math.min(4, Math.sqrt(900000 / (w * h)))), W = Math.ceil(w * G) + 1, H = Math.ceil(h * G) + 1, L = new Uint8Array(W * H), has = [0, 0, 0, 0, 0];
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const x = x0 + (i + 0.5) / px, y = y0 + (j + 0.5) / px;
-    let v = level ? level(x, y) : 0;
+    const x = x0 + i / G, y = y0 + j / G;
+    let v = level ? level(Math.min(x0 + w - 0.01, x), Math.min(y0 + h - 0.01, y)) : 0;
     if (v !== 3) for (const f of rifts) {
       const dx = f.x2 - f.x1, dy = f.y2 - f.y1, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - f.x1) * dx + (y - f.y1) * dy) / l2)) : 0;
       if (Math.hypot(x - f.x1 - t * dx, y - f.y1 - t * dy) < f.r * (0.78 + 0.4 * vn(x / 3, y / 3, 5))) { v = 3; break; }
     }
     if (v === 0) for (const r of ridges) if (Math.hypot(x - r.x, y - r.y) < r.r * (0.88 + 0.2 * vn(x / 5, y / 5, 6))) { v = 4; break; }      // 4: a gentle rise you can walk onto
-    L[j * W + i] = v;
+    L[j * W + i] = v; has[v] = 1;
   }
-  const at = (i, j) => L[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
-  // How high each bit of a ramp is: 0 where it meets the low ground, 1 where it meets the high. Two sweeps give
-  // every ramp pixel its distance to each, so the slope follows the ramp's own shape whichever way it runs.
   const far = (test) => { const D = new Float32Array(W * H).fill(1e6); for (let q = 0; q < W * H; q++) if (test(L[q])) D[q] = 0;
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = j * W + i; let v = D[q]; if (i) v = Math.min(v, D[q - 1] + 1); if (j) { v = Math.min(v, D[q - W] + 1); if (i) v = Math.min(v, D[q - W - 1] + 1.41); if (i < W - 1) v = Math.min(v, D[q - W + 1] + 1.41); } D[q] = v; }
     for (let j = H - 1; j >= 0; j--) for (let i = W - 1; i >= 0; i--) { const q = j * W + i; let v = D[q]; if (i < W - 1) v = Math.min(v, D[q + 1] + 1); if (j < H - 1) { v = Math.min(v, D[q + W] + 1); if (i) v = Math.min(v, D[q + W - 1] + 1.41); if (i < W - 1) v = Math.min(v, D[q + W + 1] + 1.41); } D[q] = v; }
     return D; };
-  let Hh = null;
-  if (L.includes(2)) { const dl = far(v => v === 0 || v === 4), dh = far(v => v === 1); Hh = new Float32Array(W * H); for (let q = 0; q < W * H; q++) Hh[q] = L[q] === 1 ? 1 : L[q] === 2 ? dl[q] / (dl[q] + dh[q] + 1e-6) : 0;
-    const R2 = Math.max(1, Math.round(px)), T = new Float32Array(W * H);      // soften it, so the slope has no creases
-    for (let pass = 0; pass < 3; pass++) { T.set(Hh); for (let j = R2; j < H - R2; j++) for (let i = R2; i < W - R2; i++) { const q = j * W + i; if (L[q] === 2) Hh[q] = (T[q] * 2 + T[q - R2] + T[q + R2] + T[q - R2 * W] + T[q + R2 * W] + T[q - R2 - R2 * W] + T[q + R2 - R2 * W] + T[q - R2 + R2 * W] + T[q + R2 + R2 * W]) / 10; } }
-  }
-  const hAt = (i, j) => Hh[Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
-  const pic = document.createElement('canvas'); pic.width = W; pic.height = H;
-  const g = pic.getContext('2d'), img = g.createImageData(W, H), d = img.data;
-  const below = v => v === 0 || v === 3 || v === 4, REACH = Math.round(7 * px), EDGE = Math.max(1, Math.round(px * 0.7));
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const x = x0 + (i + 0.5) / px, y = y0 + (j + 0.5) / px, v = L[j * W + i];
-    let n = 0.8 + 0.24 * vn(x / 11, y / 11, 7) + 0.14 * vn(x / 2.7, y / 2.7, 8) + (ih(i, j, 9) - 0.5) * 0.12, r, gg, b;
-    if (v === 3) {
-      let k = 1; while (k <= 3 * px && at(i + k, j + k) === 3) k++;      // how far to the wall on the far side
-      const near = at(i - EDGE, j - EDGE) !== 3 || at(i - 2 * EDGE, j - 2 * EDGE) !== 3, far = k <= 3 * px ? 1 - (k - 1) / (3 * px) : 0;
-      const strata = 0.75 + 0.5 * vn(x / 9, y * 1.6, 12);
-      if (near) [r, gg, b] = [5, 3, 3]; else [r, gg, b] = [10 + 112 * far * strata, 7 + 72 * far * strata, 6 + 52 * far * strata];
-      n = 1;
-    } else if (v === 1) {
-      let face = false, rim = false;
-      for (let k = 1; k <= 2 * EDGE; k++) { if (below(at(i + k, j + k))) face = true; if (k <= EDGE + 1 && below(at(i - k, j - k))) rim = true; }
-      if (face) [r, gg, b] = [34, 21, 16]; else if (rim) [r, gg, b] = [206, 152, 112]; else [r, gg, b] = [122, 82, 60];
-    } else if (v === 4) {
-      [r, gg, b] = [102, 68, 50];
-      for (let k = 1; k <= 3 * EDGE; k++) { if (at(i - k, j - k) === 0) { n *= 1.28; break; } if (at(i + k, j + k) === 0) { n *= 0.68; break; } }
-    } else {
-      [r, gg, b] = [74, 47, 36];
-      let hh = 0;
-      if (v === 2) {      // a ramp: colour climbs from low to high, the slope is lit by which way it faces, and ledges step up it
-        hh = hAt(i, j); const st = Math.max(2, Math.round(px)), gx = hAt(i + st, j) - hAt(i - st, j), gy = hAt(i, j + st) - hAt(i, j - st);
-        [r, gg, b] = [74 + 48 * hh, 47 + 35 * hh, 36 + 24 * hh];
-        n *= 1 + Math.max(-0.38, Math.min(0.5, -(gx * SUN[0] + gy * SUN[1]) * px * 1.5 / st * 2));
-        const band = frac(hh * 6 + 0.5); if (hh > 0.06 && hh < 0.97) { if (band < 0.13) n *= 0.66; else if (band < 0.3) n *= 1.2; }
+  const blur = (F, only) => { const T = new Float32Array(F); for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const q = j * W + i; if (only && L[q] !== only) continue; F[q] = (T[q] * 4 + (T[q - 1] + T[q + 1] + T[q - W] + T[q + W]) * 2 + T[q - W - 1] + T[q - W + 1] + T[q + W - 1] + T[q + W + 1]) / 16; } };
+  // Distance in map units to the edge of each kind of ground: below zero inside it, above zero outside.
+  const edge = (v, dOut) => { if (!has[v]) return null; const a = dOut || far(q => q === v), b = far(q => q !== v), F = new Float32Array(W * H); for (let q = 0; q < W * H; q++) F[q] = Math.max(-40, Math.min(40, (a[q] > 0 ? a[q] - 0.5 : 0.5 - b[q]) / G)); blur(F); return F; };
+  const dHigh = has[1] ? far(q => q === 1) : null;
+  const sC = edge(3), sH = edge(1, dHigh), sM = edge(2), sR = edge(4);
+  let Hh = null;      // how high each bit of a ramp is: 0 where it meets the low ground, 1 where it meets the high
+  if (has[2]) { const dl = far(q => q === 0 || q === 4); Hh = new Float32Array(W * H); for (let q = 0; q < W * H; q++) Hh[q] = L[q] === 1 ? 1 : L[q] === 2 ? dl[q] / (dl[q] + (dHigh ? dHigh[q] : 1e6) + 1e-6) : 0; for (let p = 0; p < 4; p++) blur(Hh, 2); }
+  const S = (F, x, y) => {      // a distance map read between its points
+    if (!F) return 40;
+    let u = (x - x0) * G, v = (y - y0) * G; u = u < 0 ? 0 : u > W - 1.001 ? W - 1.001 : u; v = v < 0 ? 0 : v > H - 1.001 ? H - 1.001 : v;
+    const i = u | 0, j = v | 0, fx = u - i, fy = v - j, q = j * W + i, a = F[q], b = F[q + 1], c = F[q + W], d = F[q + W + 1];
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+  const S0 = SUN[0], S1 = SUN[1], E = 0.45;
+  const facing = (F, x, y) => { const gx = S(F, x + E, y) - S(F, x - E, y), gy = S(F, x, y + E) - S(F, x, y - E), l = Math.hypot(gx, gy) || 1; return (gx * S0 + gy * S1) / l; };      // 1: this edge looks at the sun, -1: away
+  const cellOpen = new Map();
+
+  function paint(px0, py0, nx, ny, P) {
+    const pic = document.createElement('canvas'); pic.width = nx; pic.height = ny;
+    const g = pic.getContext('2d'), img = g.createImageData(nx, ny), out = img.data, fineOK = P >= 6;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = px0 + (i + 0.5) / P, y = py0 + (j + 0.5) / P;
+      const mid = nz(x / 6 + 40, y / 6 + 90), sm = nz(x / 1.6 + 13, y / 1.6 + 57);
+      const e = (nz(x * 0.9 + 11, y * 0.9 + 5) - 0.5) * 0.7 + (sm - 0.5) * 0.25;      // edges wander a little, like rock
+      let n = 0.8 + 0.22 * nz(x / 23 + 7, y / 23 + 3) + 0.14 * mid + 0.09 * sm + (fineOK ? 0.08 * (nz(x * 2.9 + 101, y * 2.9 + 17) - 0.5) + 0.06 * (nz(x * 9.7 + 31, y * 9.7 + 77) - 0.5) : 0);
+      let r, gg, b, stones = true;
+      const wx = x * 0.8 + y * 0.6 + (mid - 0.5) * 7, wy = y * 0.8 - x * 0.6 + (nz(x / 5 + 70, y / 5 + 12) - 0.5) * 7;      // bent, turned co-ordinates for cracks
+      const crack = Math.abs(nz(wx / 4.2 + 5, wy / 4.2 + 9) + 0.5 * nz(wx / 1.9 + 31, wy / 1.9 + 3) - 0.75);
+      const c = S(sC, x, y) + e * 0.5, hg = S(sH, x, y) + e, m = S(sM, x, y);
+      if (c < 0) {      // chasm: black, with rock layers showing on the wall that faces the sun
+        const lit = Math.max(0, -facing(sC, x, y)), wall = lit * Math.max(0, 1 + c / 2.6), layers = 0.55 + 0.75 * nz(-c * 2.6 + sm * 1.2, (x - y) / 11 + 20) + (frac(-c * 1.9 + mid * 2) < 0.16 ? -0.25 : 0);
+        const k = wall * Math.max(0.15, layers);
+        r = 6 + 124 * k; gg = 4 + 80 * k; b = 4 + 58 * k; n = 1; stones = false;
+      } else if (hg < 0) {      // the top of high ground: paler, cracked into plates, with a bright rim on its sunward edges
+        r = 126; gg = 86; b = 62;
+        if (crack < 0.011) n *= 0.72; else if (crack < 0.022) n *= 1.06;
+        if (hg > -0.5) { const f = facing(sH, x, y), k = 1 + hg / 0.5; if (f > 0.1) { const t = k * Math.min(1, f * 1.4); r += (216 - r) * t; gg += (162 - gg) * t; b += (120 - b) * t; } else n *= 1 - 0.14 * k; }
+      } else {
+        r = 76; gg = 48; b = 37;
+        let hh = 0, face = false;
+        if (m < 0) {      // a ramp: colour climbs from low to high, the slope is lit by which way it faces, and ledges step up it
+          hh = S(Hh, x, y); const gx = S(Hh, x + 0.7, y) - S(Hh, x - 0.7, y), gy = S(Hh, x, y + 0.7) - S(Hh, x, y - 0.7);
+          r = 76 + 48 * hh; gg = 48 + 36 * hh; b = 37 + 24 * hh;
+          n *= 1 + Math.max(-0.38, Math.min(0.5, -(gx * S0 + gy * S1) * 2.6));
+          const band = frac(hh * 4 + 0.5 + (sm - 0.5) * 0.3), gl = Math.hypot(gx, gy) || 1e-6, fade = Math.max(0, Math.min(1, 1 - (gl - 0.14) / 0.2)); if (hh > 0.08 && hh < 0.95) { if (band < 0.07) n *= 1 - 0.2 * fade; else if (band < 0.2) n *= 1 + 0.1 * fade; }
+          n *= 0.94 + 0.12 * nz((x * gy - y * gx) / gl * 1.3 + 4, hh * 2.5 + 8);      // faint streaks running down the slope
+        } else {
+          const rd = S(sR, x, y) + e * 0.6;
+          if (rd < 0) { const t = Math.min(1, -rd / 2.4), u = t * t * (3 - 2 * t); r += 28 * u; gg += 22 * u; b += 15 * u; if (t < 1) n *= 1 + 0.34 * facing(sR, x, y) * Math.sin(t * Math.PI); }
+          else if (rd < 2.2) { const f = facing(sR, x, y); if (f < 0) n *= 1 + 0.3 * f * (1 - rd / 2.2); }
+        }
+        if (hg < 2.2 && m >= 0) {      // at the foot of high ground: a dark rock face away from the sun, a bright scree slope towards it
+          const f = facing(sH, x, y);
+          if (f < 0) { if (hg < 0.2 + 1.25 * -f) { const lay = 0.7 + 0.6 * nz(hg * 3.1 + sm, (x - y) / 9 + 60) + (frac(hg * 2.3 + mid * 2) < 0.18 ? -0.2 : 0); r = 40 * lay; gg = 25 * lay; b = 19 * lay; n = 1; face = true; stones = false; } }
+          else if (hg < 1.8) { n *= 1 + 0.36 * f * (1 - hg / 1.8); if (fineOK && nz(x * 4.7 + 9, y * 4.7 + 44) > 0.7) n *= 0.8; }
+        }
+        if (!face && hg < 7.6) {      // the shadow high ground throws: look towards the sun for something tall
+          let res = 1;
+          for (let t = 0.35; t < 7; t += 0.6) { const d = S(sH, x + S0 * t, y + S1 * t) + e; const k = d / (0.07 * t + 0.08); if (k < res) { res = k; if (res <= 0) { res = 0; break; } } }
+          if (res < 1) n *= 1 - (1 - res) * (m < 0 ? 0.5 - 0.5 * hh : 0.56);
+        }
+        if (!face && c < 0.45) { const f = facing(sC, x, y), k = 1 - c / 0.45; if (f < 0) { const t = k * -f; r += (164 - r) * t; gg += (114 - gg) * t; b += (86 - b) * t; } else n *= 1 - 0.34 * k * f; }      // a chasm's lit far lip, and its dark near one
+        if (!face && m >= 0) {
+          const k1 = nz(x / 37 + 3, y / 37 + 8); if (k1 > 0.5) { if (crack < (k1 - 0.5) * 0.06) n *= 0.64; else if (crack < (k1 - 0.5) * 0.1) n *= 1.06; }      // dry cracks, in patches
+          const k2 = nz(x / 31 + 60, y / 31 + 33); if (k2 > 0.52) n *= 1 + (k2 - 0.52) * 0.42 * Math.sin((x * 0.8 + y * 1.3) * 1.9 + mid * 9);      // wind ripples, in others
+          const cx = Math.floor(x / 19), cy = Math.floor(y / 19);      // craters: the wall under the sun in shade, the far wall and the near rim lit
+          if (ih(cx, cy, 40) < 0.34) {
+            const R = 1 + 1.9 * ih(cx, cy, 41), ox = (cx + 0.27 + 0.46 * ih(cx, cy, 42)) * 19, oy = (cy + 0.27 + 0.46 * ih(cx, cy, 43)) * 19, dx = x - ox, dy = y - oy, q = Math.hypot(dx, dy) / R;
+            if (q < 1.35) {
+              const key = cx * 4096 + cy; let ok = cellOpen.get(key);
+              if (ok === undefined) { ok = S(sH, ox, oy) > R + 2.5 && S(sC, ox, oy) > R + 1.5 && S(sM, ox, oy) > R + 1.5 && S(sR, ox, oy) > R + 1.5; cellOpen.set(key, ok); }
+              if (ok) { const f = q > 0.01 ? (dx * S0 + dy * S1) / (q * R) : 0; if (q < 1) n *= 0.88 - 0.34 * f * q * q; else n *= 1 + 0.3 * f * (1 - (q - 1) / 0.35); }
+            }
+          }
+        }
       }
-      for (let k = 1; k <= REACH; k++) { const q = at(i - k, j - k); if (q === 1) { n *= v === 2 ? 0.5 + 0.5 * hh : 0.42; break; } if (q === 4 && k <= 3 * px) { n *= 0.74; break; } }
-      if (v === 0) { if (at(i - 1, j - 1) === 3) { [r, gg, b] = [156, 108, 80]; } else if (at(i + EDGE, j + EDGE) === 3) n *= 0.72; }      // a chasm's lit far lip, and its dark near one
-    }
-    if (v !== 3) {      // rocks: a dark stone with a lit side and a short shadow
-      const cx = Math.floor(x / 3.4), cy = Math.floor(y / 3.4);
-      if (ih(cx, cy, 20) < 0.05 + 0.1 * vn(x / 30, y / 30, 24)) {      // thicker in some stretches than others
-        const rx = (cx + 0.2 + 0.6 * ih(cx, cy, 21)) * 3.4, ry = (cy + 0.2 + 0.6 * ih(cx, cy, 22)) * 3.4, rr = 0.22 + 0.42 * ih(cx, cy, 23), dx = x - rx, dy = y - ry;
-        if (dx * dx + dy * dy < rr * rr) n *= dx + dy < 0 ? 1.45 : 0.6;
-        else if ((dx - rr * 0.9) ** 2 + (dy - rr * 0.9) ** 2 < rr * rr) n *= 0.6;
+      if (stones) {      // stones with a lit side and a short shadow, thicker in some stretches than others
+        const cx = Math.floor(x / 2.6), cy = Math.floor(y / 2.6);
+        if (ih(cx, cy, 20) < 0.05 + 0.16 * mid) {
+          const ox = (cx + 0.3 + 0.4 * ih(cx, cy, 21)) * 2.6, oy = (cy + 0.3 + 0.4 * ih(cx, cy, 22)) * 2.6, rr = 0.14 + 0.32 * ih(cx, cy, 23), dx = x - ox, dy = y - oy;
+          const rq = rr * (0.78 + 0.44 * nz(dx / rr * 1.1 + cx * 3.7, dy / rr * 1.1 + cy * 5.3)), d2 = dx * dx + dy * dy;
+          if (d2 < rq * rq) { const f = (dx * S0 + dy * S1) / rq; r = 96; gg = 70; b = 58; n = 0.78 + 0.6 * f + 0.2 * (sm - 0.5); }
+          else if ((dx + S0 * rr * 0.9) ** 2 + (dy + S1 * rr * 0.9) ** 2 < rq * rq) n *= 0.58;
+        }
+        if (fineOK) { const px = Math.floor(x / 0.7), py = Math.floor(y / 0.7); if (ih(px, py, 30) < 0.22) { const ox = (px + 0.3 + 0.4 * ih(px, py, 31)) * 0.7, oy = (py + 0.3 + 0.4 * ih(px, py, 32)) * 0.7, rr = 0.05 + 0.07 * ih(px, py, 33), dx = x - ox, dy = y - oy, d2 = dx * dx + dy * dy; if (d2 < rr * rr) n *= dx * S0 + dy * S1 > 0 ? 1.3 : 0.7; } }      // pebbles
       }
+      const o = (j * nx + i) * 4;
+      out[o] = r * n; out[o + 1] = gg * n; out[o + 2] = b * n; out[o + 3] = 255;
     }
-    const c = (j * W + i) * 4;
-    d[c] = r * n; d[c + 1] = gg * n; d[c + 2] = b * n; d[c + 3] = 255;
+    g.putImageData(img, 0, 0);
+    return pic;
   }
-  g.putImageData(img, 0, 0);
-  return pic;
+
+  const TS = 256, tiles = new Map(); let rough = null, tickNo = 0;
+  function draw(ctx, view, px) {
+    if (!rough) rough = paint(x0, y0, Math.ceil(w * 1.5), Math.ceil(h * 1.5), 1.5);      // the whole map, roughly: shown until the sharp tiles are in
+    const P = px <= 5 ? 4 : px <= 9 ? 8 : 12, U = TS / P, t0 = performance.now(); tickNo++;
+    const a0 = Math.max(0, Math.floor((view[0] - x0) / U)), b0 = Math.max(0, Math.floor((view[1] - y0) / U)), a1 = Math.min(Math.ceil(w / U) - 1, Math.floor((view[2] - x0) / U)), b1 = Math.min(Math.ceil(h / U) - 1, Math.floor((view[3] - y0) / U));
+    const cxv = (view[0] + view[2]) / 2, cyv = (view[1] + view[3]) / 2, want = [];
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) if (!tiles.has(P + '|' + a + '|' + b)) want.push([a, b, Math.hypot(x0 + (a + 0.5) * U - cxv, y0 + (b + 0.5) * U - cyv)]);
+    want.sort((p, q) => p[2] - q[2]);
+    let made = 0;
+    for (const [a, b] of want) { if (made && performance.now() - t0 > 9) break; tiles.set(P + '|' + a + '|' + b, { pic: paint(x0 + a * U - 1 / P, y0 + b * U - 1 / P, TS + 2, TS + 2, P), used: tickNo }); made++; }      // one always, more while there is time in the frame
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip(); ctx.imageSmoothingEnabled = true;
+    if (made < want.length) ctx.drawImage(rough, x0, y0, rough.width / 1.5, rough.height / 1.5);
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const t = tiles.get(P + '|' + a + '|' + b); if (t) { t.used = tickNo; ctx.drawImage(t.pic, x0 + a * U - 1 / P, y0 + b * U - 1 / P, (TS + 2) / P, (TS + 2) / P); } }
+    ctx.restore();
+    if (tiles.size > 170) { const old = [...tiles].sort((p, q) => p[1].used - q[1].used).slice(0, 50); for (const [k] of old) tiles.delete(k); }
+  }
+  return { draw, paint, tiles };
 }
+// One picture of a piece of map. Draw it with ctx.drawImage(pic, x0, y0, w, h).
+export function paintGround({ w, h, x0 = 0, y0 = 0, px = 2, ...rest }) { return makeGround({ w, h, x0, y0, ...rest }).paint(x0, y0, Math.ceil(w * px), Math.ceil(h * px), px); }
