@@ -63,7 +63,7 @@ const INFO = {
 const POST_INFO = {
   base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on ferals that come close, but a raid still needs your help. If the ferals hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
-  foundry: 'A forward base: builds battalions right here, and the only place that builds sentinels. Pays 0.5 a second. While the creatures hold it, the nest breeds climbers.',
+  foundry: 'A forward base: builds battalions right here, and the only place that builds sentinels. Pays 0.5 a second. While the ferals hold it, the nest breeds climbers.',
   skyport: 'Builds skiffs and strikers, and strikers rearm here. Pays 0.5 a second. While the ferals hold it, the nest breeds harriers and drakes.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
 };
@@ -636,7 +636,7 @@ function tick() {
     } else if (ev.type === 'captured') {
       const p = battle.posts[ev.post], K = POST_KINDS[p.kind];
       if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
-      else if (ev.from === HUMAN) { toast(`The creatures took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
+      else if (ev.from === HUMAN) { toast(`The ferals took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
       updateBottom();
     } else if (ev.type === 'built' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
