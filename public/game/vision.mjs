@@ -4,7 +4,7 @@
 import { TYPES, levelAt, HIGH, RAMP } from './sim.mjs';
 
 export const SIGHT_CELL = 4;                 // the sight picture is this many map units to the square
-export const SIGHT = { line: 34, siege: 30, flanker: 44 };     // how far each kind of battalion sees
+export const SIGHT = { line: 34, siege: 30, flanker: 44, sentinel: 36, skiff: 46, striker: 40 };     // how far each kind of battalion sees
 export const SIGHT_DEFAULT = 30;             // anything else that can see
 export const SIGHT_POST = 30;                // a station you hold watches the ground around it
 export const SIGHT_HOME = 44;                // the landing site sees further
@@ -14,7 +14,7 @@ export const SIGHT_UP = 10;                  // from below, the top of a plateau
 // Everything `side` has that can see: its battalions and the stations it holds.
 function watchers(state, side) {
   const list = [];
-  for (const u of state.units) if (u.alive && u.side === side && !TYPES[u.type].structure) list.push({ x: u.x, y: u.y, r: SIGHT[u.type] || SIGHT_DEFAULT });
+  for (const u of state.units) if (u.alive && u.side === side && !TYPES[u.type].structure) list.push({ x: u.x, y: u.y, r: SIGHT[u.type] || SIGHT_DEFAULT, air: !!TYPES[u.type].air });
   for (const p of state.posts) if (p.owner === side) list.push({ x: p.x, y: p.y, r: p.home === side ? SIGHT_HOME : SIGHT_POST });
   return list;
 }
@@ -25,7 +25,7 @@ export function sightGrid(state, side) {
   const vis = new Uint8Array(cols * rows);
   const tall = !!state.terrain;
   for (const w of watchers(state, side)) {
-    const lw = tall ? levelAt(state, w) : 0, up = lw === HIGH || lw === RAMP;
+    const lw = w.air ? HIGH : tall ? levelAt(state, w) : 0, up = lw === HIGH || lw === RAMP;
     const r = w.r * (lw === HIGH ? SIGHT_HIGH : 1);
     const c0 = Math.max(0, Math.floor((w.x - r) / cell)), c1 = Math.min(cols - 1, Math.floor((w.x + r) / cell));
     const r0 = Math.max(0, Math.floor((w.y - r) / cell)), r1 = Math.min(rows - 1, Math.floor((w.y + r) / cell));

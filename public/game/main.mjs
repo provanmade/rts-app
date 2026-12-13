@@ -2,13 +2,14 @@
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, whyNotWork, workCost, battalionLimit, postGuns,
+  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
+import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'works test 3';
+const BUILD = 'air test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -28,12 +29,13 @@ let fog = true;
 try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; } catch {}
 const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${fog ? 'on' : 'off'}</b> · change</button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
-let mapName = DEFAULT_MAP;
-try { const v = localStorage.getItem('rts.map'); if (MAPS[v]) mapName = v; } catch {}
+const MAP_NAMES = Object.keys(MAPS).filter(n => !MAPS[n].retired);      // the older maps are no longer offered
+let mapName = MAP_NAMES[0];
+try { const v = localStorage.getItem('rts.map'); if (MAP_NAMES.includes(v)) mapName = v; } catch {}
 const mapButton = () => `<button id="mapOpt" class="opt">Map: <b>${MAPS[mapName].name}</b> · change<br><span>${MAPS[mapName].blurb}</span></button>`;
 function wireCard(redraw) {
   $('go').onclick = newBattle;
-  $('mapOpt').onclick = () => { const names = Object.keys(MAPS); mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
+  $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
   $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
   $('fogOpt').onclick = () => { fog = !fog; try { localStorage.setItem('rts.fog', fog ? 'on' : 'off'); } catch {} if (battle) look4(); redraw(); };
@@ -41,11 +43,18 @@ function wireCard(redraw) {
 }
 const HOLD_MS = 450;                 // hold this long on the ground for a march order
 const HUMAN = 0, FOE = 1;
+const plain = type => look !== 'drawn' || !ART[type];      // draw this kind as blocks
 const COLORS = ['#58c4f6', '#ff7a4d'];
 const INFO = {
   line: 'Tough, with a shield wall at the front. Short range. Weak when hit from the side or behind.',
   siege: 'Very long range, but must be set up to fire and cannot hit anything close. Moving means packing up first.',
   flanker: 'Fast and light. Deadly against siege mechs and from behind. Loses a head-on fight.',
+  sentinel: 'Flak walkers. Long reach and deadly against anything that flies. Cannot shoot at the ground at all, so keep them behind your line.',
+  skiff: 'Light gunships. They fly over cliffs and chasms and are the only battalion that fires while moving (use March to strafe past). Fragile. Cannot take stations.',
+  striker: 'Bombers. Tap an enemy on the ground: they fly in, drop one heavy load, go home to a skyport or the landing site to rearm, and come again. No guns of their own; helpless against flyers.',
+  harrier: 'The fastest creatures. They fly wherever they go and land to bite. In the air only line mechs, sentinels and skiffs can hit them; once down, everything can.',
+  drake: 'Flyers that stay up and spit at air and ground. Siege mechs and flankers cannot touch them: bring sentinels, skiffs or line mechs.',
+  climber: 'Mid-weight biters that walk straight over cliffs and chasms. High ground does not keep them out.',
   grazer: 'Small, fast and many. They run in and bite, even on the move. Weak one by one; dangerous once they get around you.',
   hauler: 'Huge and slow, with thick armour at the front. They crush whatever they reach.',
   tender: 'Stand back and spit from a distance, outranging everything of yours except siege mechs. Fragile up close.',
@@ -54,7 +63,8 @@ const INFO = {
 const POST_INFO = {
   base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on creatures that come close, but a raid still needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
-  foundry: 'A forward base: builds battalions right here. Pays 0.5 a second.',
+  foundry: 'A forward base: builds battalions right here, and the only place that builds sentinels. Pays 0.5 a second. While the creatures hold it, the nest breeds climbers.',
+  skyport: 'Builds skiffs and strikers, and strikers rearm here. Pays 0.5 a second. While the creatures hold it, the nest breeds harriers and drakes.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
 };
 const NEUTRAL = '#8a8f98';
@@ -168,7 +178,7 @@ function showIntro() {
     <h1>Take the nest</h1>
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
-    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
+    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. <b>New units:</b> take the <b>skyport</b> to build skiffs (gunships that fire on the move) and strikers (bombers); the foundry builds sentinels (flak). While the creatures hold those stations the nest breeds harriers and drakes (flyers) and climbers (they cross cliffs). Only line mechs, sentinels and skiffs can shoot upward. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
@@ -250,7 +260,7 @@ function postPanel(p) {
   };
   const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'stronger' : 'guns')}</div>`;
   if (K.builds) {
-    const row = Object.keys(COST).map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
+    const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), K.builds.length > 3 ? `${COST[t]}` : `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
     const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
     return `<b>${K.name}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
@@ -444,7 +454,9 @@ function issue(w, forceMarch = false) {
   const foe = pick(w, FOE);
   if (!foe && (w.x < -4 || w.y < -4 || w.x > MAP.w + 4 || w.y > MAP.h + 4)) { sel = []; updateBottom(); return; }
   if (foe) {
-    for (const id of ids) outbox.push({ side: HUMAN, unit: id, kind: 'attack', target: foe.id });
+    const able = ids.filter(id => canHit(battle.units[id], foe));
+    if (!able.length) { toast(flies(foe) ? `${TYPES[foe.type].name} are in the air: only line mechs, sentinels and skiffs can hit them` : 'These cannot attack things on the ground'); return; }
+    for (const id of able) outbox.push({ side: HUMAN, unit: id, kind: 'attack', target: foe.id });
     effects.push({ kind: 'atk', x: foe.x, y: foe.y, t: performance.now() });
   } else {
     // A group keeps its shape: everyone moves by the same amount (spread capped).
@@ -615,6 +627,8 @@ function tick() {
       if (u.side === HUMAN) toast(`Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
       if (inspected === u.id) inspected = null;
       updateBottom();
+    } else if (ev.type === 'bomb') {
+      if (inSight(ev.x, ev.y)) { effects.push({ kind: 'boom', x: ev.x, y: ev.y, t: now, side: ev.side }); effects.push({ kind: 'blast', x: ev.x, y: ev.y, r: ev.r, t: now }); }
     } else if (ev.type === 'captured') {
       const p = battle.posts[ev.post], K = POST_KINDS[p.kind];
       if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
@@ -661,6 +675,18 @@ function drawMech(type, mx, my, set) {
     ctx.beginPath(); ctx.arc(mx, my, 2.3, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 0.9; ctx.strokeStyle = '#ffd0bd'; ctx.beginPath(); ctx.arc(mx, my, 2.3, -1, 1); ctx.stroke();      // armoured front
   } else if (type === 'tender') { ctx.beginPath(); ctx.moveTo(mx + 1.7, my); ctx.lineTo(mx, my - 1.1); ctx.lineTo(mx - 1.3, my); ctx.lineTo(mx, my + 1.1); ctx.closePath(); ctx.fill(); }
+  else if (type === 'harrier') { ctx.beginPath(); ctx.moveTo(mx + 1.6, my); ctx.lineTo(mx - 0.9, my - 1.7); ctx.lineTo(mx - 0.2, my); ctx.lineTo(mx - 0.9, my + 1.7); ctx.closePath(); ctx.fill(); }
+  else if (type === 'drake') { ctx.beginPath(); ctx.moveTo(mx + 2.2, my); ctx.lineTo(mx - 0.4, my - 2.6); ctx.lineTo(mx - 1.6, my - 0.6); ctx.lineTo(mx - 1.6, my + 0.6); ctx.lineTo(mx - 0.4, my + 2.6); ctx.closePath(); ctx.fill(); }
+  else if (type === 'climber') {
+    ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(mx + Math.cos(a) * 1.6, my + Math.sin(a) * 1.6); } ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 0.35; ctx.strokeStyle = '#ffd0bd'; ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.5; ctx.moveTo(mx + Math.cos(a) * 1.5, my + Math.sin(a) * 1.5); ctx.lineTo(mx + Math.cos(a) * 2.5, my + Math.sin(a) * 2.5); } ctx.stroke();
+  }
+  else if (type === 'sentinel') {
+    ctx.fillRect(mx - 1.3, my - 1.3, 2.6, 2.6);
+    ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(mx, my - 0.7); ctx.lineTo(mx + 3, my - 1.5); ctx.moveTo(mx, my + 0.7); ctx.lineTo(mx + 3, my + 1.5); ctx.stroke();
+  }
+  else if (type === 'skiff') { ctx.beginPath(); ctx.moveTo(mx + 2.4, my); ctx.lineTo(mx - 1.4, my - 1.1); ctx.lineTo(mx - 0.7, my); ctx.lineTo(mx - 1.4, my + 1.1); ctx.closePath(); ctx.fill(); }
+  else if (type === 'striker') { ctx.beginPath(); ctx.moveTo(mx + 2.6, my); ctx.lineTo(mx - 1.8, my - 2.6); ctx.lineTo(mx - 1, my); ctx.lineTo(mx - 1.8, my + 2.6); ctx.closePath(); ctx.fill(); }
   else if (type === 'line') ctx.fillRect(mx - 1.4, my - 1.4, 2.8, 2.8);
   else if (type === 'siege') {
     ctx.fillRect(mx - 1.7, my - 1.5, 3.4, 3);
@@ -671,6 +697,18 @@ function drawMech(type, mx, my, set) {
   }
 }
 const mechAt = m => ({ x: m.px + (m.x - m.px) * alpha, y: m.py + (m.y - m.py) * alpha });
+// Flyers throw a shadow on the ground below and to the right; a harrier that is down has none.
+function iceTint(x, y, w, h) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'color'; ctx.fillStyle = '#7fb2d6'; ctx.fillRect(x, y, w, h);
+  ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = 'rgba(228,242,255,.6)'; ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+function airShadow(u, q) {
+  const T = TYPES[u.type];
+  if (!T.air || u.landed) return;
+  ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.beginPath(); ctx.ellipse(q.x + 2.4, q.y + 3.4, T.modelR * 1.1, T.modelR * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+}
 
 function drawUnit(u, x, y, f, now) {
   const T = TYPES[u.type], col = COLORS[u.side];
@@ -695,9 +733,10 @@ function drawUnit(u, x, y, f, now) {
   }
   if (T.creature) {
     // creatures: just the animals, and a small bar once the pack is hurt
-    if (look !== 'drawn') for (const m of u.models) {
+    if (plain(u.type)) for (const m of u.models) {
       if (!m.alive) continue;
       const q = mechAt(m);
+      airShadow(u, q);
       ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
       ctx.fillStyle = col; ctx.globalAlpha = 0.5 + 0.5 * (m.hp / T.hpPer);
       drawMech(u.type, 0, 0, false);
@@ -717,7 +756,7 @@ function drawUnit(u, x, y, f, now) {
   }
 
   // faint battalion circle (what you tap); line mechs show their front wall
-  if (look !== 'drawn') {      // the drawn look puts a soft glow under the battalion instead (drawn.mjs)
+  if (plain(u.type)) {      // the drawn look puts a soft glow under the battalion instead (drawn.mjs)
   ctx.lineWidth = 0.35;
   ctx.strokeStyle = col; ctx.globalAlpha = 0.1 + 0.3 * shieldPct;
   ctx.beginPath(); ctx.arc(x, y, T.radius + 1.2, 0, Math.PI * 2); ctx.stroke();
@@ -726,10 +765,11 @@ function drawUnit(u, x, y, f, now) {
 
   // every mech where it really stands; hurt ones dim, shields show as a thin ring
   const per = maxShield(battle, u) / T.models;
-  if (look !== 'drawn') for (let mi = 0; mi < u.models.length; mi++) {
+  if (plain(u.type)) for (let mi = 0; mi < u.models.length; mi++) {
     const m = u.models[mi];
     if (!m.alive) continue;
     const q = mechAt(m);
+    airShadow(u, q);
     ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(m.f);
     ctx.fillStyle = col; ctx.strokeStyle = col;
     ctx.globalAlpha = 0.45 + 0.55 * (m.hp / T.hpPer);
@@ -759,6 +799,12 @@ function drawUnit(u, x, y, f, now) {
     ctx.beginPath(); ctx.moveTo(px - k, py); ctx.lineTo(px + k, py); ctx.moveTo(px, py - k); ctx.lineTo(px, py + k); ctx.stroke();
   }
 
+  // strikers: say when the bombs are gone
+  if (u.type === 'striker' && !u.ammo) {
+    ctx.fillStyle = '#f3d48a'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(u.rearm > 0 ? 'rearming' : 'no bombs', x, y + T.radius + 5.4);
+    if (u.rearm > 0) { ctx.strokeStyle = '#f3d48a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, T.radius + 2.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u.rearm / (T.bomb.rearm * TICK_HZ)); ctx.stroke(); }
+  }
   // siege set-up / pack-up progress
   if (u.type === 'siege' && (u.mode === 'deploying' || u.mode === 'undeploying')) {
     const full = (u.mode === 'deploying' ? T.deploy : T.undeploy) * TICK_HZ;
@@ -868,6 +914,9 @@ function draw(now) {
   }
   ctx.lineCap = 'butt';
   }
+
+  // An ice moon: the same ground, recoloured cold and pale.
+  if (MAPS[battle.mapName].tint === 'ice') iceTint(0, 0, MAP.w, MAP.h);
 
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
@@ -1049,8 +1098,8 @@ function draw(now) {
   }
 
   // fire: every mech shoots at the mech it has picked
-  if (!drawn) for (const u of battle.units) {
-    if (!u.alive || !u.firing || hidden(u)) continue;
+  for (const u of battle.units) {
+    if ((drawn && ART[u.type]) || !u.alive || !u.firing || hidden(u)) continue;
     ctx.strokeStyle = COLORS[u.side];
     u.models.forEach((m, i) => {
       if (!m.alive || m.tu < 0) return;
@@ -1081,6 +1130,8 @@ function draw(now) {
     if (drawn && (e.kind === 'pop' || e.kind === 'boom')) { ctx.globalAlpha = 1; Drawn.effect(ctx, e, k); }
     else if (e.kind === 'pop') {
       ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(e.x, e.y, 0.8 + k * 3, 0, Math.PI * 2); ctx.fill();
+    } else if (e.kind === 'blast') {
+      ctx.fillStyle = '#ffd9a0'; ctx.globalAlpha = 0.55 * (1 - k); ctx.beginPath(); ctx.arc(e.x, e.y, e.r * (0.5 + 0.5 * k), 0, Math.PI * 2); ctx.fill();
     } else if (e.kind === 'boom') {
       ctx.strokeStyle = COLORS[e.side]; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(e.x, e.y, 2 + k * 12, 0, Math.PI * 2); ctx.stroke();
@@ -1114,7 +1165,7 @@ function drawOverlay(now) {
 
   ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
   const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
-  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; } }
+  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; if (MAPS[battle.mapName].tint === 'ice') iceTint(mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); } }
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
   for (const f of battle.rifts) { ctx.lineWidth = Math.max(2, f.r * 2 * mr.k); ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
   ctx.strokeStyle = '#8a6048'; ctx.lineWidth = 1.2;

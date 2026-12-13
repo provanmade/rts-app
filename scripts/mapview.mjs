@@ -10,7 +10,7 @@ for (let y = 2; y < s.map.h; y += 4) {
     let ch = '.';
     if (g) { const c = Math.floor(y) * g.w + Math.floor(x); ch = g.wall[c] ? (g.lev[c] === 3 ? '~' : 'x') : '.#=~'[g.lev[c]]; }
     else if (inRift(s, { x, y })) ch = '~';
-    for (const p of s.posts) if (Math.abs(p.x - x) <= 2 && Math.abs(p.y - y) <= 2) ch = { base: 'B', pump: 'p', foundry: 'f', lab: 'l' }[p.kind];
+    for (const p of s.posts) if (Math.abs(p.x - x) <= 2 && Math.abs(p.y - y) <= 2) ch = { base: 'B', pump: 'p', foundry: 'f', lab: 'l', skyport: 's' }[p.kind];
     for (const u of s.units) if (u.type === 'nest' && Math.abs(u.x - x) <= 2 && Math.abs(u.y - y) <= 2) ch = 'N';
     row += ch;
   }

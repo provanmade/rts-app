@@ -50,6 +50,7 @@ export const RIFT_CLEAR = 7;            // and keeps battalion centres this far 
 export const POST_RADIUS = 12;          // stand inside this to capture a station
 export const CAPTURE_TIME = 8;          // seconds alone on a station before it changes hands
 export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
+export const BREED_EVERY = 4;            // a nest breeds one extra pack (harriers, drakes, climbers) with every so many ordinary ones, from the stations it holds
 export const MAX_BATTALIONS = 8;
 // Station works: two separate, slow purchases a side can make at any station it holds. Both are lost with the station.
 //   quarters: room for more battalions (`room`; `homeRoom` at the landing site).
@@ -69,13 +70,16 @@ export const WANDER = 0.5;             // each mech drifts this far around its p
 export const WANDER_MARCH = 1.3;       // and this far on the march
 export const WANDER_PERIOD = 3.5;      // seconds for one slow drift
 export const STAGGER = 0.5;            // seconds: mechs of a battalion start walking, and finish setting up or packing, up to this far apart
-export const COST = { line: 180, siege: 240, flanker: 140 };
+export const COST = { line: 180, siege: 240, flanker: 140, sentinel: 160, skiff: 170, striker: 260 };
 // What each kind of station gives the side that holds it. `income` is supplies per second.
 export const POST_KINDS = {
   // The landing site defends itself while its first owner holds it: `guns` hit the nearest enemy in range.
-  base: { name: 'Landing site', income: 1.5, builds: true, capture: 12, guns: { range: 26, dps: 40 } },
+  // `builds`: the battalions it can build. `pad`: strikers rearm here. `breeds`: what the creatures' nest adds to its
+  // production while the creatures hold it (only on maps that have a skyport).
+  base: { name: 'Landing site', income: 1.5, builds: ['line', 'siege', 'flanker'], pad: true, capture: 12, guns: { range: 26, dps: 40 } },
   pump: { name: 'Extractor', income: 2 },
-  foundry: { name: 'Foundry', income: 0.5, builds: true },
+  foundry: { name: 'Foundry', income: 0.5, builds: ['line', 'siege', 'flanker', 'sentinel'], breeds: ['climber'] },
+  skyport: { name: 'Skyport', income: 0.5, builds: ['skiff', 'striker'], pad: true, breeds: ['harrier', 'drake'] },
   lab: { name: 'Lab', income: 0.5, research: true },
 };
 // Research: each level costs the next entry in `costs` and adds `per` to the multiplier.
@@ -92,7 +96,7 @@ export const TYPES = {
   line: {
     name: 'Line mechs', models: 6, hpPer: 100, shield: 300, speed: 6, turn: 120 * DEG,
     range: 18, minRange: 0, dps: 6, arc: 50 * DEG, radius: 6, modelR: 1.5,
-    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, helps: true,
+    frontArmor: 0.5, flank: [1, 1.25, 1.5], indirect: false, helps: true, hitsAir: true, airMul: 0.6,
     form: [[1.9, -3.5], [1.9, 0], [1.9, 3.5], [-2.1, -3.5], [-2.1, 0], [-2.1, 3.5]],
   },
   siege: {
@@ -107,6 +111,31 @@ export const TYPES = {
     range: 14, minRange: 0, dps: 8, arc: 60 * DEG, radius: 5, modelR: 1.4,
     frontArmor: 1, flank: [1, 1.5, 2.5], indirect: false, vsSiege: 1.5, helps: true,
     form: [[2.8, 0], [-0.2, -2.7], [-0.2, 2.7], [-3.1, 0]],
+  },
+  // ---- the second wave of mech types. Height matters: `air` units fly over cliffs, chasms and everybody else and
+  // cannot take stations; only types with `hitsAir` can shoot at something in the air; `hitsGround: false` cannot shoot down.
+  // Sentinels: flak walkers. Long reach, air only.
+  sentinel: {
+    name: 'Sentinels', models: 4, hpPer: 80, shield: 160, speed: 6, turn: 120 * DEG,
+    range: 32, minRange: 0, dps: 11, arc: 50 * DEG, radius: 6, modelR: 1.5,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, hitsAir: true, hitsGround: false,
+    form: [[2, -2.8], [2, 2.8], [-2, -2.8], [-2, 2.8]],
+  },
+  // Skiffs: light gunships, and the one type that fires while moving (`shootMove`).
+  skiff: {
+    name: 'Skiffs', models: 4, hpPer: 55, shield: 100, speed: 15, turn: 240 * DEG,
+    range: 13, minRange: 0, dps: 5, arc: Math.PI, radius: 5, modelR: 1.3,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, air: true, hitsAir: true, shootMove: true, helps: true,
+    form: [[2.8, 0], [-0.2, -2.9], [-0.2, 2.9], [-3.1, 0]],
+  },
+  // Strikers: no guns. An attack order is a bombing run: fly to the target, every striker drops one bomb
+  // (`damage` to every enemy on the ground within `radius`), then home to a pad for `rearm` seconds, and again while the target lives.
+  striker: {
+    name: 'Strikers', models: 3, hpPer: 90, shield: 90, speed: 11, turn: 150 * DEG,
+    range: 0, minRange: 0, dps: 0, arc: 0, radius: 6, modelR: 1.7,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, air: true,
+    bomb: { damage: 130, radius: 7, drop: 4, rearm: 8 },
+    form: [[2.6, 0], [-1.6, -3.3], [-1.6, 3.3]],
   },
 
   // ---- creatures. No shields. `swarm` types break formation and run at the enemy
@@ -127,8 +156,32 @@ export const TYPES = {
   tender: {
     name: 'Tenders', models: 5, hpPer: 55, shield: 0, speed: 6, turn: 180 * DEG,
     range: 22, minRange: 0, dps: 5, arc: 50 * DEG, radius: 5, modelR: 1.2,
-    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true, heals: true,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true, heals: true, hitsAir: true,
     form: grid(5, 5, 2.8),
+  },
+  // ---- the second wave of creature types.
+  // Harriers: the fastest thing there is. They fly wherever they go and come down (`lands`) to bite; on the
+  // ground anything can hit them, and getting back into the air takes `takeoff` seconds.
+  harrier: {
+    name: 'Harriers', models: 6, hpPer: 40, shield: 0, speed: 18, turn: 300 * DEG,
+    range: 3.6, reach: 9, minRange: 0, dps: 6, arc: Math.PI, radius: 5, modelR: 1.1,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true, heals: true,
+    air: true, lands: true, takeoff: 1.5, vsSiege: 1.5,
+    form: grid(6, 3, 2.8),
+  },
+  // Drakes: stay up, spit at air and ground from a medium distance.
+  drake: {
+    name: 'Drakes', models: 4, hpPer: 70, shield: 0, speed: 9, turn: 180 * DEG,
+    range: 16, minRange: 0, dps: 5, arc: 50 * DEG, radius: 5, modelR: 1.5,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, creature: true, heals: true, air: true, hitsAir: true,
+    form: grid(4, 2, 3.6),
+  },
+  // Climbers: walk straight over cliffs and chasms (`climbs`). Otherwise ordinary biters, mid-weight.
+  climber: {
+    name: 'Climbers', models: 5, hpPer: 110, shield: 0, speed: 8, turn: 240 * DEG,
+    range: 4, reach: 11, minRange: 0, dps: 9, arc: Math.PI, radius: 6, modelR: 1.5,
+    frontArmor: 1, flank: [1, 1.25, 1.5], indirect: false, swarm: true, creature: true, heals: true, climbs: true,
+    form: grid(5, 3, 3.2),
   },
   // The nest: does not move or fight. It keeps producing packs, and the side that
   // owns it loses when it is destroyed.
@@ -151,6 +204,12 @@ function grid(n, cols, gap) {
   return out;
 }
 
+// Is it in the air right now? (Harriers are not while they are down biting.)
+export const flies = u => !!TYPES[u.type].air && !u.landed;
+// Can battalion `u` shoot at (or bomb, or bite) battalion `t` as things stand?
+export function canHit(u, t) { const T = TYPES[u.type]; return flies(t) ? !!T.hitsAir : T.hitsGround !== false; }
+// Types that cross cliffs and chasms.
+const roams = T => !!(T.air || T.climbs);
 export function angDiff(a, b) {
   let d = a - b;
   while (d > Math.PI) d -= 2 * Math.PI;
@@ -197,6 +256,7 @@ export function makeUnit(id, side, type, x, y, facing) {
     mode: type === 'siege' ? 'deployed' : 'mobile', modeTicks: 0,
     spawnTick: T.spawn ? Math.round(T.spawn.first * TICK_HZ) : 0, spawned: 0,
     goTick: -9999, wasGo: false, readyTick: -9999,
+    landed: false, lift: 0, ammo: T.bomb ? 1 : 0, rearm: 0, drop: null,
     moving: false, wasMoving: false, target: -1, focus: -1, aimed: false, firing: false, hitSide: null,
     models: [],
   };
@@ -306,7 +366,7 @@ MAPS.mesa = {
     { kind: 'lab', x: 244, y: 352, owner: 1 },          // on the east shelf
     { kind: 'foundry', x: 140, y: 252, owner: 1 },      // on the mesa
     { kind: 'pump', x: 38, y: 240, owner: 1 },
-    { kind: 'pump', x: 246, y: 226, owner: 1 },
+    { kind: 'skyport', x: 246, y: 226, owner: 1 },
     { kind: 'pump', x: 140, y: 156, owner: 1 },
     { kind: 'pump', x: 40, y: 128, owner: 1 },
   ],
@@ -359,6 +419,72 @@ MAPS.mesa = {
     ],
   },
 };
+// An ice moon. Smaller than Broken mesa, and built for things that fly or climb: one great crevasse with two
+// ice bridges guards the nest, two cracks close the landing ground to a middle gate and an east gap, and ice
+// pillars with no way up stand in the lanes. Flyers and climbers cross all of it in a straight line.
+MAPS.ice = {
+  name: 'Cracked ice', blurb: 'An ice moon. Crevasses with few bridges, pillars with no way up. Flyers cross it all.',
+  w: 260, h: 400, timeCap: 20 * 60, spawnCap: 114, tint: 'ice',
+  posts: [
+    { kind: 'base', x: 130, y: 372, owner: 0 },
+    { kind: 'pump', x: 56, y: 322, owner: 1 },
+    { kind: 'pump', x: 216, y: 306, owner: 1 },
+    { kind: 'foundry', x: 130, y: 222, owner: 1 },
+    { kind: 'skyport', x: 220, y: 196, owner: 1 },      // on the ice dome
+    { kind: 'pump', x: 30, y: 202, owner: 1 },          // on the west shelf
+    { kind: 'lab', x: 60, y: 132, owner: 1 },
+    { kind: 'pump', x: 204, y: 130, owner: 1 },
+  ],
+  mechs: [
+    { type: 'line', x: 114, y: 348 }, { type: 'line', x: 146, y: 348 },
+    { type: 'siege', x: 118, y: 362 }, { type: 'siege', x: 142, y: 362 },
+    { type: 'flanker', x: 92, y: 356 }, { type: 'flanker', x: 168, y: 356 },
+  ],
+  creatures: [
+    { type: 'nest', x: 130, y: 30 },
+    { type: 'grazer', x: 108, y: 52 }, { type: 'grazer', x: 130, y: 56 }, { type: 'grazer', x: 152, y: 52 },
+    { type: 'tender', x: 118, y: 45 }, { type: 'hauler', x: 142, y: 45 }, { type: 'grazer', x: 130, y: 43 },
+    // garrisons
+    { type: 'grazer', x: 56, y: 322 },
+    { type: 'grazer', x: 216, y: 306 },
+    { type: 'grazer', x: 130, y: 222 }, { type: 'tender', x: 139, y: 216 },
+    { type: 'grazer', x: 220, y: 196 }, { type: 'drake', x: 229, y: 190 },
+    { type: 'grazer', x: 30, y: 202 },
+    { type: 'grazer', x: 60, y: 132 }, { type: 'tender', x: 69, y: 126 },
+    { type: 'hauler', x: 204, y: 130 },
+  ],
+  ridges: [], rifts: [],
+  terrain: {
+    wobble: 4, grain: 22,
+    shapes: [
+      { kind: 'high', name: 'the west shelf', poly: [[-20, 152], [50, 156], [62, 200], [52, 250], [-20, 256]] },
+      { kind: 'high', name: 'the ice dome', poly: [[180, 166], [228, 158], [280, 176], [280, 224], [226, 238], [184, 224]] },
+      // pillars: high ground with no ramp. Only flyers and climbers ever stand on them.
+      { kind: 'high', line: [[92, 302], [95, 306]], r: 7 },
+      { kind: 'high', line: [[168, 330], [171, 333]], r: 7 },
+      { kind: 'high', line: [[100, 168], [103, 172]], r: 7 },
+      { kind: 'high', line: [[94, 206], [97, 210]], r: 7 },
+      { kind: 'high', line: [[118, 300], [120, 302]], r: 6 },
+      // the great crevasse in front of the nest, with two ice bridges
+      { kind: 'chasm', line: [[-10, 96], [30, 92]], r: 6 },
+      { kind: 'chasm', line: [[76, 90], [130, 98], [184, 90]], r: 6 },
+      { kind: 'chasm', line: [[230, 92], [270, 96]], r: 6 },
+      // the two cracks north of the landing ground: a gate in the middle, a gap on the east
+      { kind: 'chasm', line: [[-10, 292], [40, 284], [72, 268], [96, 248]], r: 5 },
+      { kind: 'chasm', line: [[164, 248], [188, 260]], r: 5 },
+      { kind: 'chasm', line: [[232, 264], [270, 258]], r: 5 },
+      { kind: 'chasm', line: [[124, 150], [136, 154]], r: 6 },
+      { kind: 'chasm', line: [[226, 118], [236, 122]], r: 5 },
+      { kind: 'chasm', line: [[36, 52], [44, 60]], r: 5 },
+      { kind: 'ramp', line: [[38, 148], [38, 162]], r: 12 },
+      { kind: 'ramp', line: [[36, 246], [36, 262]], r: 12 },
+      { kind: 'ramp', line: [[174, 198], [188, 198]], r: 12 },
+      { kind: 'ramp', line: [[222, 230], [222, 244]], r: 12 },
+    ],
+  },
+};
+// The two older maps are kept for the tests and measurements written on them, but are no longer offered to the player.
+MAPS.rift.retired = true; MAPS.landing.retired = true;
 export const DEFAULT_MAP = 'rift';
 
 export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true } = {}) {
@@ -691,7 +817,7 @@ export function walkDistance(state, a, b) {
 export function aliveModels(u) { let n = 0; for (const m of u.models) if (m.alive) n++; return n; }
 export function onRidge(state, p) { return state.ridges.some(r => Math.hypot(p.x - r.x, p.y - r.y) <= r.r) || (!!state.terrain && levelAt(state, p) === HIGH); }
 // How far a battalion engages from. For a swarm that is the distance at which its members break and run in.
-export function rangeOf(state, u) { const T = TYPES[u.type]; return (T.reach || T.range) * (onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
+export function rangeOf(state, u) { const T = TYPES[u.type]; return (T.reach || T.range) * (!T.air && onRidge(state, u) ? HIGH_GROUND_RANGE : 1); }
 // Research multipliers for the side a battalion belongs to.
 const tech = (state, side) => state.sides[side].tech;
 export function maxShield(state, u) { return TYPES[u.type].shield * (1 + TECH.shields.per * tech(state, u.side).shields); }
@@ -738,6 +864,7 @@ export function whyNotBuild(state, side, postId, type) {
   if (!p || p.owner !== side) return 'You do not hold that station.';
   if (!POST_KINDS[p.kind].builds) return 'That station cannot build.';
   if (!COST[type]) return 'Unknown battalion.';
+  if (!POST_KINDS[p.kind].builds.includes(type)) return `The ${POST_KINDS[p.kind].name.toLowerCase()} cannot build ${TYPES[type].name.toLowerCase()}.`;
   if (p.build) return 'Already building here.';
   if (battalions(state, side) >= battalionLimit(state, side)) return `You already have ${battalions(state, side)} battalions: build quarters at a station for more.`;
   if (state.sides[side].res < COST[type]) return `Not enough supplies: needs ${COST[type]}.`;
@@ -821,7 +948,7 @@ function economy(state) {
   for (const sd of state.sides) sd.income = 0;
   for (const p of state.posts) {
     const here = state.sides.map(() => false);
-    for (const u of state.units) if (u.alive && !TYPES[u.type].structure && Math.hypot(u.x - p.x, u.y - p.y) <= POST_RADIUS) here[u.side] = true;
+    for (const u of state.units) if (u.alive && !TYPES[u.type].structure && !TYPES[u.type].air && Math.hypot(u.x - p.x, u.y - p.y) <= POST_RADIUS) here[u.side] = true;
     const n = here.filter(Boolean).length, who = here.indexOf(true);
     if (n === 1 && who !== p.owner) {
       if (p.by !== who) { p.by = who; p.prog = 0; }
@@ -844,7 +971,7 @@ function economy(state) {
       p.build = null;
       const at = freePoint(state, { x: p.x + (rand(state) - 0.5) * 18, y: p.y + away * (POST_RADIUS + 4) });
       const u = makeUnit(state.units.length, p.owner, type, at.x, at.y, -away * Math.PI / 2);
-      clampTo(state, u, TYPES[type].radius);
+      clampTo(state, u, TYPES[type].radius, roams(TYPES[type]));
       state.units.push(u);
       state.events.push({ type: 'built', unit: u.id, side: u.side, unitType: type, post: p.id });
     }
@@ -875,13 +1002,14 @@ function validOrder(state, o) {
   // 'move' = march: go there and do not stop to fight. 'advance' = go there, but stop and fight anything that comes into range.
   if (o.kind === 'move' || o.kind === 'advance') return Number.isFinite(o.x) && Number.isFinite(o.y);
   if (o.kind === 'stop') return true;       // halt here; siege mechs set up on the spot
-  if (o.kind === 'attack') { const t = state.units[o.target]; return !!t && t.alive && t.side !== u.side; }
+  if (o.kind === 'attack') { const t = state.units[o.target]; return !!t && t.alive && t.side !== u.side && canHit(u, t); }
   return false;
 }
 
-function clampTo(state, p, r) {
+function clampTo(state, p, r, free = false) {
   p.x = Math.min(state.map.w - r, Math.max(r, p.x));
   p.y = Math.min(state.map.h - r, Math.max(r, p.y));
+  if (free) return;      // flyers and climbers go where they like
   // Nothing stands in a rift: whatever ends up in one is put back on its edge.
   for (const f of state.rifts) {
     const q = riftPoint(f, p.x, p.y), min = f.r + Math.min(r, 3);
@@ -928,11 +1056,11 @@ function reachTo(u, t, old = false) {
 
 function canTarget(state, u, t, old = false) {
   if (!t || !t.alive || t.side === u.side) return false;
-  if (!TYPES[u.type].dps) return false;
+  if (!TYPES[u.type].dps || !canHit(u, t)) return false;
   const d = reachTo(u, t, old);
   if (d > rangeOf(state, u) || d < TYPES[u.type].minRange) return false;
   // Creatures that bite have to get there: a rift in between means going round.
-  return !(TYPES[u.type].swarm && riftBetween(state, u, old ? { x: t.px, y: t.py } : t));
+  return !(TYPES[u.type].swarm && !roams(TYPES[u.type]) && riftBetween(state, u, old ? { x: t.px, y: t.py } : t));
 }
 
 // How close an attacker walks before it stands and fights. Never closer than the
@@ -979,7 +1107,7 @@ function activateOrder(state, u) {
     return;
   }
   u.focus = -1;
-  const at = freePoint(state, o);      // an order onto ground nobody can stand on goes to the nearest ground they can
+  const at = roams(TYPES[u.type]) ? { x: o.x, y: o.y } : freePoint(state, o);      // an order onto ground nobody can stand on goes to the nearest ground they can
   u.order = { kind: o.kind, x: at.x, y: at.y };
 }
 
@@ -1011,6 +1139,41 @@ function helpDest(state, u) {
   return null;
 }
 
+// Where a side's strikers go to rearm: the nearest pad it holds (skyport or landing site), failing that any station of its own.
+function padFor(state, u) {
+  let best = null, bd = Infinity;
+  for (const pass of [1, 0]) {
+    for (const p of state.posts) {
+      if (p.owner !== u.side || (pass && !POST_KINDS[p.kind].pad)) continue;
+      const d = Math.hypot(p.x - u.x, p.y - u.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) break;
+  }
+  return best;
+}
+// A striker battalion's whole behaviour. Returns where it should fly to this tick, or null to hover.
+function bombRun(state, u) {
+  const B = TYPES[u.type].bomb, o = u.order;
+  u.drop = null;
+  const pad = padFor(state, u), atPad = !!pad && Math.hypot(u.x - pad.x, u.y - pad.y) <= 10;
+  if (!u.ammo && atPad && !(o && o.kind !== 'attack')) {
+    if (++u.rearm >= B.rearm * TICK_HZ) { u.ammo = 1; u.rearm = 0; state.events.push({ type: 'rearmed', unit: u.id, side: u.side }); }
+  } else if (!atPad) u.rearm = 0;
+  if (o && o.kind !== 'attack') return o;                     // told to fly somewhere
+  if (o) {
+    const t = state.units[o.target];
+    if (!t || !t.alive || flies(t)) { u.order = null; u.focus = -1; }
+    else if (u.ammo) {
+      if (Math.hypot(u.x - t.px, u.y - t.py) > B.drop) return { x: t.px, y: t.py };
+      u.drop = { x: t.px, y: t.py }; u.ammo = 0;
+      return null;
+    }
+  }
+  if (!u.ammo && pad && !atPad) return { x: pad.x + (u.id % 3 - 1) * 5, y: pad.y + (u.id % 2 ? 4 : -4) };      // home to rearm
+  return null;
+}
+
 // Moves the battalion's anchor, runs the siege set-up states, and chooses which
 // enemy battalion to engage. The individual mechs act afterwards.
 function behave(state, u) {
@@ -1025,7 +1188,8 @@ function behave(state, u) {
   }
 
   let dest = null;
-  if (u.order) {
+  if (T.bomb) dest = bombRun(state, u);
+  else if (u.order) {
     if (u.order.kind === 'move') dest = u.order;
     else if (u.order.kind === 'advance') {
       const contact = state.units.some(e => canTarget(state, u, e, true));
@@ -1038,22 +1202,28 @@ function behave(state, u) {
       } else if (!contact) dest = u.order;       // otherwise stand and fight, then carry on
     } else {
       let t = state.units[u.order.target];
-      if (!t || !t.alive) {
-        // Target destroyed: carry on to the nearest enemy close by, if there is one.
+      if (!t || !t.alive || !canHit(u, t)) {
+        // Target destroyed (or out of reach in the air): carry on to the nearest enemy close by, if there is one.
         t = null;
         let best = rangeOf(state, u) * CHAIN_REACH;
         for (const e of state.units) {
-          if (!e.alive || e.side === u.side) continue;
+          if (!e.alive || e.side === u.side || !canHit(u, e)) continue;
           const d = Math.hypot(u.x - e.px, u.y - e.py);
           if (d < best) { best = d; t = e; }
         }
         if (t) { u.order = { kind: 'attack', target: t.id }; u.focus = t.id; } else { u.order = null; u.focus = -1; }
       }
-      if (t && (Math.hypot(u.x - t.px, u.y - t.py) > stopDistance(state, u, t) || (T.swarm && riftBetween(state, u, { x: t.px, y: t.py })))) dest = { x: t.px, y: t.py };
+      if (t && (Math.hypot(u.x - t.px, u.y - t.py) > stopDistance(state, u, t) || (T.swarm && !roams(T) && riftBetween(state, u, { x: t.px, y: t.py })))) dest = { x: t.px, y: t.py };
     }
   }
 
   if (!u.order && T.helps) dest = helpDest(state, u);
+
+  // Harriers that are down need a moment to get back into the air; until then they stay and keep biting.
+  if (T.lands) {
+    if (dest && u.landed) { if (++u.lift < T.takeoff * TICK_HZ) return; u.landed = false; }
+    u.lift = 0;
+  }
 
   if (dest) {
     if (u.type === 'siege' && u.mode === 'deployed') {
@@ -1066,10 +1236,11 @@ function behave(state, u) {
     u.target = -1;
     // Head for the next corner on the way round any rift, and walk around friendly
     // battalions that are standing still instead of through them.
-    const wp = waypoint(state, u, dest), wx = wp.x - u.x, wy = wp.y - u.y, wd = Math.hypot(wx, wy) || 1;
+    const free = roams(T);
+    const wp = free ? dest : waypoint(state, u, dest), wx = wp.x - u.x, wy = wp.y - u.y, wd = Math.hypot(wx, wy) || 1;
     let mx = wx / wd, my = wy / wd;
     for (const o of state.units) {
-      if (o === u || !o.alive || o.side !== u.side || o.wasMoving) continue;
+      if (o === u || !o.alive || o.side !== u.side || o.wasMoving || !TYPES[o.type].air !== !T.air) continue;
       const R = T.radius + TYPES[o.type].radius + 3.5;
       const vx = o.px - u.x, vy = o.py - u.y, vd = Math.hypot(vx, vy);
       if (vd >= R || vx * wx + vy * wy <= 0) continue;                  // not close, or already behind us
@@ -1080,15 +1251,16 @@ function behave(state, u) {
     let ml = Math.hypot(mx, my) || 1;
     mx /= ml; my /= ml;
     // Stepping round a friend must not mean stepping into a rift: if it would, keep to the route.
-    if (walled(state) && inRift(state, { x: u.x + mx * 5, y: u.y + my * 5 }, RIFT_CLEAR) && !inRift(state, { x: u.x + wx / wd * 5, y: u.y + wy / wd * 5 }, RIFT_CLEAR)) { mx = wx / wd; my = wy / wd; }
+    if (!free && walled(state) && inRift(state, { x: u.x + mx * 5, y: u.y + my * 5 }, RIFT_CLEAR) && !inRift(state, { x: u.x + wx / wd * 5, y: u.y + wy / wd * 5 }, RIFT_CLEAR)) { mx = wx / wd; my = wy / wd; }
     const off = turnToward(u, Math.atan2(my, mx));
     if (off < 35 * DEG) {               // has to face roughly the right way before it walks
       const stepLen = Math.min(speedOf(state, u) * DT, d);
       u.x += mx * stepLen; u.y += my * stepLen;
-      clampTo(state, u, T.radius);
+      clampTo(state, u, T.radius, free);
     }
     return;
   }
+  if (T.bomb) return;
 
   if (u.type === 'siege' && u.mode === 'mobile') {
     u.mode = 'deploying'; u.modeTicks = Math.round(T.deploy * TICK_HZ);
@@ -1113,6 +1285,7 @@ function behave(state, u) {
     }
   }
   u.target = t ? t.id : -1;
+  if (T.lands) u.landed = !!t;       // down to bite, up again when there is nothing left in reach
   if (t) u.aimed = turnToward(u, Math.atan2(t.py - u.y, t.px - u.x)) <= T.arc;
 }
 
@@ -1129,6 +1302,7 @@ function separateAnchors(state) {
     const a = us[i]; if (!a.alive) continue;
     for (let j = i + 1; j < us.length; j++) {
       const b = us[j]; if (!b.alive) continue;
+      if (!TYPES[a.type].air !== !TYPES[b.type].air) continue;      // flyers pass over everything on the ground
       if (a.side === b.side ? (a.moving || b.moving) : (TYPES[a.type].swarm || TYPES[b.type].swarm)) continue;
       const min = TYPES[a.type].radius + TYPES[b.type].radius;
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
@@ -1144,7 +1318,7 @@ function separateAnchors(state) {
   for (let i = 0; i < us.length; i++) {
     if (!us[i].alive || (!push[i][0] && !push[i][1])) continue;
     us[i].x += push[i][0]; us[i].y += push[i][1];
-    clampTo(state, us[i], TYPES[us[i].type].radius);
+    clampTo(state, us[i], TYPES[us[i].type].radius, roams(TYPES[us[i].type]));
   }
 }
 
@@ -1181,8 +1355,8 @@ function moveModels(state) {
       if (loose) {
         let best = Infinity, q = null, qr = 0;
         for (const e of state.units) {
-          if (!e.alive || e.side === u.side || Math.hypot(e.px - u.x, e.py - u.y) > leash + 8) continue;
-          if (riftBetween(state, u, { x: e.px, y: e.py })) continue;
+          if (!e.alive || e.side === u.side || !canHit(u, e) || Math.hypot(e.px - u.x, e.py - u.y) > leash + 8) continue;
+          if (!roams(T) && riftBetween(state, u, { x: e.px, y: e.py })) continue;
           const er = TYPES[e.type].structure ? TYPES[e.type].modelR : 0;
           for (const em of e.models) {
             if (!em.alive) continue;
@@ -1209,7 +1383,7 @@ function moveModels(state) {
         let gx = dx, gy = dy, gd = d, pace = CATCH_UP;
         if (!T.swarm && !T.structure && T.speed && d > STRAGGLE) {      // also when the battalion has set up without it
           pace = Math.min(STRAGGLE_PACE, CATCH_UP + (d - STRAGGLE) * 0.15);
-          if (walled(state)) { const w = waypoint(state, m, want); gx = w.x - m.x; gy = w.y - m.y; gd = Math.hypot(gx, gy) || 1; }
+          if (walled(state) && !roams(T)) { const w = waypoint(state, m, want); gx = w.x - m.x; gy = w.y - m.y; gd = Math.hypot(gx, gy) || 1; }
         }
         const stepLen = Math.min(speedOf(state, u) * pace * DT, d - hold, gd);
         m.x += gx / gd * stepLen; m.y += gy / gd * stepLen;
@@ -1217,13 +1391,14 @@ function moveModels(state) {
       }
       // With nothing to aim at, an individual turns back to face the way its group faces.
       if (T.turn && !m.busy && (u.moving || m.tu < 0)) m.f = turnAngle(m.f, u.facing, T.turn * DT);
-      list.push({ m, u, r: T.modelR, fixed, own, px: 0, py: 0 });
+      list.push({ m, u, r: T.modelR, fixed, own, air: !!T.air, free: roams(T), px: 0, py: 0 });
     }
   }
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
+      if (a.air !== b.air) continue;
       if (a.u === b.u && (!a.own || a.fixed)) continue;      // creatures of one pack may crowd; mechs of one battalion walk round each other
       const min = (a.r + b.r) * (a.u === b.u ? 0.85 : 1);
       let dx = b.m.x - a.m.x, dy = b.m.y - a.m.y;
@@ -1239,7 +1414,7 @@ function moveModels(state) {
   }
   for (const e of list) {
     if (e.px || e.py) { e.m.x += e.px; e.m.y += e.py; }
-    clampTo(state, e.m, e.r);
+    clampTo(state, e.m, e.r, e.free);
   }
 }
 
@@ -1251,7 +1426,8 @@ export function modelDamage(state, u, m, t, tm) {
   let dmg = T.dps * T.flank[side] * (1 + TECH.weapons.per * tech(state, u.side).weapons);
   if (!T.indirect && side === 0) dmg *= TT.frontArmor;
   if (T.vsSiege && t.type === 'siege') dmg *= T.vsSiege;
-  if (!T.indirect && onRidge(state, tm) && !onRidge(state, m)) dmg *= HIGH_GROUND_COVER;
+  if (T.airMul && flies(t)) dmg *= T.airMul;
+  if (!T.indirect && !T.air && !TT.air && onRidge(state, tm) && !onRidge(state, m)) dmg *= HIGH_GROUND_COVER;
   return { dmg, side };
 }
 
@@ -1260,19 +1436,33 @@ export function modelDamage(state, u, m, t, tm) {
 function pickTargets(state, u, hits) {
   const T = TYPES[u.type];
   u.firing = false;
+  if (T.bomb && u.drop) {
+    // The bombs land: every striker still flying drops one, and each hurts everything of the enemy's on the ground close by.
+    const n = aliveModels(u), B = T.bomb, k = 1 + TECH.weapons.per * tech(state, u.side).weapons;
+    for (const t of state.units) {
+      if (!t.alive || t.side === u.side || flies(t) || Math.hypot(t.x - u.drop.x, t.y - u.drop.y) > B.radius + 30) continue;
+      const tr = TYPES[t.type].structure ? TYPES[t.type].modelR : 0;
+      for (const tm of t.models) if (tm.alive && Math.hypot(tm.x - u.drop.x, tm.y - u.drop.y) - tr <= B.radius) hits.push([t, tm, B.damage * n * k, 0]);
+    }
+    state.events.push({ type: 'bomb', x: u.drop.x, y: u.drop.y, r: B.radius, side: u.side, unit: u.id });
+    u.firing = true; u.drop = null;
+  }
   if (!T.dps) return;
-  // Mechs and tenders must be standing still and facing their target. Swarm creatures bite whatever is next to them, even on the move.
-  const ready = T.swarm || (!u.moving && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
+  // Mechs and tenders must be standing still and facing their target. Swarm creatures bite whatever is next to them, even
+  // on the move (harriers only once they are down); skiffs shoot whatever is in reach as they fly.
+  const roam = T.swarm || T.shootMove;
+  const ready = T.lands ? u.landed : roam || (!u.moving && u.target >= 0 && (u.type !== 'siege' || u.mode === 'deployed'));
   const main = ready && u.target >= 0 ? state.units[u.target] : null;
   for (let i = 0; i < u.models.length; i++) {
     const m = u.models[i];
     if (!m.alive) continue;
     m.tu = -1; m.tm = -1;
     if (ready && u.type === 'siege' && !setUp(state, u, i)) continue;      // this one is still setting up
-    if (!ready || (!T.swarm && (!main || !main.alive))) continue;
-    const reach = T.range * (onRidge(state, m) ? HIGH_GROUND_RANGE : 1);
+    if (!ready || (!roam && (!main || !main.alive))) continue;
+    const reach = T.range * (!T.air && onRidge(state, m) ? HIGH_GROUND_RANGE : 1);
     let best = Infinity, bu = null, bm = -1;
     const scan = t => {
+      if (!canHit(u, t)) return;
       const tr = TYPES[t.type].structure ? TYPES[t.type].modelR : 0;
       for (let k = 0; k < t.models.length; k++) {
         const tm = t.models[k];
@@ -1288,7 +1478,7 @@ function pickTargets(state, u, hits) {
     if (!bu) continue;
     // Every individual turns to face its own target, and mechs must be pointing at it to fire.
     const aim = Math.atan2(bu.models[bm].y - m.y, bu.models[bm].x - m.x);
-    if (T.swarm) m.f = aim;
+    if (roam) m.f = aim;
     else {
       m.f = turnAngle(m.f, aim, T.turn * DT);
       if (Math.abs(angDiff(aim, m.f)) > T.arc) { m.tu = bu.id; m.tm = -1; continue; }
@@ -1301,7 +1491,7 @@ function pickTargets(state, u, hits) {
       // The shell also catches every enemy standing close to where it lands.
       const c = bu.models[bm];
       for (const t of state.units) {
-        if (!t.alive || t.side === u.side || Math.hypot(t.x - c.x, t.y - c.y) > T.splash + 16) continue;
+        if (!t.alive || t.side === u.side || flies(t) !== flies(bu) || Math.hypot(t.x - c.x, t.y - c.y) > T.splash + 16) continue;
         for (const tm of t.models) {
           if (!tm.alive || tm === c || Math.hypot(tm.x - c.x, tm.y - c.y) > T.splash) continue;
           const r = modelDamage(state, u, m, t, tm);
@@ -1330,13 +1520,22 @@ function spawn(state) {
     let have = 0;
     for (const o of state.units) if (o.alive && o.side === u.side && !TYPES[o.type].structure) have += aliveModels(o);
     if (have >= (state.spawnCap || sp.cap)) continue;
-    const type = sp.cycle[u.spawned++ % sp.cycle.length];
-    const a = u.facing + (rand(state) - 0.5) * 2.2, r = TYPES[u.type].radius + 8;
-    const at = freePoint(state, { x: u.x + Math.cos(a) * r, y: u.y + Math.sin(a) * r });
-    const n = makeUnit(state.units.length, u.side, type, at.x, at.y, u.facing);
-    clampTo(state, n, TYPES[type].radius);
-    state.units.push(n);
-    state.events.push({ type: 'spawn', unit: n.id, side: n.side, unitType: type });
+    // On maps with a skyport, stations the nest's side holds make it breed their own kinds as well:
+    // one extra pack with every BREED_EVERY-th ordinary one, taking turns between the kinds on offer.
+    const kinds = [sp.cycle[u.spawned++ % sp.cycle.length]];
+    if (state.posts.some(p => p.kind === 'skyport') && u.spawned % BREED_EVERY === 0) {
+      const bred = [];
+      for (const p of state.posts) if (p.owner === u.side && POST_KINDS[p.kind].breeds) bred.push(...POST_KINDS[p.kind].breeds);
+      if (bred.length) { kinds.push(bred[(u.bred || 0) % bred.length]); u.bred = (u.bred || 0) + 1; }
+    }
+    for (const type of kinds) {
+      const a = u.facing + (rand(state) - 0.5) * 2.2, r = TYPES[u.type].radius + 8;
+      const at = freePoint(state, { x: u.x + Math.cos(a) * r, y: u.y + Math.sin(a) * r });
+      const n = makeUnit(state.units.length, u.side, type, at.x, at.y, u.facing);
+      clampTo(state, n, TYPES[type].radius);
+      state.units.push(n);
+      state.events.push({ type: 'spawn', unit: n.id, side: n.side, unitType: type });
+    }
   }
 }
 

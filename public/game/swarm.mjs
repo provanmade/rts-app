@@ -10,8 +10,10 @@
 //  - a pack that has been badly mauled breaks off, goes home, heals, and comes back;
 //  - where there are stations: packs that start on one stay to guard it, and part
 //    of every wave goes to take back a station the enemy holds, then stays on it;
+//  - harriers go straight for the siege mechs; flyers never guard or raid a station (they cannot hold one);
+//    nobody is sent after something it cannot reach (grazers under a skiff);
 //  - every few waves a raid goes for the enemy's landing site. Held long enough, that wins the game.
-import { TYPES, TICK_HZ, POST_RADIUS, aliveModels, freePoint } from './sim.mjs';
+import { TYPES, TICK_HZ, POST_RADIUS, aliveModels, freePoint, canHit } from './sim.mjs';
 
 export const WAVE_EVERY = 40;      // seconds between waves
 export const FIRST_WAVE = 25;      // seconds before the first
@@ -65,12 +67,13 @@ export function createSwarm(side) {
       waves++;
       if (target && waves >= RAID_FIRST && (waves - RAID_FIRST) % RAID_EVERY === 0) {
         const size = RAID_PACKS + Math.floor(posts.filter(p => p.owner === target.home && p.home < 0).length / RAID_GROW);
-        for (const u of going.slice(0, size)) { role.set(u.id, { kind: 'post', post: target.id, raid: true }); raiders++; }
+        for (const u of going.filter(g => !TYPES[g.type].air).slice(0, size)) { role.set(u.id, { kind: 'post', post: target.id, raid: true }); raiders++; }
         if (raiders) orders.raid = target.id;
       }
       for (const u of going) {
         if (role.has(u.id)) continue;
         const want = lost.find(p => guardsOf(p.id) < POST_GUARDS);
+        if (TYPES[u.type].air) { role.set(u.id, u.type === 'harrier' ? { kind: 'flank', edge: 0, arrived: true } : { kind: 'front' }); continue; }
         if (want && ++sent % RETAKE_EVERY === 0) { role.set(u.id, { kind: 'post', post: want.id }); continue; }
         const flank = u.type === 'grazer' && ++grazersSent % FLANK_EVERY === 0;
         role.set(u.id, flank ? { kind: 'flank', edge: (grazersSent / FLANK_EVERY) % 2 ? 6 : MAP.w - 6, arrived: false } : { kind: 'front' });
@@ -93,7 +96,7 @@ export function createSwarm(side) {
     let slot = 0;
     for (const u of mine) {
       if (u.pending) continue;
-      const near = nearest(u, foes);
+      const near = nearest(u, foes.filter(e => canHit(u, e)));
       const r = role.get(u.id);
       const health = u.hp / (aliveModels(u) * TYPES[u.type].hpPer);
 
@@ -129,7 +132,7 @@ export function createSwarm(side) {
       } else if (now && now.kind === 'flank' && guns.length) target = nearest(u, guns).e;
       else if (now) target = near.e;
       else if (near.d < PACK_ALARM) target = near.e;
-      else if (alarm) target = intruder.e;
+      else if (alarm) target = canHit(u, intruder.e) ? intruder.e : near.e;
 
       if (target) {
         const o = u.order;

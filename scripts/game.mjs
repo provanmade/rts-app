@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures the full game (big map, stations, supplies) with stand-in players.
 // Usage: node scripts/game.mjs [battles] [player name starts with, or ''] [map]
-import { createGame, step, strength, battalions, whyNotBuild, whyNotResearch, whyNotRefit, walkDistance, TYPES, TICK_HZ, POST_KINDS, MAX_BATTALIONS, TECH } from '../public/game/sim.mjs';
+import { createGame, step, strength, battalions, whyNotBuild, whyNotResearch, whyNotRefit, whyNotWork, battalionLimit, walkDistance, TYPES, TICK_HZ, POST_KINDS, MAX_BATTALIONS, TECH } from '../public/game/sim.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
 import { pusher } from './nest.mjs';
 import { fileURLToPath } from 'node:url';
@@ -27,9 +27,19 @@ export function planner(side, { economy = true } = {}) {
 
     if (economy) {
       const count = t => mine.filter(u => u.type === t).length + s.posts.filter(p => p.owner === side && p.build && p.build.type === t).length;
-      const want = [['line', 3], ['siege', 3], ['flanker', 2]].find(([t, n]) => count(t) < n);
-      const sites = s.posts.filter(p => p.owner === side && POST_KINDS[p.kind].builds && !p.build).sort((a, b) => a.y - b.y);
-      if (want && sites.length && battalions(s, side) < MAX_BATTALIONS) {
+      // On maps with a skyport: a sentinel once the creatures have anything that flies, a skiff battalion once it holds the skyport, and quarters when rich.
+      const air = s.posts.some(p => p.kind === 'skyport');
+      const holds = k => s.posts.some(p => p.owner === side && p.kind === k);
+      const flyers = air && (s.units.some(u => u.alive && u.side !== side && TYPES[u.type].air) || !holds('skyport'));
+      const list = !air || process.env.OLD_ARMY ? [['line', 3], ['siege', 3], ['flanker', 2]]
+        : [['line', 3], ['siege', 2], ...(flyers && holds('foundry') ? [['sentinel', 1]] : []), ['flanker', 1], ...(holds('skyport') ? [['skiff', 1]] : []), ['siege', 3], ['flanker', 2], ['line', 4], ['siege', 4]];
+      const want = list.find(([t, n]) => count(t) < n);
+      const sites = s.posts.filter(p => p.owner === side && POST_KINDS[p.kind].builds && !p.build && (!want || POST_KINDS[p.kind].builds.includes(want[0]))).sort((a, b) => a.y - b.y);
+      if (air && !process.env.OLD_ARMY && battalions(s, side) >= battalionLimit(s, side) && s.sides[side].res > 420) {
+        const q = s.posts.find(p => p.owner === side && !whyNotWork(s, side, p.id, 'quarters'));
+        if (q) out.push({ side, kind: 'work', post: q.id, work: 'quarters' });
+      }
+      if (want && sites.length && battalions(s, side) < battalionLimit(s, side)) {
         if (!whyNotBuild(s, side, sites[0].id, want[0])) out.push({ side, kind: 'build', post: sites[0].id, type: want[0] });
       } else {
         for (const t of Object.keys(TECH)) if (!whyNotResearch(s, side, t)) { out.push({ side, kind: 'research', tech: t }); break; }
@@ -73,7 +83,7 @@ export function planner(side, { economy = true } = {}) {
       const side2 = (n) => ((n % 2) ? 1 : -1) * (6 + 7 * Math.floor(n / 2));
       let back, across;
       if (u.type === 'line') { back = isNest ? 20 : 0; across = side2(li++) * (isNest ? 1 : 0.6); }
-      else if (u.type === 'siege') { back = isNest ? 42 : 24; across = side2(si++); }
+      else if (u.type === 'siege' || u.type === 'sentinel') { back = isNest ? 42 : 24; across = side2(si++); }
       else { back = isNest ? 46 : 28; across = side2(fi++) * 2.2; }
       const x = goal.x + bx * back - by * across, y = goal.y + by * back + bx * across;
       if (isNest && u.type === 'siege' && Math.hypot(u.x - nest.x, u.y - nest.y) <= 46) { if (u.focus !== nest.id) out.push({ side, unit: u.id, kind: 'attack', target: nest.id }); continue; }
