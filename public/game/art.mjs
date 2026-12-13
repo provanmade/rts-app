@@ -1080,3 +1080,82 @@ export function makeGround({ w, h, x0 = 0, y0 = 0, level = null, rifts = [], rid
 }
 // One picture of a piece of map. Draw it with ctx.drawImage(pic, x0, y0, w, h).
 export function paintGround({ w, h, x0 = 0, y0 = 0, px = 2, ...rest }) { return makeGround({ w, h, x0, y0, ...rest }).paint(x0, y0, Math.ceil(w * px), Math.ceil(h * px), px); }
+
+// ---------- ambient life ----------
+// Things that are not part of the battle and only give the ground some motion: the terraformers' growth swaying in the
+// wind, tiny mites scuttling about, vents breathing dust, dust blowing low over the ground, and cloud shadows passing.
+export const WIND = [0.94, 0.34];
+// A clump of dark fronds with glowing tips. o: { t, seed, size (map units), px }
+export function drawGrowth(ctx, x, y, o = {}) {
+  const t = o.t || 0, seed = o.seed || 0, s = o.size || 1.5, small = (o.px || 8) * s < 9;
+  const gust = 0.24 * Math.sin(t * 0.9 + x * 0.11 + y * 0.07) + 0.1 * Math.sin(t * 2.3 + x * 0.5) + 0.12;
+  ctx.save(); ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    const R = rng(seed * 31 + 7), n = 5 + Math.floor(R() * 4);
+    for (let i = 0; i < n; i++) {
+      const a0 = R() * TAU, len = s * (0.55 + 0.6 * R()), ph = R() * TAU;
+      if (small && i > 3) continue;
+      const bend = (gust + 0.1 * Math.sin(t * 1.7 + ph)) * len * 1.5, bx = x + Math.cos(a0) * s * 0.14, by = y + Math.sin(a0) * s * 0.14;
+      const mx = bx + Math.cos(a0) * len * 0.5 + WIND[0] * bend * 0.3, my = by + Math.sin(a0) * len * 0.5 + WIND[1] * bend * 0.3;
+      const tx = bx + Math.cos(a0) * len * 0.85 + WIND[0] * bend, ty = by + Math.sin(a0) * len * 0.85 + WIND[1] * bend;
+      if (!pass) { const h = len * 0.32; ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = 0.17 * s; ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(mx - SUN[0] * h * 0.5, my - SUN[1] * h * 0.5, tx - SUN[0] * h, ty - SUN[1] * h); ctx.stroke(); continue; }
+      ctx.strokeStyle = '#241915'; ctx.lineWidth = 0.15 * s; ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(mx, my, tx, ty); ctx.stroke();
+      if (!small) { ctx.strokeStyle = 'rgba(120,84,62,.55)'; ctx.lineWidth = 0.05 * s; ctx.beginPath(); ctx.moveTo(bx + SUN[0] * 0.03 * s, by + SUN[1] * 0.03 * s); ctx.quadraticCurveTo(mx + SUN[0] * 0.04 * s, my + SUN[1] * 0.04 * s, tx, ty); ctx.stroke(); }
+      const glow = 0.7 + 0.3 * Math.sin(t * 1.3 + ph);
+      if (!small) { ctx.fillStyle = `rgba(255,120,40,${0.2 * glow})`; ctx.beginPath(); ctx.arc(tx, ty, 0.22 * s, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = `rgba(255,${150 + 40 * glow | 0},70,${0.75 + 0.25 * glow})`; ctx.beginPath(); ctx.arc(tx, ty, 0.085 * s, 0, TAU); ctx.fill();
+    }
+    if (pass) { ctx.fillStyle = '#1b1310'; ctx.beginPath(); ctx.arc(x, y, 0.2 * s, 0, TAU); ctx.fill(); }
+  }
+  ctx.restore();
+}
+// A mite: a dark speck of an animal about half a map unit long. o: { t, seed, moving }
+export function drawMite(ctx, x, y, f, o = {}) {
+  const t = o.t || 0, seed = o.seed || 0;
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x - SUN[0] * 0.16, y - SUN[1] * 0.16, 0.3, 0.19, f, 0, TAU); ctx.fill();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(f);
+  ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 0.05; ctx.lineCap = 'round'; ctx.beginPath();
+  for (let i = 0; i < 3; i++) for (const sd of [-1, 1]) { const sw = o.moving ? Math.sin(t * 26 + seed + i * 2.1 + (sd > 0 ? Math.PI : 0)) * 0.1 : 0, lx = 0.16 - i * 0.15; ctx.moveTo(lx, sd * 0.1); ctx.lineTo(lx + 0.05 + sw, sd * 0.3); }
+  ctx.stroke();
+  ctx.fillStyle = '#2b1e19'; ctx.beginPath(); ctx.ellipse(-0.05, 0, 0.26, 0.15, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#5c4335'; ctx.beginPath(); ctx.ellipse(-0.06 + SUN[0] * 0.0, -0.04, 0.16, 0.06, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#1c1411'; ctx.beginPath(); ctx.arc(0.24, 0, 0.1, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,140,50,.9)'; ctx.beginPath(); ctx.arc(-0.14, 0, 0.045, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+// A vent in the ground breathing pale dust downwind. o: { t, seed }
+export function drawVent(ctx, x, y, o = {}) {
+  const t = o.t || 0, seed = o.seed || 0;
+  ctx.fillStyle = '#0b0706'; ctx.beginPath(); ctx.ellipse(x, y, 0.55, 0.4, 0.4, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(196,146,108,.8)'; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.ellipse(x, y, 0.6, 0.45, 0.4, 0.2, 2.4); ctx.stroke();
+  ctx.strokeStyle = 'rgba(20,12,10,.6)'; ctx.beginPath(); ctx.ellipse(x, y, 0.6, 0.45, 0.4, 3.4, 5.6); ctx.stroke();
+  const puff = 0.5 + 0.5 * Math.sin(t * 0.21 + seed);      // it breathes harder and softer
+  for (let i = 0; i < 6; i++) {
+    const k = frac(t * 0.22 + i / 6 + seed * 0.37), wob = Math.sin(k * 5 + i * 2 + seed) * 0.5 * k;
+    const a = 0.2 * (0.35 + 0.65 * puff) * (1 - k) * Math.min(1, k * 7);
+    ctx.fillStyle = `rgba(226,196,166,${a})`; ctx.beginPath(); ctx.arc(x + WIND[0] * k * 6 - WIND[1] * wob, y + WIND[1] * k * 6 + WIND[0] * wob, 0.35 + k * 1.7, 0, TAU); ctx.fill();
+  }
+}
+// Dust blowing low across the ground, over whatever part of the map is in view ([x0, y0, x1, y1]).
+export function drawDust(ctx, view, t) {
+  const C = 34; ctx.save(); ctx.lineCap = 'round';
+  for (let cy = Math.floor((view[1] - 30) / C); cy <= Math.floor(view[3] / C); cy++) for (let cx = Math.floor((view[0] - 40) / C); cx <= Math.floor(view[2] / C); cx++) for (let i = 0; i < 2; i++) {
+    const h = ih(cx, cy, 60 + i), per = 5 + 5 * ih(cx, cy, 62 + i), k = frac(t / per + h * 7), n = Math.floor(t / per + h * 7);
+    const x = (cx + ih(cx + n, cy, 64 + i)) * C + WIND[0] * k * 28, y = (cy + ih(cx, cy + n, 66 + i)) * C + WIND[1] * k * 28 + Math.sin(k * 6 + h * 9) * 0.8, a = Math.sin(Math.PI * k), L = 5 + 5 * h;
+    for (const [lw, al] of [[1.5, 0.035], [0.8, 0.05], [0.3, 0.07]]) { ctx.strokeStyle = `rgba(232,198,160,${al * a})`; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + WIND[0] * L * 0.5 - WIND[1] * 0.6, y + WIND[1] * L * 0.5 + WIND[0] * 0.6, x + WIND[0] * L, y + WIND[1] * L); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+// Cloud shadows drifting slowly over the land.
+let cloudPic = null;
+export function drawCloudShadows(ctx, view, t) {
+  if (!cloudPic) { cloudPic = document.createElement('canvas'); cloudPic.width = cloudPic.height = 128; const g = cloudPic.getContext('2d'), gr = g.createRadialGradient(64, 64, 6, 64, 64, 64); gr.addColorStop(0, 'rgba(8,4,6,1)'); gr.addColorStop(0.55, 'rgba(8,4,6,.6)'); gr.addColorStop(1, 'rgba(8,4,6,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+  const C = 105, dx = t * 1.7 * WIND[0], dy = t * 1.7 * WIND[1];
+  for (let cy = Math.floor((view[1] - dy - 70) / C); cy <= Math.floor((view[3] - dy + 70) / C); cy++) for (let cx = Math.floor((view[0] - dx - 70) / C); cx <= Math.floor((view[2] - dx + 70) / C); cx++) {
+    if (ih(cx, cy, 70) > 0.62) continue;
+    const r = 30 + 26 * ih(cx, cy, 71), x = (cx + ih(cx, cy, 72)) * C + dx, y = (cy + ih(cx, cy, 73)) * C + dy, sq = 0.6 + 0.3 * ih(cx, cy, 74);
+    ctx.globalAlpha = 0.17; ctx.drawImage(cloudPic, x - r, y - r * sq, r * 2, r * 2 * sq);
+    ctx.drawImage(cloudPic, x - r * 0.2, y - r * sq * 0.5, r * 1.5, r * 1.3 * sq);
+  }
+  ctx.globalAlpha = 1;
+}

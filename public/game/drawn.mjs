@@ -1,7 +1,7 @@
 // The battle in the drawn look. main.mjs calls these when Look is "drawn" (the switch on the start card).
 // Everything here only reads the game's state; nothing in the rules is touched. The art itself is in art.mjs.
 import { TYPES, TICK_HZ, groundLevel, maxShield } from './sim.mjs';
-import { KINDS, drawShadow, drawBody, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawShield, makeGround, muzzles } from './art.mjs';
+import { KINDS, drawShadow, drawBody, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawShield, makeGround, muzzles, drawGrowth, drawMite, drawVent, drawDust, drawCloudShadows } from './art.mjs';
 
 const TAU = Math.PI * 2, frac = v => v - Math.floor(v);
 const team = side => (side === 0 ? 'blue' : side === 1 ? 'orange' : 'grey');
@@ -20,6 +20,54 @@ export function ground(ctx, battle, MAP, env) {
     grounds.set(key, gr);
   }
   gr.draw(ctx, env.view, env.px);
+  ambient(ctx, battle, MAP, env, key);
+}
+
+// Background life: not part of the battle, never in the rules. Where each thing sits is worked out once per map from
+// the map itself, on open ground away from edges and stations; growth is thickest round the nest.
+const lives = new WeakMap();
+function hash(a, b, c) { let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function scatter(battle, MAP) {
+  const T = battle.terrain, rifts = battle.rifts || [], nest = battle.units.find(u => TYPES[u.type] && TYPES[u.type].structure);
+  const clear = (x, y) => {
+    if (x < 3 || y < 3 || x > MAP.w - 3 || y > MAP.h - 3) return false;
+    if (T) { const v = groundLevel(T, x, y); if (v !== 0 && v !== 1) return false; }
+    for (const f of rifts) { const dx = f.x2 - f.x1, dy = f.y2 - f.y1, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - f.x1) * dx + (y - f.y1) * dy) / l2)) : 0; if (Math.hypot(x - f.x1 - t * dx, y - f.y1 - t * dy) < f.r + 2) return false; }
+    for (const p of battle.posts) if (Math.hypot(x - p.x, y - p.y) < 10) return false;
+    return true;
+  };
+  const open = (x, y, r) => clear(x, y) && clear(x + r, y) && clear(x - r, y) && clear(x, y + r) && clear(x, y - r) && (!T || (groundLevel(T, x + r, y) === groundLevel(T, x, y) && groundLevel(T, x - r, y + r) === groundLevel(T, x, y)));
+  const out = [], C = 13;
+  for (let cy = 0; cy * C < MAP.h; cy++) for (let cx = 0; cx * C < MAP.w; cx++) {
+    const x = (cx + 0.15 + 0.7 * hash(cx, cy, 1)) * C, y = (cy + 0.15 + 0.7 * hash(cx, cy, 2)) * C, h = hash(cx, cy, 3), s = cx * 131 + cy * 17;
+    const near = nest ? Math.max(0, 1 - Math.hypot(x - nest.x, y - nest.y) / 75) : 0;
+    if (h < 0.2 + 0.65 * near) {      // a stand of growth: a few clumps close together
+      const n = 2 + Math.floor(hash(cx, cy, 4) * (3 + 4 * near));
+      for (let i = 0; i < n; i++) { const gx = x + (hash(s, i, 5) - 0.5) * 7, gy = y + (hash(s, i, 6) - 0.5) * 7; if (open(gx, gy, 2.2) && (!nest || Math.hypot(gx - nest.x, gy - nest.y) > 9)) out.push({ k: 'g', x: gx, y: gy, seed: s + i * 7, size: 1 + 1.3 * hash(s, i, 7) }); }
+    } else if (h < 0.36 + 0.65 * near) { if (open(x, y, 4.5)) out.push({ k: 'm', x, y, seed: s, n: 3 + Math.floor(hash(cx, cy, 8) * 4) }); }      // a little band of mites
+    else if (h > 0.955) { if (open(x, y, 2.5)) out.push({ k: 'v', x, y, seed: s }); }      // a vent
+  }
+  return out;
+}
+function ambient(ctx, battle, MAP, env, key) {
+  let all = lives.get(key);
+  if (!all) { all = scatter(battle, MAP); lives.set(key, all); }
+  const t = env.t;
+  for (const a of all) {
+    if (!inView(env, a.x, a.y)) continue;
+    if (a.k === 'v') drawVent(ctx, a.x, a.y, { t, seed: a.seed });
+    else if (a.k === 'g') drawGrowth(ctx, a.x, a.y, { t, seed: a.seed, size: a.size, px: env.px });
+    else if (env.px > 3.2) for (let j = 0; j < a.n; j++) {      // mites: stop and go, each on its own loop round the band's patch
+      const at = q => { const p = q * 0.33 + 0.55 * Math.sin(q * 0.6 + j * 3.1) + j * 1.9 + a.seed; return [a.x + 2.6 * (Math.sin(p + j) + 0.5 * Math.sin(p * 2.3 + a.seed)) / 1.5, a.y + 2.6 * (Math.cos(p * 0.8 + j * 2) + 0.5 * Math.sin(p * 1.9 + j)) / 1.5]; };
+      const p0 = at(t), p1 = at(t + 0.06), sp = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 0.06;
+      const far = at(t + 0.5);      // heading from a little way ahead, so it does not spin when it slows
+      drawMite(ctx, p0[0], p0[1], Math.atan2(far[1] - p0[1], far[0] - p0[0]), { t, seed: a.seed + j, moving: sp > 0.25 });
+    }
+  }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, MAP.w, MAP.h); ctx.clip();      // weather stops at the edge of the map
+  drawDust(ctx, env.view, t);
+  drawCloudShadows(ctx, env.view, t);
+  ctx.restore();
 }
 
 // A station's building. Returns false for a kind the art does not have, so the caller can fall back.
