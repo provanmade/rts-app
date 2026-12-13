@@ -100,3 +100,19 @@ test('same seed, same game on the mesa map', () => {
   };
   assert.equal(play(), play());
 });
+
+test('a mech left far behind, with cliffs in the way, finds its own way back to its battalion', () => {
+  const s = createGame({ seed: 5, map: 'mesa' });
+  for (const u of s.units) if (u.side === 1 && !TYPES[u.type].structure) { u.alive = false; for (const m of u.models) m.alive = false; }
+  const u = s.units.find(q => q.side === 0 && q.type === 'siege');
+  // the battalion stands on the mesa by the foundry; one of its mechs is still back at the landing site
+  const foundry = s.posts.find(p => p.kind === 'foundry'), home = s.posts.find(p => p.home);
+  const back = u.models[0], bx = home.x + 8, by = home.y - 10;
+  u.x = foundry.x; u.y = foundry.y + 6; u.px = u.x; u.py = u.y;
+  for (const m of u.models) { m.x = u.x; m.y = u.y; }
+  back.x = bx; back.y = by;
+  assert.equal(levelAt(s, u), 1, 'the battalion is on high ground');
+  for (let t = 0; t < 150 * TICK_HZ; t++) step(s, []);
+  const d = Math.hypot(back.x - u.x, back.y - u.y);
+  assert.ok(d < 8, `the mech rejoined (it is ${d.toFixed(1)} away)`);
+});

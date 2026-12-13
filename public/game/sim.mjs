@@ -28,6 +28,8 @@ export const STEP_OUT = 4;               // how far a mech will step out of form
 export const HELP_RADIUS = 32;          // an idle battalion notices a friend under attack this close to it
 export const HELP_LEASH = 30;           // and goes to help, but never after enemies further than this (plus its range) from where it was posted
 export const HELP_MEMORY = 2;           // seconds a friend counts as "under attack" after its last hit
+export const STRAGGLE = 4;              // a mech further than this from its place counts as left behind
+export const STRAGGLE_PACE = 2.4;       // and may move up to this × battalion speed, finding its own way round walls
 export const CATCH_UP = 1.4;            // mechs may move this × battalion speed to regain their place
 
 export const SIEGE_DPS = 9;             // per siege mech, on the mech it aims at
@@ -1158,8 +1160,15 @@ function moveModels(state) {
       }
       const dx = want.x - m.x, dy = want.y - m.y, d = Math.hypot(dx, dy);
       if (d > hold + 1e-9) {
-        const stepLen = Math.min(speedOf(state, u) * CATCH_UP * DT, d - hold);
-        m.x += dx / d * stepLen; m.y += dy / d * stepLen;
+        // A mech left well behind (shoved aside by another battalion, or caught the wrong side of a
+        // cliff or rift when the group turned a corner) hurries, and finds its own way round.
+        let gx = dx, gy = dy, gd = d, pace = CATCH_UP;
+        if (!T.swarm && !T.structure && T.speed && d > STRAGGLE) {      // also when the battalion has set up without it
+          pace = Math.min(STRAGGLE_PACE, CATCH_UP + (d - STRAGGLE) * 0.15);
+          if (walled(state)) { const w = waypoint(state, m, want); gx = w.x - m.x; gy = w.y - m.y; gd = Math.hypot(gx, gy) || 1; }
+        }
+        const stepLen = Math.min(speedOf(state, u) * pace * DT, d - hold, gd);
+        m.x += gx / gd * stepLen; m.y += gy / gd * stepLen;
         if (T.swarm && m.busy) m.f = Math.atan2(dy, dx);
       }
       // With nothing to aim at, an individual turns back to face the way its group faces.
