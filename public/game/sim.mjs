@@ -58,6 +58,7 @@ export const WORKS = {
   quarters: { name: 'Quarters', cost: 220, homeCost: 320, time: 30, room: 1, homeRoom: 2 },
   fort: { name: 'Fortify', cost: 260, homeCost: 260, time: 30, guns: { range: 26, dps: 40 }, homeGuns: { range: 32, dps: 70 } },
 };
+export const SIEGE_QUIET = 5;            // seconds with nothing in reach before siege mechs on an advance pack up and carry on
 export const BUILD_TIME = 12;           // seconds to build a battalion
 export const REFIT_RADIUS = 16;         // a battalion this close to any station its side holds can be refitted
 export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
@@ -360,19 +361,20 @@ MAPS.mesa = {
 };
 export const DEFAULT_MAP = 'rift';
 
-export function createGame({ seed = 1, map = DEFAULT_MAP } = {}) {
+export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true } = {}) {
   const M = MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
     seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
-    posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap,
+    posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap, siegeCarry,
   });
   state.mapName = MAPS[map] ? map : DEFAULT_MAP;
   return state;
 }
 
-export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], terrain = null, posts = [], supplies = 0, spawnCap = 0 } = {}) {
+export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], terrain = null, posts = [], supplies = 0, spawnCap = 0, siegeCarry = false } = {}) {
   const state = {
     tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
+    siegeCarry,   // siege mechs on an advance set up for a fight, then pack up and carry on (false: they stay where they set up)
     map: { w: map.w, h: map.h },
     sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, research: null, tech: { weapons: 0, shields: 0, engines: 0 } })),
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
@@ -1028,8 +1030,11 @@ function behave(state, u) {
     else if (u.order.kind === 'advance') {
       const contact = state.units.some(e => canTarget(state, u, e, true));
       if (u.type === 'siege') {
-        // Siege mechs set up as soon as something is in reach, and stay there.
-        if (contact) u.order = null; else dest = u.order;
+        // Siege mechs set up as soon as something is in reach. Then either they stay there for good, or
+        // (siegeCarry) they keep the order and move on once nothing has been in reach for SIEGE_QUIET seconds.
+        if (contact) { if (state.siegeCarry) u.contactTick = state.tick; else u.order = null; }
+        else if (state.siegeCarry && u.mode !== 'mobile' && state.tick - (u.contactTick ?? -1e9) < SIEGE_QUIET * TICK_HZ) { /* wait: more may be coming */ }
+        else dest = u.order;
       } else if (!contact) dest = u.order;       // otherwise stand and fight, then carry on
     } else {
       let t = state.units[u.order.target];

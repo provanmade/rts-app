@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBattle, createGame, step, fingerprint, modelDamage, maxShield, speedOf, aliveModels, battalions, refitCost,
-  whyNotBuild, whyNotResearch, whyNotRefit, whyNotWork, workCost, battalionLimit, postGuns, WORKS,
+  whyNotBuild, whyNotResearch, whyNotRefit, whyNotWork, workCost, battalionLimit, postGuns, WORKS, SIEGE_QUIET,
   TYPES, TICK_HZ, GAME_MAP, POST_KINDS, COST, TECH, RESEARCH_TIME, CAPTURE_TIME, BUILD_TIME, MAX_BATTALIONS, FEED_STEP, SPAWN_EVERY,
 } from '../public/game/sim.mjs';
 import { createSwarm } from '../public/game/swarm.mjs';
@@ -263,4 +263,24 @@ test('when a station is taken, everything built there is lost', () => {
   assert.equal(s.posts[1].owner, 1);
   assert.ok(!s.posts[1].quarters && !s.posts[1].fort && s.posts[1].work === null);
   assert.equal(battalionLimit(s, 0), MAX_BATTALIONS);
+});
+
+test('siege mechs on an advance set up for a fight, then carry on to where they were sent (or stay, with the old rule)', () => {
+  for (const carry of [true, false]) {
+    const s = quiet({ mine: [{ type: 'siege', x: 100, y: 290 }], foes: [{ type: 'grazer', x: 100, y: 215 }], posts: [{ kind: 'base', x: 20, y: 300, owner: 0 }] });
+    s.siegeCarry = carry;
+    const u = s.units.find(q => q.type === 'siege'), foe = s.units.find(q => q.type === 'grazer');
+    step(s, [{ side: 0, unit: u.id, kind: 'advance', x: 100, y: 120 }]);
+    let setUpAt = null;
+    for (let i = 0; i < 60 * TICK_HZ && foe.alive; i++) { step(s, []); if (u.mode === 'deployed' && setUpAt === null) setUpAt = u.y; }
+    assert.ok(setUpAt !== null && setUpAt > 240, 'set up when the creatures came into reach');
+    assert.ok(!foe.alive, 'and shelled them');
+    const diedAt = s.tick;
+    run(s, SIEGE_QUIET - 1);
+    assert.equal(u.mode, 'deployed', 'does not rush off');
+    run(s, 60);
+    if (carry) assert.ok(Math.hypot(u.x - 100, u.y - 120) < 3 && u.mode === 'deployed', `carried on and set up at the destination (at ${u.y.toFixed(0)})`);
+    else assert.ok(Math.abs(u.y - setUpAt) < 1, 'old rule: stays where it set up');
+    assert.ok(diedAt > 0);
+  }
 });

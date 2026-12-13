@@ -84,7 +84,7 @@ export function planner(side, { economy = true } = {}) {
 }
 
 export function playGame(seed, player, map) {
-  const s = createGame({ seed, map });
+  const s = createGame({ seed, map, siegeCarry: process.env.SIEGE_STAY ? false : true });
   const human = player(0), swarm = createSwarm(1);
   let killed = 0, worst = 0;
   while (s.winner === null) {

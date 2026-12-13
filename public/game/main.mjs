@@ -8,7 +8,7 @@ import { createSwarm } from './swarm.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'works test 2';
+const BUILD = 'works test 3';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -22,9 +22,11 @@ const scrollWords = () => (scrollMode === 'one'
 let look = 'drawn';
 try { const v = localStorage.getItem('rts.look'); if (v === 'blocks' || v === 'drawn') look = v; } catch {}
 // Fog of war: on unless switched off on the card; kept on the device.
+let siegeCarry = true;
+try { if (localStorage.getItem('rts.siege') === 'stay') siegeCarry = false; } catch {}
 let fog = true;
 try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; } catch {}
-const scrollButton = () => `<button id="fogOpt" class="opt">Fog of war: <b>${fog ? 'on' : 'off'}</b> · change</button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${fog ? 'on' : 'off'}</b> · change</button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
 // Which map to play; kept on the device like the scrolling choice.
 let mapName = DEFAULT_MAP;
 try { const v = localStorage.getItem('rts.map'); if (MAPS[v]) mapName = v; } catch {}
@@ -33,6 +35,7 @@ function wireCard(redraw) {
   $('go').onclick = newBattle;
   $('mapOpt').onclick = () => { const names = Object.keys(MAPS); mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
+  $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
   $('fogOpt').onclick = () => { fog = !fog; try { localStorage.setItem('rts.fog', fog ? 'on' : 'off'); } catch {} if (battle) look4(); redraw(); };
   $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
@@ -141,7 +144,7 @@ const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
 
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
-  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName });
+  battle = createGame({ seed: (Date.now() & 0x7fffffff) || 1, map: mapName, siegeCarry });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
