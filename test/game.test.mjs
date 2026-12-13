@@ -132,12 +132,17 @@ test('research needs a lab and makes every battalion better', () => {
   assert.match(whyNotResearch(s, 0, 'weapons'), /Fully/);
 });
 
-test('a refit at a station brings back lost mechs; elsewhere or under fire it is refused', () => {
+test('a refit at any held station brings back lost mechs; elsewhere or under fire it is refused', () => {
   const s = quiet({ mine: [{ type: 'line', x: 50, y: 262 }, { type: 'line', x: 150, y: 100 }], posts: [{ kind: 'base', x: 50, y: 250, owner: 0 }], supplies: 500 });
   for (const u of s.units.filter(x => x.side === 0)) { u.models[0].alive = false; u.models[0].hp = 0; u.models[1].hp = 40; u.hp = 440; }
   const [near, far] = s.units;
   assert.equal(refitCost(s, near), Math.round(COST.line * 0.6 * (160 / 600)));
-  assert.match(whyNotRefit(s, far), /landing site or a foundry/);
+  assert.match(whyNotRefit(s, far), /any station you hold/);
+  s.posts.push({ ...s.posts[0], id: s.posts.length, kind: 'pump', x: 150, y: 110, owner: 1, home: false });
+  assert.match(whyNotRefit(s, far), /any station you hold/, 'a station the creatures hold does not count');
+  s.posts[s.posts.length - 1].owner = 0;
+  assert.equal(whyNotRefit(s, far), '', 'an extractor you hold does');
+  s.posts.pop();
   near.lastHitTick = s.tick;
   assert.match(whyNotRefit(s, near), /under fire/);
   near.lastHitTick = -9999;

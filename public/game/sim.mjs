@@ -50,7 +50,7 @@ export const CAPTURE_TIME = 8;          // seconds alone on a station before it 
 export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
 export const MAX_BATTALIONS = 8;
 export const BUILD_TIME = 12;           // seconds to build a battalion
-export const REFIT_RADIUS = 16;         // a battalion this close to a station that builds can be refitted
+export const REFIT_RADIUS = 16;         // a battalion this close to any station its side holds can be refitted
 export const REFIT_QUIET = 4;           // seconds without being hit before a refit is allowed
 export const REFIT_PRICE = 0.6;         // refitting costs this share of a new battalion, in proportion to what is missing
 export const RESEARCH_TIME = 20;       // seconds a research takes; one at a time, and only while a lab is held
@@ -732,7 +732,7 @@ export function whyNotRefit(state, u) {
   if (!u || !u.alive || !COST[u.type]) return 'Cannot be refitted.';
   const cost = refitCost(state, u);
   if (!cost) return 'Nothing to repair.';
-  if (!state.posts.some(p => p.owner === u.side && POST_KINDS[p.kind].builds && Math.hypot(p.x - u.x, p.y - u.y) <= REFIT_RADIUS)) return 'Take them to your landing site or a foundry.';
+  if (!state.posts.some(p => p.owner === u.side && Math.hypot(p.x - u.x, p.y - u.y) <= REFIT_RADIUS)) return 'Take them to any station you hold.';
   if (state.tick - u.lastHitTick <= REFIT_QUIET * TICK_HZ) return 'Not while under fire.';
   if (state.sides[u.side].res < cost) return `Not enough supplies: needs ${cost}.`;
   return '';

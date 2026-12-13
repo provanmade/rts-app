@@ -6,7 +6,7 @@ import {
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 
-const BUILD = 'loose test 2';
+const BUILD = 'refit test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -39,9 +39,9 @@ const INFO = {
   nest: 'Keeps producing creatures. Destroy it to win. It cannot fight back.',
 };
 const POST_INFO = {
-  base: 'Builds new battalions, and refits damaged ones standing close by. Pays 1.5 a second. Its guns fire on creatures that come close, but a raid still needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
+  base: 'Builds new battalions. Pays 1.5 a second. Its guns fire on creatures that come close, but a raid still needs your help. If the creatures hold it for 45 seconds, the battle is lost.',
   pump: 'Pays 2 supplies a second to whoever holds it.',
-  foundry: 'A forward base: builds and refits battalions right here. Pays 0.5 a second.',
+  foundry: 'A forward base: builds battalions right here. Pays 0.5 a second.',
   lab: 'Lets you research upgrades for every battalion. Pays 0.5 a second.',
 };
 const NEUTRAL = '#8a8f98';
@@ -129,7 +129,7 @@ function showIntro() {
     <h1>Take the nest</h1>
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the creatures hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
     <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no creatures near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The creatures will come to take them back.</p>
-    <p><b>Supplies</b> build battalions and refit damaged ones at your landing site or a foundry. The lab researches upgrades.</p>
+    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades.</p>
     ${MAPS[mapName].terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
     <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().box}</p>
@@ -216,6 +216,10 @@ function postPanel(p) {
   return `<b>${K.name}</b> · yours<div class="info">${POST_INFO[p.kind]} The creatures will try to take it back.</div>`;
 }
 
+// Your battalions that are worth refitting (under 90%) and could be, right now, where they stand.
+const worthRefit = u => u.alive && u.side === HUMAN && !TYPES[u.type].structure && u.hp < 0.9 * TYPES[u.type].models * TYPES[u.type].hpPer && !whyNotRefit(battle, u);
+const refittable = () => battle.units.filter(worthRefit);
+
 function updateBottom() {
   if (!battle) { setBottom(''); return; }
   const ids = liveSel();
@@ -230,7 +234,13 @@ function updateBottom() {
     } else {
       const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
       const row = mine.map(q => btn('post', q.id, postName(q), POST_KINDS[q.kind].builds ? 'build' : 'research')).join('');
-      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div><div class="info">${scrollWords().hint}</div>`);
+      // Reminder: battalions that are hurt and standing at a station of yours can be refitted in one tap.
+      const fix = refittable();
+      const cost = fix.reduce((n, q) => n + refitCost(battle, q), 0);
+      const tail = fix.length
+        ? `<button data-act="refitall" class="wide buy"><b>Refit ${fix.length === 1 ? '1 battalion' : fix.length + ' battalions'}</b> at ${fix.length === 1 ? 'its station' : 'their stations'} · ${cost} supplies</button>`
+        : `<div class="info">${scrollWords().hint}</div>`;
+      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div>${tail}`);
     }
     return;
   }
@@ -281,6 +291,10 @@ function act(a, arg) {
       effects.push({ kind: 'march', x: battle.units[id].x, y: battle.units[id].y, t: performance.now() });
     }
     sel = []; march = false;
+  } else if (a === 'refitall') {
+    if (blocked()) return;
+    let left = battle.sides[HUMAN].res;
+    for (const q of refittable()) { const c = refitCost(battle, q); if (c <= left) { left -= c; outbox.push({ side: HUMAN, kind: 'refit', unit: q.id }); } }
   } else if (a === 'refit') {
     if (blocked()) return;
     for (const id of liveSel()) if (!whyNotRefit(battle, battle.units[id])) outbox.push({ side: HUMAN, kind: 'refit', unit: id });
@@ -643,6 +657,13 @@ function drawUnit(u, x, y, f, now) {
   ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.9);
   ctx.fillStyle = '#cfefff'; ctx.fillRect(bx, by, bw * shieldPct, 1);
   ctx.fillStyle = '#7ddc7d'; ctx.fillRect(bx, by + 1.3, bw * hpPct, 1);
+  // gold plus: hurt, at a station of yours, and a refit would go through
+  if (u.side === HUMAN && worthRefit(u)) {
+    const px = bx + bw + 2.4, py = by + 1.15, k = 1.5 + 0.2 * Math.sin(now / 260);
+    ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.beginPath(); ctx.arc(px, py, 2.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(px - k, py); ctx.lineTo(px + k, py); ctx.moveTo(px, py - k); ctx.lineTo(px, py + k); ctx.stroke();
+  }
 
   // siege set-up / pack-up progress
   if (u.type === 'siege' && (u.mode === 'deploying' || u.mode === 'undeploying')) {
