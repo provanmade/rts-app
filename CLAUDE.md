@@ -300,3 +300,14 @@
 - Ben: siege mechs should be on tracks (or wheels), no walking legs, but keep stabilising legs in siege mode.
 - Siege is now a tracked gun: two tracks with links that run as it drives, painted track guards, same turret and gun. Four stabilisers sit folded across the ends of the hull when travelling and swing out with spade feet and rams as `deploy` goes to 1. (The earlier walking-leg version is in git at d509a3b.)
 - Verified in a 375 x 812 browser by screenshot (travelling and set up), no console errors. `npm test` passes. Not seen on a real iPhone.
+
+### 2026-12-13 — art module 5 (battle effects)
+- Ben: art is good enough for now (he will iterate later); wants the pieces put together. Asked for wrecks, damage states, shots in flight, shield effects "and all that stuff".
+- Added to `public/game/art.mjs`, all drawn in map units on the game's canvas:
+  - **Damage:** pass `hurt` (0 to 1) in `o` to `drawBody`. Three levels (new, over a third, over two thirds) with burns, gashes and bullet pocks baked into the kept pictures; hurt mechs throw sparks and badly hurt ones trail smoke. Creatures get wounds.
+  - **Wrecks:** `drawWreck(ctx, kind, o)` (optional `age` in seconds makes a fresh mech wreck smoke): blackened body with pieces missing, a burn or stain under it, thrown bits.
+  - **Shots:** `drawTracer(ctx, x1, y1, x2, y2, o)` (looping rifle streak with a strike at the end), `drawShell(..., k)` (siege shell with its own shadow and smoke trail), `drawSpit(..., k)`, `drawBlast(ctx, x, y, k, o)`, `drawHit(ctx, x, y, k, { kind: 'spark' | 'splat' | 'gore' })`, `drawScorch`, `drawSmoke`.
+  - **Shields:** `drawShield(ctx, kind, o)` with `level`, `hit` (1 when struck, fading), `hitDir`, `wall` (line mechs' front wall), `broke` (0 to 1 as it collapses).
+  - **Marks:** `drawSelect` (ring under a battalion), `drawBars` (shield strip over a health bar with one pip per individual), `drawMarker('move' | 'attack', x, y, k)`.
+- The gallery has a "Battle effects" part showing all of it looping.
+- Verified in a 375 x 812 browser by screenshot, no console errors. `npm test` passes. Not seen on a real iPhone; nothing is in the game yet.

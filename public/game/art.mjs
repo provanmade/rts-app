@@ -626,7 +626,8 @@ function flashes(g, K, pose, o, simple) {
 const cache = new Map();
 const LIVE = 1.2;      // device pixels per design unit above which a unit is drawn live
 function sprite(kind, K, layer, dir, pose, kq, o) {
-  const key = `${kind}|${layer}|${dir}|${layer === 's' ? 0 : pose.frame}|${pose.moving ? 1 : 0}|${pose.d}|${kq.toFixed(3)}|${o.livery || ''}|${o.team || ''}|${layer === 's' || kq < 0.9 ? 0 : (o.seed || 0) % 3}`;
+  const hq = layer === 'b' ? o.hurtQ || 0 : 0;
+  const key = `${kind}|${layer}|${dir}|${layer === 's' ? 0 : pose.frame}|${pose.moving ? 1 : 0}|${pose.d}|${kq.toFixed(3)}|${o.livery || ''}|${o.team || ''}|${layer === 's' || (kq < 0.9 && !hq && layer !== 'w') ? 0 : (o.seed || 0) % 3}|${hq}`;
   let c = cache.get(key);
   if (c) return c;
   if (cache.size > 6000) cache.clear();
@@ -635,15 +636,24 @@ function sprite(kind, K, layer, dir, pose, kq, o) {
   const g = c.getContext('2d'), phi = K.fixed ? 0 : dir * TAU / ND + Math.PI / 2, S = local(SUN, phi);
   g.translate(N / 2, N / 2); g.scale(kq, kq); g.rotate(phi);
   if (layer === 's') { g.fillStyle = '#070606'; shadowShape(g, K.sil({ ...pose, moving: false, w: 0 }), S, SHADOW); }
-  else bodyShape(g, K, pose, S, kq < 0.35 ? 0 : kq < 0.9 ? 1 : 2, o);
+  else if (layer === 'w') {      // a wreck: the mark it left on the ground, bits thrown off, then the burnt and broken body
+    const c2 = document.createElement('canvas'); c2.width = c2.height = N;
+    const g2 = c2.getContext('2d'), sd = (o.seed || 0) % 3, r = rng(sd * 5 + 3), R = K.e * 0.6, mech = !!K.plates;
+    g2.translate(N / 2, N / 2); g2.scale(kq, kq); g2.rotate(phi);
+    bodyShape(g2, K, pose, S, kq < 0.35 ? 0 : kq < 0.9 ? 1 : 2, o); damage(g2, K, 2, sd, true);
+    const gr = g.createRadialGradient(0, 0, R * 0.2, 0, 0, R * 1.25); gr.addColorStop(0, mech ? 'rgba(8,6,5,.62)' : 'rgba(26,10,6,.6)'); gr.addColorStop(1, 'rgba(8,6,5,0)');
+    g.fillStyle = gr; g.fillRect(-K.e, -K.e, K.e * 2, K.e * 2);
+    for (let i = 0; i < 7; i++) { const a = r() * TAU, d = R * (0.75 + r() * 0.5), z = K.e * (0.025 + r() * 0.04); path(g, oval(Math.cos(a) * d, Math.sin(a) * d, z * (0.6 + r()), z, 5)); g.fillStyle = mech ? '#1d1f21' : r() < 0.5 ? '#2a1c16' : '#4b4036'; g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 0.5; g.stroke(); }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c2, 0, 0);
+  } else { bodyShape(g, K, pose, S, kq < 0.35 ? 0 : kq < 0.9 ? 1 : 2, o); if (hq) damage(g, K, hq, (o.seed || 0) % 3, false); }
   cache.set(key, c);
   return c;
 }
 export function spriteCount() { return cache.size; }
 
 function plan(kind, o) {
-  const K = KINDS[kind], k = (o.px || 4) * K.u, live = k > LIVE;
-  return { K, k, live, pose: poseOf(K, o, !live), kq: Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir: K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND };
+  const K = KINDS[kind], k = (o.px || 4) * K.u, hq = o.hurt > 0.66 ? 2 : o.hurt > 0.33 ? 1 : 0, live = k > LIVE && !hq;
+  return { K, k, live, hq, pose: poseOf(K, o, !live), kq: Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir: K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND };
 }
 function stamp(ctx, c, K, o) { const h = c.e * K.u; ctx.drawImage(c, o.x - h, o.y - h, h * 2, h * 2); }
 function enter(ctx, K, o) { const phi = K.fixed ? 0 : o.f + Math.PI / 2; ctx.save(); ctx.translate(o.x, o.y); ctx.scale(K.u, K.u); ctx.rotate(phi); return local(SUN, phi); }
@@ -656,12 +666,215 @@ export function drawShadow(ctx, kind, o) {
   ctx.globalAlpha = a;
 }
 export function drawBody(ctx, kind, o) {
-  const { K, k, live, pose, kq, dir } = plan(kind, o);
+  const { K, k, live, hq, pose, kq, dir } = plan(kind, o);
   if (live) { const S = enter(ctx, K, o); bodyShape(ctx, K, pose, S, 2, o); flashes(ctx, K, pose, o, false); ctx.restore(); return; }
-  stamp(ctx, sprite(kind, K, 'b', dir, pose, kq, o), K, o);
+  stamp(ctx, sprite(kind, K, 'b', dir, pose, kq, hq ? { ...o, hurtQ: hq } : o), K, o);
   if (o.firing && !K.noFlash && pose.kLive.some(v => v > 0.05)) { enter(ctx, K, o); flashes(ctx, K, pose, o, k < 0.5); ctx.restore(); }
+  if (hq && K.plates && !K.fixed) {      // a hurt mech throws sparks; a badly hurt one trails smoke
+    const c = (o.t || 0) * 1.7 + (o.seed || 0) * 0.37, r = rng(Math.floor(c) + 11), z = K.e * K.u;
+    if (frac(c) < 0.14) drawHit(ctx, o.x + (r() - 0.5) * z * 0.6, o.y + (r() - 0.5) * z * 0.6, frac(c) / 0.14, { seed: Math.floor(c), size: 0.6 });
+    if (hq === 2) drawSmoke(ctx, o.x, o.y, { t: o.t, seed: o.seed, size: z * 0.3, fade: 0.8 });
+  }
+}
+// What is left where an individual fell. `o` as for drawBody; `age` in seconds (optional) makes a fresh mech wreck smoke.
+export function drawWreck(ctx, kind, o) {
+  const K = KINDS[kind], k = (o.px || 4) * K.u, kq = Math.pow(1.3, Math.ceil(Math.log(k) / Math.log(1.3))), dir = K.fixed ? 0 : ((Math.round(o.f / (TAU / ND)) % ND) + ND) % ND;
+  stamp(ctx, sprite(kind, K, 'w', dir, poseOf(K, { ...o, t: 0, seed: 0, moving: false, firing: false }, true), kq, o), K, o);
+  if (K.plates && o.age != null && o.age < 12) drawSmoke(ctx, o.x, o.y, { t: o.t, seed: o.seed, size: K.e * K.u * 0.4, fade: 1 - o.age / 12 });
 }
 export function drawUnit(ctx, kind, o) { drawShadow(ctx, kind, o); drawBody(ctx, kind, o); }
+
+// ---------- battle effects ----------
+// Everything here is drawn straight onto the game's canvas in map units, after the bodies
+// (selection rings and scorch marks go before them). Progress values `k` run from 0 to 1.
+const glowing = (ctx, fn) => { const c = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'lighter'; fn(); ctx.globalCompositeOperation = c; };
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`; };
+const unit = v => Math.max(0, Math.min(1, v || 0));
+const disc = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0.01, r), 0, TAU); };
+const seg = (ctx, x1, y1, x2, y2) => { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+
+// Burns, gashes and bullet pocks painted onto a body picture (mechs), or wounds (creatures). For a wreck
+// the whole body is also blackened and pieces are bitten out of its outline.
+function damage(g, K, q, seed, wreck) {
+  const r = rng(seed * 13 + q * 7 + (wreck ? 99 : 0) + 1), R = K.e * 0.5, mech = !!K.plates;
+  g.save(); g.globalCompositeOperation = 'source-atop'; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (wreck) { g.fillStyle = mech ? 'rgba(14,12,11,.6)' : 'rgba(18,10,8,.6)'; g.fillRect(-K.e, -K.e, K.e * 2, K.e * 2); }
+  for (let i = 0; i < (wreck ? 5 : q * 2); i++) {
+    const a = r() * TAU, d = r() * R * 0.8, x = Math.cos(a) * d, y = Math.sin(a) * d, z = R * (0.25 + r() * 0.3), gr = g.createRadialGradient(x, y, 0, x, y, z);
+    gr.addColorStop(0, mech ? 'rgba(6,5,5,.82)' : 'rgba(34,8,4,.82)'); gr.addColorStop(1, 'rgba(6,5,5,0)'); g.fillStyle = gr; g.fillRect(x - z, y - z, z * 2, z * 2);
+  }
+  for (let i = 0; i < (wreck ? 4 : q * 2); i++) {
+    const a = r() * TAU, d = r() * R * 0.7, b = r() * TAU, l = R * (0.2 + r() * 0.3), pts = [];
+    for (let j = 0; j < 4; j++) pts.push([Math.cos(a) * d + Math.cos(b) * l * (j / 3 - 0.5) + (r() - 0.5) * l * 0.3, Math.sin(a) * d + Math.sin(b) * l * (j / 3 - 0.5) + (r() - 0.5) * l * 0.3]);
+    const run = (ox, w, c) => { g.beginPath(); pts.forEach((q2, j) => (j ? g.lineTo(q2[0] + ox, q2[1] + ox) : g.moveTo(q2[0] + ox, q2[1] + ox))); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
+    run(-0.5, 0.5, mech ? 'rgba(205,210,215,.6)' : 'rgba(255,150,70,.55)'); run(0, 1.2 + r(), mech ? '#09090a' : '#1d0704');
+  }
+  if (mech) for (let i = 0; i < q * 5; i++) { const a = r() * TAU, d = r() * R * 0.85, x = Math.cos(a) * d, y = Math.sin(a) * d; disc(g, x - 0.3, y - 0.3, 1.1); g.fillStyle = 'rgba(210,214,218,.5)'; g.fill(); disc(g, x, y, 0.9); g.fillStyle = '#070708'; g.fill(); }
+  if (wreck) {
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+    for (let i = 0; i < 4; i++) { const a = r() * TAU, d = R * (0.8 + r() * 0.3), z = R * (0.22 + r() * 0.2), pts = []; for (let j = 0; j < 7; j++) { const b = j * TAU / 7, zz = z * (0.6 + r() * 0.6); pts.push([Math.cos(a) * d + Math.cos(b) * zz, Math.sin(a) * d + Math.sin(b) * zz]); } path(g, pts); g.fill(); }
+  }
+  g.restore();
+}
+
+// Smoke drifting off something burning. o: { t, seed, size (map units), fade 0..1 }
+export function drawSmoke(ctx, x, y, o = {}) {
+  const t = o.t || 0, z = o.size || 1, f = o.fade == null ? 1 : o.fade;
+  for (let i = 0; i < 4; i++) {
+    const ph = frac(t * 0.4 + i / 4 + (o.seed || 0) * 0.13), a = f * 0.42 * (1 - ph) * Math.min(1, ph * 6);
+    disc(ctx, x + (0.8 + 0.3 * Math.sin(i * 2.1)) * ph * z * 3.2, y - (0.5 + 0.2 * Math.cos(i * 1.7)) * ph * z * 3.2, z * (0.45 + 1.3 * ph));
+    ctx.fillStyle = `rgba(${28 + ph * 30},${26 + ph * 28},${25 + ph * 26},${a})`; ctx.fill();
+  }
+}
+
+// A small strike. o: { kind: 'spark' (a round hitting plate or shell) | 'splat' (spit landing) | 'gore' (a creature bursting), team, seed, size }
+export function drawHit(ctx, x, y, k, o = {}) {
+  const r = rng((o.seed || 0) * 3 + 5), z = o.size || 1, kind = o.kind || 'spark', T = TEAMS[o.team] || TEAMS.orange, e = 1 - (1 - k) * (1 - k);
+  if (kind === 'gore') {
+    for (let i = 0; i < 9; i++) { const a = r() * TAU, d = z * (0.4 + r() * 2) * e; disc(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, z * (0.18 + r() * 0.3) * (1 - k * 0.7)); ctx.fillStyle = r() < 0.7 ? `rgba(46,16,8,${1 - k})` : rgba(T.paint, 1 - k); ctx.fill(); }
+    return;
+  }
+  glowing(ctx, () => {
+    ctx.lineCap = 'round';
+    if (kind === 'splat') {
+      disc(ctx, x, y, z * 0.75 * (1 - k * 0.5)); ctx.fillStyle = rgba(T.glow, 0.8 * (1 - k)); ctx.fill();
+      disc(ctx, x, y, z * (0.4 + 1.5 * e)); ctx.strokeStyle = rgba(T.light, 0.7 * (1 - k)); ctx.lineWidth = z * 0.22 * (1 - k) + 0.05; ctx.stroke();
+      for (let i = 0; i < 6; i++) { const a = r() * TAU, d = z * (0.5 + r() * 1.6) * e; disc(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, z * 0.16); ctx.fillStyle = rgba(T.glow, 1 - k); ctx.fill(); }
+      return;
+    }
+    disc(ctx, x, y, z * (0.2 + 0.45 * (1 - k))); ctx.fillStyle = `rgba(255,246,220,${1 - k})`; ctx.fill();
+    ctx.strokeStyle = `rgba(255,214,140,${1 - k})`; ctx.lineWidth = z * 0.16;
+    for (let i = 0; i < 5; i++) { const a = r() * TAU, r0 = z * (0.3 + k * (0.7 + r() * 0.8)), r1 = r0 + z * 0.7 * (1 - k); seg(ctx, x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1); }
+  });
+}
+
+// Rifle fire from (x1, y1) to (x2, y2): a streak that flies the line again and again, with a strike at the far end.
+// o: { t, seed, team, rate (rounds a second, default 5), hit (false for no strike) }
+export function drawTracer(ctx, x1, y1, x2, y2, o = {}) {
+  const T = TEAMS[o.team] || TEAMS.blue, dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D;
+  const c = (o.t || 0) * (o.rate || 5) + (o.seed || 0) * 0.37, ph = frac(c), FLY = 0.65;
+  if (ph >= FLY) { if (o.hit !== false) { const r = rng(Math.floor(c) + 3); drawHit(ctx, x2 + (r() - 0.5) * 1.2, y2 + (r() - 0.5) * 1.2, (ph - FLY) / (1 - FLY), { seed: Math.floor(c), size: 0.8 }); } return; }
+  glowing(ctx, () => {
+    const h = ph / FLY * D, l = Math.min(D * 0.35, 3.4), a = Math.max(0, h - l), b = Math.max(0, h - l * 0.55);
+    ctx.lineCap = 'round'; ctx.strokeStyle = rgba(T.glow, 0.6); ctx.lineWidth = 0.5; seg(ctx, x1 + ux * a, y1 + uy * a, x1 + ux * h, y1 + uy * h);
+    ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 0.2; seg(ctx, x1 + ux * b, y1 + uy * b, x1 + ux * h, y1 + uy * h);
+  });
+}
+
+// A siege shell on its way, k from 0 (leaving the barrel) to 1 (landing). It climbs and falls, so its shadow parts from it mid-flight.
+export function drawShell(ctx, x1, y1, x2, y2, k, o = {}) {
+  const dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, x = x1 + dx * k, y = y1 + dy * k, h = Math.sin(Math.PI * k) * D * 0.16, ang = Math.atan2(dy, dx);
+  for (let i = 1; i < 8; i++) { const kk = k - i * 0.03; if (kk < 0) break; disc(ctx, x1 + dx * kk, y1 + dy * kk, 0.22 + i * 0.07); ctx.fillStyle = `rgba(70,64,60,${0.32 * (1 - i / 8)})`; ctx.fill(); }
+  ctx.save(); ctx.translate(x - SUN[0] * h * 0.5, y - SUN[1] * h * 0.5); ctx.rotate(ang); ctx.fillStyle = 'rgba(7,6,6,.4)'; ctx.beginPath(); ctx.ellipse(0, 0, 0.6, 0.28, 0, 0, TAU); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(1 + h * 0.07, 1 + h * 0.07);
+  ctx.fillStyle = '#26282b'; ctx.beginPath(); ctx.ellipse(0, 0, 0.75, 0.28, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#9499a0'; ctx.beginPath(); ctx.ellipse(0.32, -0.05, 0.3, 0.13, 0, 0, TAU); ctx.fill();
+  glowing(ctx, () => { disc(ctx, -0.75, 0, 0.34); ctx.fillStyle = 'rgba(255,170,80,.9)'; ctx.fill(); });
+  ctx.restore();
+}
+
+// A tender's spit in the air, k from 0 to 1. o: { team, t }
+export function drawSpit(ctx, x1, y1, x2, y2, k, o = {}) {
+  const T = TEAMS[o.team] || TEAMS.orange, dx = x2 - x1, dy = y2 - y1, D = Math.hypot(dx, dy) || 1, h = Math.sin(Math.PI * k) * D * 0.1;
+  const at = kk => [x1 + dx * kk, y1 + dy * kk], [x, y] = at(k), z = 0.5 + h * 0.04;
+  disc(ctx, x - SUN[0] * h * 0.5, y - SUN[1] * h * 0.5, 0.4); ctx.fillStyle = 'rgba(7,6,6,.35)'; ctx.fill();
+  glowing(ctx, () => {
+    for (let i = 1; i < 5; i++) { const kk = k - i * 0.035; if (kk < 0) break; const [a, b] = at(kk); disc(ctx, a + Math.sin(i * 2.3 + k * 20) * 0.2, b + Math.cos(i * 1.9 + k * 20) * 0.2, 0.26 - i * 0.04); ctx.fillStyle = rgba(T.glow, 0.7 - i * 0.13); ctx.fill(); }
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, z * 1.6); gr.addColorStop(0, rgba(T.light, 1)); gr.addColorStop(0.35, rgba(T.glow, 0.9)); gr.addColorStop(1, rgba(T.glow, 0));
+    disc(ctx, x, y, z * 1.6); ctx.fillStyle = gr; ctx.fill();
+  });
+}
+
+// A shell landing, or anything blowing up: flash, fireball, dust ring, smoke and flung debris. o: { r (map units, default 4.5), seed }
+export function drawBlast(ctx, x, y, k, o = {}) {
+  const r = o.r || 4.5, R = rng((o.seed || 0) * 7 + 1), e = 1 - (1 - k) * (1 - k);
+  disc(ctx, x, y, r * (0.4 + 0.9 * e)); ctx.strokeStyle = `rgba(176,126,96,${0.45 * (1 - k)})`; ctx.lineWidth = r * 0.2 * (1 - k) + 0.1; ctx.stroke();
+  for (let i = 0; i < 6; i++) { const a = R() * TAU, d = r * 0.55 * R() * e, z = r * (0.25 + 0.35 * k) * (0.6 + R() * 0.6); disc(ctx, x + Math.cos(a) * d + k * r * 0.3, y + Math.sin(a) * d - k * r * 0.2, z); ctx.fillStyle = `rgba(24,21,20,${0.5 * Math.min(1, k * 4) * (1 - k)})`; ctx.fill(); }
+  glowing(ctx, () => {
+    if (k < 0.6) { const kk = k / 0.6, z = r * (0.35 + 0.65 * e), gr = ctx.createRadialGradient(x, y, 0, x, y, z); gr.addColorStop(0, `rgba(255,250,225,${1 - kk})`); gr.addColorStop(0.4, `rgba(255,190,90,${0.9 * (1 - kk)})`); gr.addColorStop(0.8, `rgba(220,80,20,${0.5 * (1 - kk)})`); gr.addColorStop(1, 'rgba(220,80,20,0)'); disc(ctx, x, y, z); ctx.fillStyle = gr; ctx.fill(); }
+    if (k < 0.12) { disc(ctx, x, y, r * 1.3); ctx.fillStyle = `rgba(255,244,220,${0.8 * (1 - k / 0.12)})`; ctx.fill(); }
+  });
+  for (let i = 0; i < 9; i++) { const a = R() * TAU, d = r * (0.8 + R() * 0.9) * e, z = 0.14 + R() * 0.16; ctx.fillStyle = `rgba(20,18,17,${1 - k})`; ctx.fillRect(x + Math.cos(a) * d - z, y + Math.sin(a) * d - z, z * 2, z * 2); }
+}
+
+// The burn a blast leaves on the ground. Draw it before the units, or once onto the ground picture.
+export function drawScorch(ctx, x, y, r, o = {}) {
+  const R = rng((o.seed || 0) * 11 + 2), gr = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
+  gr.addColorStop(0, 'rgba(10,7,6,.6)'); gr.addColorStop(0.6, 'rgba(14,9,7,.32)'); gr.addColorStop(1, 'rgba(14,9,7,0)'); disc(ctx, x, y, r); ctx.fillStyle = gr; ctx.fill();
+  ctx.strokeStyle = 'rgba(10,7,6,.22)'; ctx.lineCap = 'round';
+  for (let i = 0; i < 10; i++) { const a = R() * TAU, r0 = r * (0.3 + R() * 0.3), r1 = r * (0.8 + R() * 0.5); ctx.lineWidth = r * (0.03 + R() * 0.06); seg(ctx, x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1); }
+}
+
+// A mech's shield. Draw after the bodies.
+// o: { x, y, f, px, t, team, level (0..1, how much is left), hit (1 the moment it is struck, fading to 0),
+//      hitDir (which way the blow came from, radians on the map; default the front), wall (true for line mechs:
+//      the heavy shield wall across the front), broke (0..1 while a collapsing shield flies apart) }
+const SHIELD_R = { line: 2.6, siege: 3.3, flanker: 2.2 };
+export function drawShield(ctx, kind, o) {
+  const T = TEAMS[o.team] || TEAMS.blue, R = o.r || SHIELD_R[kind] || 2.5, lv = unit(o.level == null ? 1 : o.level), hit = unit(o.hit), t = o.t || 0, { x, y } = o, fine = (o.px || 4) * R > 14;
+  glowing(ctx, () => {
+    ctx.lineCap = 'butt';
+    if (lv > 0.02) {
+      disc(ctx, x, y, R); ctx.strokeStyle = rgba(T.light, 0.04 + 0.1 * lv + 0.4 * hit); ctx.lineWidth = 0.11 + 0.1 * hit; ctx.stroke();
+      if (fine) { const gr = ctx.createRadialGradient(x, y, R * 0.55, x, y, R); gr.addColorStop(0, rgba(T.glow, 0)); gr.addColorStop(1, rgba(T.glow, 0.05 * lv + 0.14 * hit)); disc(ctx, x, y, R); ctx.fillStyle = gr; ctx.fill(); }
+    }
+    if (o.wall) {
+      const up = lv > 0.02, n = 5, span = 1.9, a0 = o.f - span / 2;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + i * span / n + 0.035, b = a0 + (i + 1) * span / n - 0.035;
+        ctx.strokeStyle = rgba(T.glow, up ? 0.45 + 0.3 * lv + 0.2 * hit : frac(t * 7 + i * 0.37 + (o.seed || 0) * 0.2) < 0.25 ? 0.4 : 0.12); ctx.lineWidth = 0.42; ctx.beginPath(); ctx.arc(x, y, R * 0.9, a, b); ctx.stroke();
+        if (fine && up) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 0.09; ctx.beginPath(); ctx.arc(x, y, R * 0.9 + 0.13, a, b); ctx.stroke(); }
+      }
+    }
+    if (hit > 0.02 && lv > 0.02) {
+      const d = o.hitDir == null ? o.f : o.hitDir, hx = x + Math.cos(d) * R, hy = y + Math.sin(d) * R, w = 0.5 + 0.5 * (1 - hit);
+      ctx.strokeStyle = `rgba(255,255,255,${hit})`; ctx.lineWidth = 0.2 + 0.3 * hit; ctx.beginPath(); ctx.arc(x, y, R, d - w, d + w); ctx.stroke();
+      const gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, R * 0.9); gr.addColorStop(0, rgba(T.light, 0.85 * hit)); gr.addColorStop(1, rgba(T.light, 0)); disc(ctx, hx, hy, R * 0.9); ctx.fillStyle = gr; ctx.fill();
+      disc(ctx, hx, hy, R * 0.9 * (1 - hit) + 0.2); ctx.strokeStyle = rgba(T.light, 0.5 * hit); ctx.lineWidth = 0.1; ctx.stroke();
+    }
+    if (o.broke != null && o.broke >= 0 && o.broke < 1) {
+      const b = o.broke, e = 1 - (1 - b) * (1 - b); ctx.strokeStyle = rgba(T.light, 1 - b); ctx.lineWidth = 0.2;
+      for (let i = 0; i < 9; i++) { const a = i * TAU / 9 + 0.3; ctx.beginPath(); ctx.arc(x + Math.cos(a) * R * 0.7 * e, y + Math.sin(a) * R * 0.7 * e, R, a - 0.2, a + 0.2); ctx.stroke(); }
+    }
+  });
+}
+
+// The ring under a selected battalion. Draw before the units. o: { t, team }
+export function drawSelect(ctx, x, y, r, o = {}) {
+  const T = TEAMS[o.team] || TEAMS.blue, t = o.t || 0, turn = t * 0.25;
+  disc(ctx, x, y, r); ctx.strokeStyle = 'rgba(6,8,10,.45)'; ctx.lineWidth = 0.6; ctx.stroke();
+  ctx.strokeStyle = rgba(T.light, 0.28); ctx.lineWidth = 0.14; ctx.stroke();
+  ctx.lineCap = 'butt'; ctx.strokeStyle = rgba(T.light, 0.95); ctx.lineWidth = 0.34;
+  for (let i = 0; i < 4; i++) { const a = turn + i * Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, r, a - 0.42, a + 0.42); ctx.stroke(); for (const s of [-0.42, 0.42]) seg(ctx, x + Math.cos(a + s) * (r - 0.55), y + Math.sin(a + s) * (r - 0.55), x + Math.cos(a + s) * (r + 0.17), y + Math.sin(a + s) * (r + 0.17)); }
+}
+
+// Strength bars over a battalion: a thin shield strip above a health bar cut into one pip per individual.
+// (x, y) is the top centre. o: { w (map units, default 6), hp 0..1, shield 0..1 or null for none, pips, team }
+export function drawBars(ctx, x, y, o = {}) {
+  const T = TEAMS[o.team] || TEAMS.blue, w = o.w || 6, hp = unit(o.hp), sh = o.shield == null ? null : unit(o.shield), n = o.pips || 1, x0 = x - w / 2, hs = sh == null ? 0 : 0.36, hh = 0.6;
+  ctx.fillStyle = 'rgba(6,8,10,.82)'; ctx.fillRect(x0 - 0.16, y - 0.16, w + 0.32, hs + hh + 0.32 + (hs ? 0.12 : 0));
+  if (hs) { ctx.fillStyle = rgba(T.glow, 0.22); ctx.fillRect(x0, y, w, hs); ctx.fillStyle = T.light; ctx.fillRect(x0, y, w * sh, hs); }
+  const y1 = y + hs + (hs ? 0.12 : 0);
+  ctx.fillStyle = 'rgba(120,126,132,.25)'; ctx.fillRect(x0, y1, w, hh);
+  ctx.fillStyle = hp > 0.5 ? '#e6dfcc' : hp > 0.25 ? '#e2a13c' : '#d2492f'; ctx.fillRect(x0, y1, w * hp, hh);
+  ctx.fillStyle = 'rgba(6,8,10,.9)'; for (let i = 1; i < n; i++) ctx.fillRect(x0 + (w * i) / n - 0.06, y1, 0.12, hh);
+}
+
+// The mark where an order was given, k from 0 to 1. kind: 'move' (chevrons closing on the spot) or 'attack' (a closing crosshair).
+export function drawMarker(ctx, kind, x, y, k, o = {}) {
+  const e = 1 - (1 - k) * (1 - k), a = 1 - k * k, atk = kind === 'attack', col = atk ? `rgba(255,170,80,${a})` : `rgba(190,232,255,${a})`, r = (atk ? 5 : 4) * (1 - 0.55 * e);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [c, w] of [[`rgba(6,8,10,${0.6 * a})`, 0.75], [col, 0.34]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    for (let i = 0; i < 4; i++) {
+      const b = i * Math.PI / 2 + (atk ? 0 : Math.PI / 4), cx = x + Math.cos(b) * r, cy = y + Math.sin(b) * r;
+      if (atk) seg(ctx, cx, cy, x + Math.cos(b) * (r + 1.8), y + Math.sin(b) * (r + 1.8));
+      else { ctx.beginPath(); ctx.moveTo(cx + Math.cos(b + 2.2) * 1.3, cy + Math.sin(b + 2.2) * 1.3); ctx.lineTo(cx, cy); ctx.lineTo(cx + Math.cos(b - 2.2) * 1.3, cy + Math.sin(b - 2.2) * 1.3); ctx.stroke(); }
+    }
+    if (atk) { disc(ctx, x, y, r); ctx.stroke(); }
+    disc(ctx, x, y, 0.3); ctx.fillStyle = c; ctx.fill();
+  }
+}
 
 // ---------- ground ----------
 // paintGround makes one picture of a piece of map, lit from the top left like everything else:

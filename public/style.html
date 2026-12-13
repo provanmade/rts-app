@@ -40,13 +40,20 @@
 <section><h2>Broken mesa: plateau, ramps, a chasm</h2><canvas id="g-mesa"></canvas></section>
 <section><h2>Rift country: rifts</h2><canvas id="g-rift"></canvas></section>
 
+<h1 style="margin-top:30px">Battle effects</h1>
+<p>What happens around the units in a fight. All of it loops here so you can watch it.</p>
+<section><h2>Damage and wrecks</h2><p>Left to right: new, hurt, badly hurt (mechs spark and smoke), and what is left when it falls.</p><canvas id="fx-damage"></canvas></section>
+<section><h2>Shots in flight</h2><p>Line mechs fire streaks that strike sparks. Siege shells climb, fall and burst, leaving a burn. Tenders lob glowing spit.</p><canvas id="fx-shots"></canvas></section>
+<section><h2>Shields</h2><p>Every mech has a faint shield that flares where it is struck and flies apart when it gives out. Line mechs also carry the heavy wall across the front.</p><canvas id="fx-shield"></canvas></section>
+<section><h2>Selection, strength and orders</h2><p>The ring under a selected battalion, the shield and health bars (one pip per individual), and the marks for a move order and an attack order.</p><canvas id="fx-select"></canvas></section>
+
 <section><h2>All together</h2><p>About 200 individuals at the usual battle zoom, to check that sides and types can be told apart, and that the phone keeps up.</p><canvas id="scene"></canvas><div class="cap" id="perf"></div></section>
 
 <script type="module">
 // The gallery for public/game/art.mjs. The game does not use the art yet.
 // Earlier studies (three looks, colour schemes, drawing styles, the hybrid) are in git history up to d03042b.
 import { TYPES, MAPS, POST_KINDS, groundLevel } from './game/sim.mjs';
-import { drawShadow, drawBody, groundTile, paintGround, LIVERIES, spriteCount, rng } from './game/art.mjs';
+import { drawShadow, drawBody, groundTile, paintGround, LIVERIES, spriteCount, rng, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawScorch, drawShield, drawSelect, drawBars, drawMarker } from './game/art.mjs';
 
 const UNITS = [
   ['line', 'Line mechs', 'Six to a battalion. The wall: twin gun pods, heavy leg guards.', 42, 'blue'],
@@ -125,6 +132,72 @@ function drawPieces(t) {
   }
 }
 
+// ---- battle effects ----
+function inMap(g, cx, cy, m, fn) { g.save(); g.setTransform(dpr * m, 0, 0, dpr * m, dpr * cx, dpr * cy); fn(m * dpr); g.restore(); }
+function label(g, text, x, y) { g.fillStyle = 'rgba(223,230,238,.85)'; g.font = '600 11px -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(text, x, y); g.textAlign = 'start'; }
+const fr = v => v - Math.floor(v);
+function drawFx(t) {
+  { // damage and wrecks
+    const [g, w, h] = fit(document.getElementById('fx-damage'), 440);
+    ground(g, w, h, 0, 1.6);
+    ['New', 'Hurt', 'Badly hurt', 'Wreck'].forEach((s, i) => label(g, s, w * (0.14 + i * 0.24), 16));
+    for (const [kind, zoom, y, team] of [['line', 13, 72, 'blue'], ['siege', 10.5, 172, 'blue'], ['hauler', 8.5, 282, 'orange'], ['grazer', 15, 390, 'orange']]) for (let i = 0; i < 4; i++)
+      inMap(g, w * (0.14 + i * 0.24), y, zoom, px => {
+        const o = { x: 0, y: 0, f: UP, t, seed: i + 1, team, livery, px, moving: false, hurt: [0, 0.5, 0.9, 1][i] };
+        if (i < 3) { drawShadow(g, kind, o); drawBody(g, kind, o); } else drawWreck(g, kind, { ...o, age: t % 16 });
+      });
+  }
+  { // shots in flight
+    const [g, w, h] = fit(document.getElementById('fx-shots'), 340), m = w / 50;
+    ground(g, w, h, 0, 1.2);
+    const lines = pack('line', 11, 37, UP, { t, livery, team: 'blue', seed: 1, firing: true }), graz = pack('grazer', 11, 11, DOWN, { t, team: 'orange', seed: 4, moving: true });
+    const siege = pack('siege', 39, 38, UP, { t, livery, team: 'blue', seed: 2, firing: true, deploy: 1 }), haul = pack('hauler', 38, 9, DOWN, { t, team: 'orange', seed: 6, hurt: 0.5 });
+    const tend = pack('tender', 25, 6, DOWN, { t, team: 'orange', seed: 8, firing: true }), flank = pack('flanker', 25, 26, UP, { t, livery, team: 'blue', seed: 9, hurt: 0.4 });
+    inMap(g, 0, 0, m, px => {
+      const all = [...lines, ...graz, ...siege, ...haul, ...tend, ...flank];
+      for (const [, o] of haul) drawScorch(g, o.x + 1, o.y + 2, 4.5, { seed: o.seed });
+      for (const [k, o] of all) { o.px = px; drawShadow(g, k, o); }
+      for (const [k, o] of all) drawBody(g, k, o);
+      lines.forEach(([, o], i) => { const q = graz[i][1]; drawTracer(g, o.x, o.y - 2.2, q.x, q.y, { t, seed: i * 3, team: 'blue' }); });
+      siege.forEach(([, o], i) => { const q = haul[i][1], k = fr(t / 2.4 + i / 3); if (k < 0.6) drawShell(g, o.x, o.y - 4.5, q.x + 1, q.y + 2, k / 0.6); else drawBlast(g, q.x + 1, q.y + 2, (k - 0.6) / 0.4, { seed: i }); });
+      tend.forEach(([, o], i) => { const q = flank[i % flank.length][1], k = fr(t / 1.7 + i * 0.23); if (k < 0.7) drawSpit(g, o.x, o.y + 1.2, q.x, q.y, k / 0.7, { team: 'orange' }); else drawHit(g, q.x, q.y, (k - 0.7) / 0.3, { kind: 'splat', team: 'orange', seed: i }); });
+      const kd = fr(t / 2.1); if (kd < 0.5) drawHit(g, 20, 13, kd / 0.5, { kind: 'gore', team: 'orange', seed: Math.floor(t / 2.1), size: 1.2 });
+    });
+  }
+  { // shields
+    const [g, w, h] = fit(document.getElementById('fx-shield'), 280);
+    ground(g, w, h, 0, 1.6);
+    const beat = fr(t * 1.4), down = fr(t / 3);
+    const three = [['Shield up', { level: 1, hit: 0 }], ['Taking fire', { level: 0.6, hit: 1 - beat, hitDir: UP + Math.sin(Math.floor(t * 1.4) * 2.4) * 0.9 }], ['Shield down', { level: 0, broke: down * 3, hurt: 0.5 }]];
+    three.forEach(([name, sh], i) => {
+      label(g, name, w * (0.18 + i * 0.32), 16);
+      inMap(g, w * (0.18 + i * 0.32), 84, 15, px => { const o = { x: 0, y: 0, f: UP, t, seed: 2, team: 'blue', livery, px, hurt: sh.hurt || 0 }; drawShadow(g, 'line', o); drawBody(g, 'line', o); drawShield(g, 'line', { ...o, ...sh, wall: true }); });
+    });
+    label(g, 'At battle size', w * 0.5, 172);
+    inMap(g, 0, 0, 7.5, px => {
+      const a = pack('line', w * 0.25 / 7.5, 222 / 7.5, UP, { t, livery, team: 'blue', seed: 1, px }), b = pack('flanker', w * 0.55 / 7.5, 222 / 7.5, UP, { t, livery, team: 'blue', seed: 5, px }), c = pack('siege', w * 0.84 / 7.5, 222 / 7.5, UP, { t, livery, team: 'blue', seed: 7, px, deploy: 1 });
+      const all = [...a, ...b, ...c];
+      for (const [k, o] of all) drawShadow(g, k, o);
+      for (const [k, o] of all) drawBody(g, k, o);
+      all.forEach(([k, o], i) => drawShield(g, k, { ...o, wall: k === 'line', level: 0.8, hit: Math.max(0, 1 - fr(t * 0.9 + i * 0.31) * 3), hitDir: UP + Math.sin(i * 1.7) * 1.2 }));
+    });
+  }
+  { // selection, strength bars, order marks
+    const [g, w, h] = fit(document.getElementById('fx-select'), 250), m = 7.5, W = w / m;
+    ground(g, w, h, 0, 1.2);
+    inMap(g, 0, 0, m, px => {
+      const a = pack('line', W * 0.24, 20, UP, { t, livery, team: 'blue', seed: 1, px }), b = pack('siege', W * 0.74, 20, UP, { t, livery, team: 'blue', seed: 3, px, hurt: 0.5 }), c = pack('grazer', W * 0.74, 6, DOWN, { t, team: 'orange', seed: 5, px });
+      drawSelect(g, W * 0.24, 20, 6.4, { t, team: 'blue' }); drawSelect(g, W * 0.74, 20, 6.4, { t, team: 'blue' });
+      const all = [...a, ...b, ...c];
+      for (const [k, o] of all) drawShadow(g, k, o);
+      for (const [k, o] of all) drawBody(g, k, o);
+      drawBars(g, W * 0.24, 11.2, { w: 7, hp: 1, shield: 0.8, pips: 6, team: 'blue' });
+      drawBars(g, W * 0.74, 11.2, { w: 7, hp: 0.5 + 0.45 * Math.sin(t * 0.7), shield: 0.15, pips: 3, team: 'blue' });
+      drawMarker(g, 'move', W * 0.24, 6, fr(t * 0.7)); drawMarker(g, 'attack', W * 0.74, 6, fr(t * 0.7 + 0.4));
+    });
+  }
+}
+
 function frame(ms) {
   const t = ms / 1000;
   for (const [kind, , , zoom, team] of UNITS) {
@@ -135,7 +208,7 @@ function frame(ms) {
     group(g, w * 0.81, h * 0.3, 7.5, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
     group(g, w * 0.81, h * 0.76, 3.75, pack(kind, 0, 0, UP, { ...o, seed: 2 }));
   }
-  drawPosts(); drawPieces(t);
+  drawPosts(); drawPieces(t); drawFx(t);
   const [g, w, h] = fit(document.getElementById('scene'), 440), m = w / 110, t0 = performance.now();
   ground(g, w, h, 0, 1.2);
   group(g, 0, 0, m, SCENE.map(([kind, o, st]) => [kind, { ...o, t, livery, moving: st === 'walk', firing: st === 'fire', deploy: 1 }]));
