@@ -235,4 +235,4 @@
 
 ### 2026-12-13 — art study 4 (hybrid; wear no longer slides)
 - Hybrid added (see Art direction). Bug Ben spotted: the wear texture slid across the legs and feet as they moved, because the pattern was anchored to the mech's centre. It is now anchored to each plate's own corner. Rule for the drawing module: every surface detail is positioned from its own part, never from the unit's centre.
-- Verified in a 375 × 812 browser by screenshot at two frozen moments of the walk; no console errors. `npm test` 51/51. Not seen on a real iPhone.
+- Verified in a 375 × 812 browser by screenshot at two frozen moments of the walk; no console errors. `npm test` 58/58 (the gameplay session has added tests). Not seen on a real iPhone.
