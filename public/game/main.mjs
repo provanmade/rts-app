@@ -12,7 +12,7 @@ import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; 
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'shield test 1';
+const BUILD = 'home test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -29,17 +29,20 @@ try { const v = localStorage.getItem('rts.look'); if (v === 'blocks' || v === 'd
 let siegeCarry = true;
 try { if (localStorage.getItem('rts.siege') === 'stay') siegeCarry = false; } catch {}
 // Fog of war: off, on (ground known, enemies hidden) or unexplored (ground black until seen; routes use only what has been found).
-let fog = true, dark = false;
-try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {}
-const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button>${mode === 'skirmish' ? '' : `<button id="fogOpt" class="opt">Fog of war: <b>${!fog ? 'off' : dark ? 'unexplored' : 'on'}</b> · change<br><span>${!fog ? 'You see everything.' : dark ? 'The map is black until you find it. Takes effect in a new game.' : 'You know the ground, not what is on it.'}</span></button>`}<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+let fog = true, dark = true;      // a device with nothing saved gets unexplored
+try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'on' || v === 'off') dark = false; } catch {}
 // Two kinds of game. Campaign: you against the ferals, who hold the map. Skirmish: up to three computer sides,
 // mechs or ferals, everyone starting with a home and nothing else on a map nobody knows.
 let mode = 'campaign', rivals = ['feral'];
 try { if (localStorage.getItem('rts.mode') === 'skirmish') mode = 'skirmish'; const v = localStorage.getItem('rts.rivals'); if (/^[mf]{1,3}$/.test(v || '')) rivals = [...v].map(c => (c === 'f' ? 'feral' : 'mech')); } catch {}
+// How strong the computer sides in a skirmish are: a multiplier on what their stations pay (and on how fast a feral nest breeds).
+const LEVELS = { easy: { name: 'Easy', edge: 0.7, blurb: 'rivals earn 30% less' }, normal: { name: 'Normal', edge: 1, blurb: 'same income as you' }, hard: { name: 'Hard', edge: 1.35, blurb: 'rivals earn 35% more' } };
+let level = 'normal';
+try { const v = localStorage.getItem('rts.level'); if (LEVELS[v]) level = v; } catch {}
+let soundOn = true;
+try { if (localStorage.getItem('rts.sound') === 'off') soundOn = false; } catch {}
 const saveRivals = () => { try { localStorage.setItem('rts.rivals', rivals.map(r => r[0]).join('')); } catch {} };
-const fogPref = () => { fog = true; dark = false; try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {} };
-const modeButton = () => `<button id="modeOpt" class="opt">Game: <b>${mode}</b> · change<br><span>${mode === 'skirmish' ? 'Everyone starts with one home on ground nobody knows. Last side standing wins.' : 'The ferals hold the map. Take their nest.'}</span></button>`
-  + (mode !== 'skirmish' ? '' : `<button id="rivalsOpt" class="opt">Opponents: <b>${rivals.length}</b> · change</button>` + rivals.map((r, i) => `<button data-rival="${i}" class="opt" style="border-left:6px solid ${COLORS[i + 1]}">${SIDE_NAMES[i + 1]}: <b>${r === 'feral' ? 'ferals' : 'mechs'}</b> · change</button>`).join(''));
+const fogPref = () => { fog = true; dark = true; try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'on' || v === 'off') dark = false; } catch {} };
 // Which map to play; kept on the device like the scrolling choice.
 const MAP_NAMES = ['random', ...Object.keys(MAPS).filter(n => !MAPS[n].retired)];      // a new map each game, or one of the hand-made ones (the older maps are no longer offered)
 // Size and planet for generated maps, kept on the device.
@@ -52,22 +55,6 @@ const mapInfo = () => (mode === 'skirmish'
   : MAPS[mapName]);
 let mapName = MAP_NAMES[0];
 try { const v = localStorage.getItem('rts.map'); if (MAP_NAMES.includes(v)) mapName = v; } catch {}
-const mapButton = () => modeButton() + (mode === 'skirmish' ? '' : `<button id="mapOpt" class="opt">Map: <b>${mapInfo().name}</b> · change<br><span>${mapInfo().blurb}</span></button>`) + (mode !== 'skirmish' && mapName !== 'random' ? '' :
-  `<button id="sizeOpt" class="opt">Size: <b>${SIZES[mapSize].name.toLowerCase()}</b> · change</button><button id="planetOpt" class="opt">Planet: <b>${PLANETS[mapPlanet].name}</b> · change</button>`);
-function wireCard(redraw) {
-  $('go').onclick = newBattle;
-  const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
-  if ($('sizeOpt')) $('sizeOpt').onclick = () => { mapSize = cycle(Object.keys(SIZES), mapSize); try { localStorage.setItem('rts.size', mapSize); } catch {} redraw(); };
-  if ($('planetOpt')) $('planetOpt').onclick = () => { mapPlanet = cycle(Object.keys(PLANETS), mapPlanet); try { localStorage.setItem('rts.planet', mapPlanet); } catch {} redraw(); };
-  $('modeOpt').onclick = () => { mode = mode === 'skirmish' ? 'campaign' : 'skirmish'; try { localStorage.setItem('rts.mode', mode); } catch {} redraw(); };
-  if ($('rivalsOpt')) $('rivalsOpt').onclick = () => { const n = rivals.length % 3 + 1; while (rivals.length < n) rivals.push('mech'); rivals.length = n; saveRivals(); redraw(); };
-  for (const b of document.querySelectorAll('[data-rival]')) b.onclick = () => { const i = Number(b.dataset.rival); rivals[i] = rivals[i] === 'feral' ? 'mech' : 'feral'; saveRivals(); redraw(); };
-  if ($('mapOpt')) $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
-  $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
-  $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
-  if ($('fogOpt')) $('fogOpt').onclick = () => { if (!fog) { fog = true; dark = false; } else if (!dark) dark = true; else { fog = false; dark = false; } try { localStorage.setItem('rts.fog', !fog ? 'off' : dark ? 'dark' : 'on'); } catch {} if (battle) look4(); redraw(); };
-  $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
-}
 const HOLD_MS = 600;                 // hold this long on the ground for a march order; it is sent the moment the ring fills, finger still down
 const HUMAN = 0, FOE = 1;      // FOE: in taps, anybody who is not you
 const feralSide = i => !!(battle && battle.sides[i] && battle.sides[i].hasCore);
@@ -191,7 +178,7 @@ function newBattle() {
   const seed = (Date.now() & 0x7fffffff) || 1;
   const skirmish = mode === 'skirmish';
   if (skirmish) fog = dark = true; else fogPref();      // in a skirmish nobody knows the ground
-  battle = skirmish ? createGame({ seed, map: generateSkirmish(seed, { sides: ['mech', ...rivals], size: mapSize, planet: mapPlanet }), siegeCarry, explore: true })
+  battle = skirmish ? createGame({ seed, map: generateSkirmish(seed, { sides: ['mech', ...rivals], size: mapSize, planet: mapPlanet }), siegeCarry, explore: true, edge: [1, ...rivals.map(() => LEVELS[level].edge)] })
     : createGame({ seed, map: mapName === 'random' ? generateMap(seed, { size: mapSize, planet: mapPlanet }) : mapName, siegeCarry, explore: fog && dark });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
@@ -203,7 +190,7 @@ function newBattle() {
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
   phase = 'playing';
-  $('overlay').classList.add('off');
+  $('overlay').classList.add('off'); closeMenu();
   $('pause').textContent = 'Pause';
   $('pausedTag').style.display = 'none';
   known = null; look4();
@@ -212,41 +199,112 @@ function newBattle() {
 
 const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 
-function showSkirmishIntro() {
-  const who = rivals.map((r, i) => `<b style="color:${COLORS[i + 1]}">${SIDE_NAMES[i + 1]} ${r === 'feral' ? 'ferals' : 'mechs'}</b>`).join(', ');
-  $('card').innerHTML = `
-    <h1>Skirmish</h1>
-    <p>You are blue. Against you: ${who}, each run by the computer. Everyone starts with one home and six groups, on a map <b>nobody has seen</b>: the ground is black until someone of yours looks at it, and the computer sides have to find their way too. Every side's corner of the map is laid out the same.</p>
-    <p><b>To win,</b> be the last side standing. A mech side is out when its <b>landing site</b> is destroyed (tap it to attack, like a nest; it cannot be captured while it stands; its shield recharges, its hull never mends); a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
-    <p><b>Stations</b> start empty: stand on one for ${CAPTURE_TIME} seconds to take it. They pay supplies; a feral nest breeds faster for every station its side holds. The <b>skyport</b> sits on the dome in the middle of the map.</p>
-    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().map}, or tap the small map.</p>
-    <button id="go">Start</button>
-    ${mapButton()}
-    ${scrollButton()}
-    <div class="small">${BUILD}</div>`;
-  $('overlay').classList.remove('off');
-  wireCard(showIntro);
+// ---------- menus: home, campaign, skirmish, settings, how to play ----------
+// One full-screen layer (#menu in index.html). Every control carries data-go (move to a screen or do something)
+// or data-set / data-val (change a choice); one click handler below serves them all. Pictures are optional files
+// in /img (home, campaign, skirmish, mars, ice .jpg): where one is missing a painted backdrop from the style sheet shows.
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const seg = (key, cur, opts, cls = '') => `<div class="seg ${cls}">${opts.map(([v, label, sub]) => `<button data-set="${key}" data-val="${v}" class="${v === cur ? 'on ' : ''}${cls ? 'pic-' + v : ''}"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+let screen = 'home', menuFrom = 'home', testOpts = false;
+for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice']) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
+const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
+const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZES).map(k => [k, SIZES[k].name, mode === 'skirmish' ? '' : `${k === 'small' ? 6 : k === 'medium' ? 7 : 8} stations`]));
+const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
+const SCREENS = {
+  home: () => `
+    <div class="hero pic-home"><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
+    <div class="tiles">
+      <button class="tile pic-campaign" data-go="campaign"><b>Campaign</b><span>The ferals hold the planet. Land, take their stations, destroy the nest.</span></button>
+      <button class="tile pic-skirmish" data-go="skirmish"><b>Skirmish</b><span>One to three rivals, mechs or ferals, on ground nobody has seen.</span></button>
+    </div>
+    <div class="row"><button data-go="how">How to play</button><button data-go="settings">Settings</button></div>
+    <div class="small" data-go="test">${BUILD}</div>`,
+  campaign: () => head('Campaign') + `
+    <div class="banner pic-campaign"><p>You land at the bottom of the map. The nest is at the top and it never stops breeding. <b>Destroy it to win.</b></p></div>
+    <h2>Ground</h2>` + seg('map', mapName, MAP_NAMES.map(n => (n === 'random' ? [n, 'New ground', 'different every game'] : [n, MAPS[n].name, 'a fixed map'])))
+    + (mapName === 'random' ? planetRow() + sizeRow() : '') + `
+    <button class="start" data-go="start">Land</button>`,
+  skirmish: () => head('Skirmish') + `
+    <div class="banner pic-skirmish"><p>Everyone starts with one home on ground nobody knows. <b>Last side standing wins.</b></p></div>
+    <h2>Rivals</h2>` + [0, 1, 2].map(i => `<div class="rival" style="--c:${COLORS[i + 1]}"><span>${SIDE_NAMES[i + 1]}</span>${[['mech', 'Mechs', 'line'], ['feral', 'Ferals', 'grazer'], ...(i ? [['off', 'None', '']] : [])].map(([v, label, pic]) => `<button data-rival="${i}" data-val="${v}" class="${(rivals[i] || 'off') === v ? 'on' : ''}">${pic ? ic(pic) : ''}<b>${label}</b></button>`).join('')}</div>`).join('') + `
+    <h2>Rivals' strength</h2>` + seg('level', level, Object.keys(LEVELS).map(k => [k, LEVELS[k].name, LEVELS[k].blurb]))
+    + planetRow() + sizeRow() + `
+    <button class="start" data-go="start">Start</button>`,
+  settings: () => head('Settings') + `
+    <h2>Scrolling the map</h2>` + seg('scroll', scrollMode, [['two', 'Two fingers', 'one finger drags a selection box'], ['one', 'One finger', 'hold, then drag, for a box']]) + `
+    <h2>Siege mechs after a fight</h2>` + seg('siege', siegeCarry ? 'carry' : 'stay', [['carry', 'Carry on', 'pack up and go on to where you sent them'], ['stay', 'Stay put', 'stay where they first set up']])
+    + (menuFrom === 'pause' ? `<p class="note">A change to the siege rule starts with your next game.</p>` : '') + `
+    <h2>Sound</h2>` + seg('sound', soundOn ? 'on' : 'off', [['on', 'On'], ['off', 'Off']])
+    + (!testOpts ? '' : `
+    <h2>Test options</h2>
+    <p class="note">For trying things out; not part of the game.</p>` + seg('fog', !fog ? 'off' : dark ? 'dark' : 'on', [['dark', 'Unexplored', 'campaign fog'], ['on', 'Ground known'], ['off', 'No fog']]) + seg('look', look, [['drawn', 'Drawn look'], ['blocks', 'Blocks']]) + `
+    <div class="row"><a href="/style.html">Art gallery</a><a href="/sound.html">Sound board</a></div>`) + `
+    <div class="small" data-go="test">${BUILD}</div>`,
+  how: () => head('How to play') + `<div class="how">
+    <h2>The aim</h2>
+    <p><b>Campaign:</b> destroy the ferals' nest. You lose if every battalion falls, if 20 minutes pass, or if the ferals hold your landing site for ${HOME_GRACE} seconds. They will raid it.</p>
+    <p><b>Skirmish:</b> be the last side standing. A mech side is out when its landing site is destroyed; a feral side when its nest is. Tap either to attack it.</p>
+    <h2>Giving orders</h2>
+    <p>Tap one or more of your battalions, then tap the ground, an enemy or a station. Tap a battalion again to drop it; double-tap one to pick every battalion of that kind on screen; double-tap the ground to deselect.</p>
+    <p><b>Advance</b> (a tap) stops to fight anything met on the way. <b>March</b> (hold your finger on the ground until the ring fills) never stops. <b>Stop</b> halts them where they stand.</p>
+    <p>Battalions shoot by themselves at whatever comes into range. You can pause and look around, but orders wait until you resume.</p>
+    <h2>The map</h2>
+    <p>${scrollWords().hint} Tap the small map to jump. Red arrows at the edge point at fights out of view.</p>
+    <p>Ground you have not seen is black. <b>High ground</b> can only be reached by a <b>ramp</b>; from it you shoot further and take less from below. Nobody crosses a <b>chasm</b>. Battalions find their own way round; shots pass over everything.</p>
+    <h2>Stations and supplies</h2>
+    <p>Stand on a station for ${CAPTURE_TIME} seconds with no enemy near to take it. Stations pay <b>supplies</b>; in the campaign each one you take also slows the nest.</p>
+    <p>Supplies build battalions (landing site, foundry, skyport), research upgrades at the lab, and <b>refit</b> a damaged battalion at any station you hold (a gold + marks one that can). Any station can also take <b>quarters</b> (room for another battalion) and <b>guns</b>. Tap a station's name tag, or its tile in the bottom row.</p>
+    <h2>Your battalions</h2>
+    <ul>${['flanker', 'line', 'siege', 'sentinel', 'skiff', 'striker'].map(k => `<li>${ic(k)}<span><b>${TYPES[k].name || k}</b> ${INFO[k]}</span></li>`).join('')}</ul>
+    <h2>The ferals</h2>
+    <ul>${['grazer', 'hauler', 'tender', 'climber', 'harrier', 'drake'].map(k => `<li>${ic(k)}<span><b>${TYPES[k].name || k}</b> ${INFO[k]}</span></li>`).join('')}</ul>
+    <h2>Damage</h2>
+    <p>Shields come back by themselves after ${5} quiet seconds. What is underneath does not: lost mechs and armour return only with a refit, and a landing site's hull is never repaired.</p>
+  </div>`,
+};
+function showMenu(s) {
+  screen = s;
+  if (s === 'campaign' || s === 'skirmish') { mode = s; save('rts.mode', mode); }
+  const m = $('menu');
+  m.innerHTML = `<div class="minner s-${s}">${SCREENS[s]()}</div>`;
+  m.classList.remove('off'); m.scrollTop = 0;
+  $('overlay').classList.add('off');
+}
+const redrawMenu = () => { const m = $('menu'), y = m.scrollTop; m.innerHTML = `<div class="minner s-${screen}">${SCREENS[screen]()}</div>`; m.scrollTop = y; };
+const closeMenu = () => $('menu').classList.add('off');
+const showIntro = () => { menuFrom = 'home'; showMenu('home'); };
+$('menu').addEventListener('click', e => {
+  const b = e.target.closest('[data-go],[data-set],[data-rival]');
+  if (!b) return;
+  if (b.dataset.rival !== undefined) {
+    const slots = [0, 1, 2].map(i => rivals[i] || 'off'); slots[Number(b.dataset.rival)] = b.dataset.val;
+    rivals = slots.filter(v => v !== 'off'); saveRivals(); return redrawMenu();
+  }
+  const v = b.dataset.val;
+  switch (b.dataset.set) {
+    case 'map': mapName = v; save('rts.map', v); return redrawMenu();
+    case 'size': mapSize = v; save('rts.size', v); return redrawMenu();
+    case 'planet': mapPlanet = v; save('rts.planet', v); return redrawMenu();
+    case 'level': level = v; save('rts.level', v); return redrawMenu();
+    case 'scroll': scrollMode = v; save('rts.scroll', v); if (battle) updateBottom(); return redrawMenu();
+    case 'siege': siegeCarry = v === 'carry'; save('rts.siege', v); return redrawMenu();
+    case 'sound': soundOn = v === 'on'; save('rts.sound', v); if (window.__sound) window.__sound.setEnabled(soundOn); return redrawMenu();
+    case 'fog': fog = v !== 'off'; dark = v === 'dark'; save('rts.fog', v); if (battle) look4(); return redrawMenu();
+    case 'look': look = v; save('rts.look', v); return redrawMenu();
+  }
+  switch (b.dataset.go) {
+    case 'back': return menuFrom === 'pause' && (screen === 'settings' || screen === 'how') ? closeMenu() : showMenu('home');
+    case 'test': testOpts = !testOpts; return screen === 'settings' ? redrawMenu() : showMenu('settings');
+    case 'start': closeMenu(); return newBattle();
+    default: return showMenu(b.dataset.go);
+  }
+});
+// The result cards: play the same kind of game again, or go home.
+function wireCard() {
+  $('go').onclick = newBattle;
+  $('home').onclick = () => { if (updateReady) { location.reload(); return; } showIntro(); };
 }
 
-function showIntro() {
-  if (mode === 'skirmish') return showSkirmishIntro();
-  $('card').innerHTML = `
-    <h1>Take the nest</h1>
-    <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the ferals hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
-    <p><b>Stations.</b> Stand a battalion on a station for ${CAPTURE_TIME} seconds, with no ferals near, to take it. Stations pay <b>supplies</b>, and each one you take slows the nest. The ferals will come to take them back.</p>
-    <p><b>Supplies</b> build battalions and refit damaged ones at any station you hold (a gold + marks a battalion that can). The lab researches upgrades. <b>New units:</b> take the <b>skyport</b> to build skiffs (gunships that fire on the move) and strikers (bombers); the foundry builds sentinels (flak). While the ferals hold those stations the nest breeds harriers and drakes (flyers) and climbers (they cross cliffs). Only line mechs, sentinels and skiffs can shoot upward. Any station you hold can take two bigger builds: <b>quarters</b> (room for one more battalion, two at the landing site) and <b>guns</b>. Lose the station and you lose both.</p>
-    ${mapInfo().terrain ? `<p><b>High ground</b> is the lighter ground with a sunlit edge. Nobody can climb its cliffs: the only way up or down is a <b>ramp</b>. From high ground you shoot further and take less from below. <b>Chasms</b> are black and nobody can cross them. Battalions find their own way; shots pass over everything.</p>` : `<p><b>Rifts</b> are black cracks nobody can cross. Battalions find their own way round; shots pass over.</p>`}
-    ${fog ? `<p><b>Fog of war.</b> You see only what your battalions and stations can see. Ground you have left goes dim and shows nothing that moves; ground never visited is darker still. Flankers see furthest. From below you cannot see onto high ground. Station colours are as you last saw them.</p>` : ''}
-    <p><b>The map.</b> ${scrollWords().map}, or tap the small map. Red arrows at the edge point at fights out of view; tap one to jump there.</p>
-    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. Changed your mind? <b>Double-tap the ground</b> to deselect without giving an order. ${scrollWords().box}</p>
-    <button id="go">Start</button>
-    ${mapButton()}
-    ${scrollButton()}
-    <a class="opt" href="/style.html">Art styles: three looks for a mech</a>
-    <div class="small">${BUILD}</div>`;
-  $('overlay').classList.remove('off');
-  wireCard(showIntro);
-}
 
 function showSkirmishResult() {
   const w = battle.winner, me = battle.sides[HUMAN];
@@ -259,12 +317,11 @@ function showSkirmishResult() {
     <p>You held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and destroyed <b>${kills}</b> enemy mechs and ferals.</p>
     <p>${rows}</p>
     <button id="go">Play again</button>
-    ${mapButton()}
-    ${scrollButton()}
+    <button id="home" class="opt">Home</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
   $('danger').style.display = 'none'; $('danger').textContent = '';
-  wireCard(showSkirmishResult);
+  wireCard();
 }
 
 function showResult() {
@@ -280,12 +337,11 @@ function showResult() {
     <p>${why} The battle lasted ${clock(battle.tick)}.</p>
     <p>You kept <b>${kept} of ${mine.length}</b> battalions, held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and killed <b>${kills}</b> ferals.${w === HUMAN ? '' : ` The nest had <b>${nestPct}%</b> of its strength left.`}</p>
     <button id="go">Play again</button>
-    ${mapButton()}
-    ${scrollButton()}
+    <button id="home" class="opt">Home</button>
     <div class="small">${BUILD}</div>`;
   $('overlay').classList.remove('off');
   $('danger').style.display = 'none'; $('danger').textContent = '';
-  wireCard(showResult);
+  wireCard();
 }
 
 function clock(tick) {
@@ -506,6 +562,8 @@ $('pause').onclick = () => {
   updateBottom();
 };
 
+$('pset').onclick = () => { if (phase === 'playing') { menuFrom = 'pause'; showMenu('settings'); } };
+$('phow').onclick = () => { if (phase === 'playing') { menuFrom = 'pause'; showMenu('how'); } };
 // Quit: offered while paused. The first tap asks, the second (within 4 s) leaves the game for the start card.
 let quitAsked = -1e9;
 $('quit').onclick = () => {
@@ -883,7 +941,7 @@ function drawUnit(u, x, y, f, now) {
     const bw = 22, bx = x - bw / 2, by = y - T.modelR - 5;
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.2);
     ctx.fillStyle = '#ff7a4d'; ctx.fillRect(bx, by, bw * hpPct, 1.6);
-    ctx.fillStyle = '#ffb59c'; ctx.font = 'bold 3px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffb59c'; ctx.font = 'bold 3px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     if (look !== 'drawn') ctx.fillText('NEST', x, y + 1);
     return;
   }
@@ -957,7 +1015,7 @@ function drawUnit(u, x, y, f, now) {
 
   // strikers: say when the bombs are gone
   if (u.type === 'striker' && !u.ammo) {
-    ctx.fillStyle = '#f3d48a'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#f3d48a'; ctx.font = '2.8px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(u.rearm > 0 ? 'rearming' : 'no bombs', x, y + T.radius + 5.4);
     if (u.rearm > 0) { ctx.strokeStyle = '#f3d48a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, T.radius + 2.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u.rearm / (T.bomb.rearm * TICK_HZ)); ctx.stroke(); }
   }
@@ -967,7 +1025,7 @@ function drawUnit(u, x, y, f, now) {
     const p = 1 - u.modeTicks / full;
     ctx.strokeStyle = '#f3d48a'; ctx.lineWidth = 0.8;
     ctx.beginPath(); ctx.arc(x, y, T.radius + 2.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); ctx.stroke();
-    ctx.fillStyle = '#f3d48a'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#f3d48a'; ctx.font = '2.8px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(u.mode === 'deploying' ? 'setting up' : 'packing up', x, y + T.radius + 5.4);
   }
 }
@@ -1042,7 +1100,7 @@ function draw(now) {
   for (const r of battle.ridges) {
     ctx.fillStyle = '#463024'; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#6b4b39'; ctx.lineWidth = 0.4; ctx.stroke();
-    ctx.fillStyle = '#8c6a55'; ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#8c6a55'; ctx.font = '2.8px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('high ground', r.x, r.y + 1);
   }
 
@@ -1050,7 +1108,7 @@ function draw(now) {
   if (pic) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(pic, 0, 0, MAP.w, MAP.h);
-    ctx.font = '2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '2.8px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     for (const l of pic.labels) {
       if (levelAt(battle, l) !== (l.text === 'ramp' ? 2 : 1)) continue;
       ctx.fillStyle = l.text === 'ramp' ? 'rgba(232,200,170,.75)' : 'rgba(168,130,106,.8)';
@@ -1129,7 +1187,7 @@ function draw(now) {
       ctx.beginPath(); ctx.arc(p.x, p.y, 6.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k, 0, 1)); ctx.stroke(); ctx.lineCap = 'butt';
     }
     const fs = Math.max(2.8, 10 / sc);
-    ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+    ctx.font = `bold ${fs}px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif`; ctx.textAlign = 'center';
     const NAME = postName(p).toUpperCase();
     const label = p.build ? `${NAME} · building` : rs && p.owner === HUMAN ? `${NAME} · researching` : lit && p.prog > 0 ? `${NAME} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${NAME} +${K.income}/s`;
     postLabel.set(p.id, label);
@@ -1137,7 +1195,7 @@ function draw(now) {
     if (p.owner !== HUMAN) { ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1); ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1); }      // yours get a tag on top of everything (drawOverlay)
     if (p.owner === HUMAN && (p.quarters || p.fort || p.work)) {
       const tags = [p.quarters && 'quarters', p.fort && (p.home === HUMAN ? 'heavy guns' : 'fortified'), p.work && (p.work.kind === 'quarters' ? 'building quarters' : 'fitting guns')].filter(Boolean).join(' · ');
-      ctx.font = `${fs * 0.82}px -apple-system, system-ui, sans-serif`;
+      ctx.font = `${fs * 0.82}px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif`;
       ctx.strokeText(tags, p.x, p.y + POST_RADIUS + fs * 1.1 + 22 / sc); ctx.fillStyle = '#e8ecf1'; ctx.fillText(tags, p.x, p.y + POST_RADIUS + fs * 1.1 + 22 / sc);
       // a fortification under attack shows how much of it is left
       if (p.fort && p.fortHp < fortMax(p) - 1) {
@@ -1205,7 +1263,7 @@ function draw(now) {
       const a0 = q * Math.PI / 2 + Math.PI / 4 - 0.42;
       ctx.beginPath(); ctx.arc(p.x, p.y, r, a0, a0 + 0.84); ctx.stroke();
     }
-    ctx.fillStyle = '#ffc24d'; ctx.font = 'bold 2.8px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffc24d'; ctx.font = 'bold 2.8px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('TARGET', p.x, p.y + r + 3.4);
   }
 
@@ -1222,7 +1280,7 @@ function draw(now) {
     // held long enough with nothing selected: say that a drag now draws a box
     const R = 30 / sc, x = press.w.x, y = press.w.y;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / sc; ctx.setLineDash([5 / sc, 4 / sc]); ctx.strokeRect(x - R, y - R, R * 2, R * 2); ctx.setLineDash([]);
-    ctx.font = `bold ${14 / sc}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+    ctx.font = `bold ${14 / sc}px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif`; ctx.textAlign = 'center';
     ctx.lineWidth = 4 / sc; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText('drag to select', x, y - R - 10 / sc);
     ctx.fillStyle = '#fff'; ctx.fillText('drag to select', x, y - R - 10 / sc);
   }
@@ -1243,7 +1301,7 @@ function draw(now) {
       ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
       if (k >= 1) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); }
       const label = k >= 1 ? 'MARCH' : `hold to march ${Math.round(k * 100)}%`;
-      ctx.font = `bold ${15 / sc}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
+      ctx.font = `bold ${15 / sc}px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif`; ctx.textAlign = 'center';
       const ty = y - R - 12 / sc > 6 ? y - R - 12 / sc : y + R + 22 / sc;      // above the finger, or below near the top edge
       ctx.lineWidth = 4 / sc; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(label, x, ty);
       ctx.fillStyle = k >= 1 ? '#ffffff' : '#8fd3f7'; ctx.fillText(label, x, ty);
@@ -1319,7 +1377,7 @@ function drawOverlay(now) {
     const s = screenOf(p), small = view.sc < 2.6, y = s.y + (POST_RADIUS + 1) * view.sc + 9;
     if (s.x < -80 || s.x > view.w + 80 || y < -20 || y > view.h + 20) continue;
     const text = small ? (postNo(p) ? String(postNo(p)) : '') : (postLabel.get(p.id) || postName(p).toUpperCase());
-    ctx.font = 'bold 10.5px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 10.5px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const tw = text ? ctx.measureText(text).width + 4 : 0, w = 8 + 13 + tw + 6, h = 19, x0 = s.x - w / 2;
     const state = postState(p)[1];
     ctx.fillStyle = panelPost === p.id ? 'rgba(36,80,110,.95)' : 'rgba(18,24,34,.88)'; ctx.strokeStyle = state === 'busy' ? '#ffe08a' : state === 'study' ? '#8fd3f7' : COLORS[HUMAN]; ctx.lineWidth = 1;

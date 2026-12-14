@@ -8,7 +8,7 @@ const sides = [...code].map(c => (c === 'f' ? 'feral' : 'mech'));
 const wins = sides.map(() => 0), outAt = sides.map(() => []), held = sides.map(() => 0);
 let draws = 0, mins = 0, slow = 0;
 for (let seed = 1; seed <= n; seed++) {
-  const s = createGame({ seed, map: generateSkirmish(seed * 7919 + 13, { sides, size, planet }), explore: true });
+  const s = createGame({ seed, map: generateSkirmish(seed * 7919 + 13, { sides, size, planet }), explore: true, edge: process.env.EDGE ? process.env.EDGE.split(',').map(Number) : null });
   const minds = sides.map((k, i) => createRival(i));
   while (s.winner === null) {
     const t0 = performance.now();

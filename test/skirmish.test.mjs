@@ -115,3 +115,13 @@ test('skirmish: a landing site has a shield that comes back and a hull that neve
   assert.equal(m.hp, TYPES.hq.hpPer - 500, 'the hull is as it was left');
   assert.ok(whyNotRefit(s, hull), 'and it cannot be refitted');
 });
+
+test('difficulty: a side with an edge earns that much more or less from the same stations', () => {
+  const make = edge => createGame({ seed: 5, map: generateSkirmish(5, { sides: ['mech', 'mech'], size: 'small', planet: 'mars' }), explore: true, edge });
+  const earned = edge => { const s = make(edge); const before = s.sides.map(sd => sd.res); for (let i = 0; i < 100; i++) step(s, []); return s.sides.map((sd, i) => sd.res - before[i]); };
+  const plain = earned(null), hard = earned([1, 1.35]), easy = earned([1, 0.7]);
+  assert.ok(plain[1] > 0);
+  assert.ok(Math.abs(plain[0] - hard[0]) < 1e-9 && Math.abs(plain[0] - easy[0]) < 1e-9);      // you are never touched
+  assert.ok(Math.abs(hard[1] / plain[1] - 1.35) < 1e-6);
+  assert.ok(Math.abs(easy[1] / plain[1] - 0.7) < 1e-6);
+});

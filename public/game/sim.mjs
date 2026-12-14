@@ -507,7 +507,7 @@ MAPS.ice = {
 MAPS.rift.retired = true; MAPS.landing.retired = true;
 export const DEFAULT_MAP = 'rift';
 
-export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false } = {}) {
+export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false, edge = null } = {}) {
   const made = map && typeof map === 'object';      // a generated map (mapgen.mjs) is passed whole
   const M = made ? map : MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
@@ -516,6 +516,8 @@ export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, exp
   });
   state.mapName = made ? M.key || 'random' : MAPS[map] ? map : DEFAULT_MAP;
   state.tint = M.tint || null;
+  // A handicap per side (difficulty): multiplies what its stations pay and how fast its nest breeds. 1 or absent = none.
+  if (edge) state.sides.forEach((sd, i) => { if (edge[i] > 0 && edge[i] !== 1) sd.edge = edge[i]; });
   // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
   // In a skirmish that goes for every side: nobody knows the map.
   if (explore) {
@@ -1103,7 +1105,7 @@ function economy(state) {
     }
   }
   for (const sd of state.sides) {
-    sd.res += sd.income * DT;
+    sd.res += sd.income * (sd.edge || 1) * DT;
     // Research runs only while a lab is held; lose the lab and it waits.
     if (sd.research && state.posts.some(p => p.owner === sd.id && POST_KINDS[p.kind].research) && --sd.research.ticks <= 0) {
       const name = sd.research.tech;
@@ -1647,7 +1649,7 @@ function spawn(state) {
     const lost = feeders.filter(p => p.owner !== u.side).length;
     const held = feeders.length - lost;
     // (skirmish: nobody holds anything at the start, so a nest is slow and small until its side takes stations)
-    u.spawnTick = Math.round((state.skirmish ? Math.max(SKIRMISH_FASTEST, SKIRMISH_SPAWN - SKIRMISH_FEED * held) : sp.every + FEED_STEP * lost) * TICK_HZ);
+    u.spawnTick = Math.round((state.skirmish ? Math.max(SKIRMISH_FASTEST, SKIRMISH_SPAWN - SKIRMISH_FEED * held) : sp.every + FEED_STEP * lost) / (state.sides[u.side].edge || 1) * TICK_HZ);
     let have = 0;
     for (const o of state.units) if (o.alive && o.side === u.side && !TYPES[o.type].structure) have += aliveModels(o);
     if (have >= (state.spawnCap || sp.cap) + (state.skirmish ? SKIRMISH_ROOM * held : 0)) continue;
