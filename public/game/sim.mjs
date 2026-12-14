@@ -45,7 +45,8 @@ export const NEST_TIME_CAP = 12 * 60;   // an attack on a nest fails if the nest
 // ---- the economy (only in battles that have stations; see createGame)
 export const GAME_MAP = { w: 200, h: 320 };      // the size of the small map; tests build their own battles on it
 export const START_SUPPLIES = 100;
-export const HOME_HP = 2500;            // skirmish: a landing site's own strength; the side is out when it is destroyed
+export const HOME_HP = 1600;            // skirmish: a landing site's hull; never repaired; the side is out when it is destroyed
+export const HOME_SHIELD = 400;         // ...and the shield over it, which recharges like a mech's after SHIELD_DELAY without a hit
 export const HOME_GRACE = 45;           // a side whose landing site is in enemy hands this long has lost
 export const RIFT_CELL = 4;             // route-finding works on squares this big
 export const RIFT_CLEAR = 7;            // and keeps battalion centres this far from a rift's edge
@@ -205,7 +206,7 @@ export const TYPES = {
   // A landing site's hull (skirmish only): stands on the landing-site station. While it stands the station cannot be
   // taken; when it is destroyed its side is out, and the empty station is then anyone's to occupy.
   hq: {
-    name: 'Landing site', models: 1, hpPer: HOME_HP, shield: 0, speed: 0, turn: 0,
+    name: 'Landing site', models: 1, hpPer: HOME_HP, shield: HOME_SHIELD, speed: 0, turn: 0,
     range: 0, minRange: 0, dps: 0, arc: 0, radius: 7, modelR: 6,
     frontArmor: 1, flank: [1, 1, 1], indirect: false, structure: true, home: true,
     form: [[0, 0]],

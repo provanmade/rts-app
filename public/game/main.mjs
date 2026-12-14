@@ -12,7 +12,7 @@ import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; 
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'stations test 4';
+const BUILD = 'shield test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -217,7 +217,7 @@ function showSkirmishIntro() {
   $('card').innerHTML = `
     <h1>Skirmish</h1>
     <p>You are blue. Against you: ${who}, each run by the computer. Everyone starts with one home and six groups, on a map <b>nobody has seen</b>: the ground is black until someone of yours looks at it, and the computer sides have to find their way too. Every side's corner of the map is laid out the same.</p>
-    <p><b>To win,</b> be the last side standing. A mech side is out when its <b>landing site</b> is destroyed (tap it to attack, like a nest; it cannot be captured while it stands); a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
+    <p><b>To win,</b> be the last side standing. A mech side is out when its <b>landing site</b> is destroyed (tap it to attack, like a nest; it cannot be captured while it stands; its shield recharges, its hull never mends); a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
     <p><b>Stations</b> start empty: stand on one for ${CAPTURE_TIME} seconds to take it. They pay supplies; a feral nest breeds faster for every station its side holds. The <b>skyport</b> sits on the dome in the middle of the map.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().map}, or tap the small map.</p>
     <button id="go">Start</button>
@@ -386,7 +386,7 @@ function updateBottom() {
     else if (u && u.alive) {
       const T = TYPES[u.type];
       setBottom(T.structure
-        ? `<b>${T.home ? sideName(u.side) + ' landing site' : 'The nest'}</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${T.home ? 'Destroy it and that side is out of the game. Tap it with battalions selected to attack; siege mechs can shell it from range. Its guns fire back.' : INFO[u.type]}</div>`
+        ? `<b>${T.home ? sideName(u.side) + ' landing site' : 'The nest'}</b> · ${T.home ? `shield ${Math.round(100 * u.shield / maxShield(battle, u))}% · hull ` : ''}${Math.round(100 * u.hp / T.hpPer)}%${T.home ? '' : ' left'}<div class="info">${T.home ? 'Destroy it and that side is out of the game. Its shield comes back after 5 quiet seconds; its hull never mends. Tap it with battalions selected to attack; siege mechs can shell it from range. Its guns fire back.' : INFO[u.type]}</div>`
         : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`);
     } else {
       const mine = battle.posts.filter(q => q.owner === HUMAN).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.id - b.id);
@@ -747,7 +747,7 @@ function tick() {
     const away = battle.sides[HUMAN].away, d = $('danger'), hull = battle.units.find(u => u.side === HUMAN && TYPES[u.type].home);
     let msg = '';
     if (away > 0) msg = `Landing site lost. Retake it within ${Math.max(0, Math.ceil(HOME_GRACE - away / TICK_HZ))} s or the battle is over.`;
-    else if (hull && hull.alive && battle.tick - hull.lastHitTick < 4 * TICK_HZ) msg = `Your landing site is under attack: ${Math.round(100 * hull.hp / TYPES.hq.hpPer)}% left. Lose it and you are out.`;
+    else if (hull && hull.alive && battle.tick - hull.lastHitTick < 4 * TICK_HZ) msg = hull.shield > 1 ? `Your landing site is under attack: its shield is at ${Math.round(100 * hull.shield / maxShield(battle, hull))}%.` : `Your landing site's shield is down: hull ${Math.round(100 * hull.hp / TYPES.hq.hpPer)}%. Hull damage is never repaired.`;
     else if (home.by >= 0 && home.by !== HUMAN && home.prog > 0) msg = `${battle.skirmish ? sideName(home.by) : 'Ferals'} are taking your landing site: ${Math.round(home.prog * 100)}%`;
     if (msg) { if (battle.tick % 20 === 0) ping('home', home.x, home.y, '#ff5a4d'); }
     if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
@@ -863,10 +863,11 @@ function drawUnit(u, x, y, f, now) {
   const hpPct = u.hp / (T.models * T.hpPer);
 
   if (T.home) {          // a landing site's hull: the station is the picture, this is only its strength
-    if (hpPct < 0.995) {
-      const bw = 22, bx = x - bw / 2, by = y - T.modelR - 7;
-      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.2);
-      ctx.fillStyle = col; ctx.fillRect(bx, by, bw * hpPct, 1.6);
+    if (hpPct < 0.995 || shieldPct < 0.995) {          // shield (pale, comes back) over hull (the side's colour, never does)
+      const bw = 22, bx = x - bw / 2, by = y - T.modelR - 8;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 3.6);
+      ctx.fillStyle = '#bfe6ff'; ctx.fillRect(bx, by, bw * shieldPct, 1);
+      ctx.fillStyle = col; ctx.fillRect(bx, by + 1.4, bw * hpPct, 1.6);
     }
     return;
   }

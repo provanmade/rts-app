@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, step, fingerprint, TICK_HZ, TYPES, HOME_GRACE, knows } from '../public/game/sim.mjs';
+import { createGame, step, fingerprint, TICK_HZ, TYPES, HOME_GRACE, knows, whyNotRefit } from '../public/game/sim.mjs';
 import { generateSkirmish, skirmishFault } from '../public/game/mapgen.mjs';
 import { createRival } from '../public/game/rival.mjs';
 
@@ -101,4 +101,17 @@ test('skirmish: computer players take stations, and games between them end', () 
     if (s.winner !== null) ended++;
   }
   assert.ok(ended >= 1);
+});
+
+test('skirmish: a landing site has a shield that comes back and a hull that never does', () => {
+  const s = createGame({ seed: 4, map: generateSkirmish(41, { sides: ['mech', 'mech'] }), explore: true });
+  const hull = s.units.find(u => u.side === 0 && u.type === 'hq'), m = hull.models[0];
+  assert.ok(TYPES.hq.shield > 0 && Math.abs(m.shield - TYPES.hq.shield) < 1e-6);
+  m.shield = 0; m.hp -= 500; m.lastHit = s.tick; hull.lastHitTick = s.tick;
+  for (let i = 0; i < 3 * TICK_HZ; i++) step(s);
+  assert.equal(m.shield, 0, 'nothing for the first seconds after a hit');
+  for (let i = 0; i < 60 * TICK_HZ; i++) step(s);
+  assert.ok(Math.abs(m.shield - TYPES.hq.shield) < 1e-6, 'the shield is back in full');
+  assert.equal(m.hp, TYPES.hq.hpPer - 500, 'the hull is as it was left');
+  assert.ok(whyNotRefit(s, hull), 'and it cannot be refitted');
 });
