@@ -62,9 +62,9 @@ function emblem(kind) {
 const GLYPHS = {
   // stations (their own drawings are all pads seen from above, too alike at this size)
   base: '<path class="D" d="M8.5 14 4 21H7.5L10 16ZM15.5 14 20 21H16.5L14 16Z"/><path class="M" d="M12 1.5C15 4.5 16 8 16 11V17H8V11C8 8 9 4.5 12 1.5Z"/><path class="L" d="M12 1.5C15 4.5 16 8 16 11V17H12Z"/><path class="D" d="M10.5 8H13.5V11H10.5Z"/><path class="H" d="M10 17H14L12 22Z"/>',
-  pump: '<path class="M" d="M12 2 19 21H15.5L12 11 8.5 21H5Z"/><path class="L" d="M12 2 19 21H15.5L12 11Z"/><path class="D" d="M7 14H17V16.5H7Z"/><path class="H" d="M12 13.5C13.6 16 14.5 17.4 14.5 19A2.5 2.5 0 0 1 9.5 19C9.5 17.4 10.4 16 12 13.5Z"/>',
-  foundry: '<path class="M" d="M2 22V11L8 15V11L14 15V11H22V22Z"/><path class="L" d="M15.5 11V2H20.5V11Z"/><path class="D" d="M2 18.5H22V22H2Z"/><path class="H" d="M5 15.5H8V18.5H5ZM11 15.5H14V18.5H11ZM17 15.5H20V18.5H17Z"/>',
-  lab: '<path class="L" d="M9 1.5H15V4H14V9L20.5 20Q21 22.5 18.5 22.5H5.5Q3 22.5 3.500 20L10 9V4H9Z"/><path class="H" d="M7.800 14.500H16.200L19 19.800Q19.200 21 18.200 21H5.800Q4.800 21 5 19.800Z"/><path class="D" d="M9 1.5H15V4H9Z"/>',
+  pump: '<path class="D" d="M2 20H22V23H2Z"/><path class="H" d="M12 1C7.5 7.5 4.5 11.5 4.5 15.5A7.5 7.5 0 0 0 19.5 15.5C19.5 11.5 16.5 7.5 12 1Z"/><path class="W" d="M8 14.5A4.2 4.2 0 0 0 11.5 19.5 6 6 0 0 1 8 14.5Z"/>',
+  foundry: '<path class="S" d="M1.5 22V11L8 15V11L14.5 15V11H22.5V22Z"/><path class="K" d="M15.5 11V3H20.5V11Z"/><path class="K" d="M1.5 19H22.5V22H1.5Z"/><path class="R" d="M4.5 15.5H7.5V18.5H4.5ZM10.5 15.5H13.5V18.5H10.5ZM16.5 14H20V18.5H16.5Z"/><path class="R" d="M15.5 3H20.5V5H15.5Z"/>',
+  lab: '<path class="W2" d="M9 1.5H15V4H14V9L20.5 20Q21 22.5 18.5 22.5H5.5Q3 22.5 3.5 20L10 9V4H9Z"/><path class="G" d="M7.8 13.5H16.2L19 19.8Q19.2 21 18.2 21H5.8Q4.8 21 5 19.8Z"/><path class="S" d="M8.5 1.5H15.5V4H8.5Z"/>',
   skyport: '<path class="N" d="M12 2A10 10 0 1 0 12 22 10 10 0 1 0 12 2Z" stroke-dasharray="4 2.500"/><path class="L" d="M12 3 13.800 10 21 14.500V16.500L13.800 14.800 13.400 19 15.500 20.500V21.500H8.500V20.500L10.600 19 10.200 14.800 3 16.500V14.500L10.200 10Z"/><path class="M" d="M12 3 10.200 10V14.800L10.600 19 12 19Z"/>',
   // research
   weapons: '<path class="N" d="M12 4A8 8 0 1 0 12 20 8 8 0 1 0 12 4Z"/><path class="T" d="M12 1V7M12 17V23M1 12H7M17 12H23"/><path class="H" d="M12 9.5A2.5 2.5 0 1 0 12 14.5 2.5 2.5 0 1 0 12 9.5Z"/>',
@@ -84,7 +84,7 @@ const GLYPHS = {
   refit: '<path class="L" d="M21 6.5 17.5 10 14 6.5 17.5 3C15 2 12 3 11 5.5 10.4 7.2 10.6 8.8 11.3 10L2.5 18.8 5.2 21.5 14 12.7C15.2 13.4 16.8 13.6 18.5 13 21 12 22 9 21 6.5Z"/><path class="M" d="M2.5 18.8 5.2 21.5 8 18.7 5.3 16Z"/>',
 };
 function glyph(name) {
-  const t = TONES.blue, css = `.L{fill:${t[3]}}.M{fill:${t[2]}}.D{fill:${t[1]}}.H{fill:#ffc266}.W{fill:#fff3d6;stroke:none}path{stroke:${t[0]};stroke-width:1;stroke-linejoin:round}.N{fill:none;stroke:${t[2]};stroke-width:2}.T{fill:none;stroke:${t[3]};stroke-width:2.4;stroke-linecap:round}.X{fill:none;stroke:${t[3]};stroke-width:3.2;stroke-linecap:round}`;
+  const t = TONES.blue, css = `.L{fill:${t[3]}}.M{fill:${t[2]}}.D{fill:${t[1]}}.H{fill:#ffc266}.G{fill:#6fdc74}.R{fill:#ff7a3c}.S{fill:#aeb8c4}.K{fill:#59626e}.W2{fill:#eef4f8}.W{fill:#fff3d6;stroke:none}path{stroke:${t[0]};stroke-width:1;stroke-linejoin:round}.N{fill:none;stroke:${t[2]};stroke-width:2}.T{fill:none;stroke:${t[3]};stroke-width:2.4;stroke-linecap:round}.X{fill:none;stroke:${t[3]};stroke-width:3.2;stroke-linecap:round}`;
   return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 26 26"><style>${css}</style>${GLYPHS[name]}</svg>`);
 }
 
@@ -113,7 +113,17 @@ const CSS = `
 #bottom .modes button.pic.only { flex: 0 0 34px; padding: 0; }
 #bottom .modes button.pic.only .ic { width: 20px; height: 20px; }
 #bottom .modes button.pic.only > span { display: none; }
-#bottom .strip button .ic { width: 26px; height: 26px; }
+/* station tiles: the station's name written above its picture */
+#bottom .strip { margin-top: 3px; }
+#bottom .strip button { width: 64px; min-height: 0; padding: 2px 2px 1px; line-height: 1; }
+#bottom .strip button small { font-size: 10px; line-height: 11px; }
+#bottom .strip button .ic { width: 22px; height: 22px; }
+#bottom .strip button::before { display: block; font-size: 10.5px; line-height: 12px; font-weight: 600; color: #e8ecf1; white-space: nowrap; }
+#bottom .strip button:has(.ic-base)::before { content: 'Landing'; color: #9fd8ff; }
+#bottom .strip button:has(.ic-pump)::before { content: 'Extractor'; color: #ffd27a; }
+#bottom .strip button:has(.ic-foundry)::before { content: 'Foundry'; color: #ffa070; }
+#bottom .strip button:has(.ic-skyport)::before { content: 'Skyport'; color: #c4ecff; }
+#bottom .strip button:has(.ic-lab)::before { content: 'Lab'; color: #9be89f; }
 `;
 
 let sheet = null; const made = new Set();
