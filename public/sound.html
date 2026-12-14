@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>RTS App: sounds</title>
+<style>
+  html, body { margin: 0; background: #12161d; color: #dfe6ee; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  body { padding: max(14px, env(safe-area-inset-top)) 12px 40px; max-width: 460px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 16px; margin: 20px 0 2px; }
+  p { color: #97a3b4; margin: 4px 0 10px; font-size: 13.5px; }
+  .bar { position: sticky; top: 0; z-index: 2; background: #12161d; padding: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button, a.back { flex: 1; font: 600 14px -apple-system, system-ui, sans-serif; color: #dfe6ee; background: #1c2430; border: 1px solid #334158; border-radius: 9px; padding: 11px 4px; text-align: center; text-decoration: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button small { display: block; font-weight: 400; font-size: 11.5px; color: #7f8b9c; margin-top: 1px; }
+  button.on { background: #2a5f86; border-color: #58c4f6; }
+  button.wide { flex: 1 0 100%; }
+  button.hit { background: #263a4f; }
+  .cap { font-size: 12px; color: #7f8b9c; margin-top: 8px; }
+  #state { font-size: 13px; color: #ffe08a; min-height: 18px; margin: 2px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 11.5px; color: #7f8b9c; margin-top: 6px; }
+  td, th { text-align: right; padding: 1px 4px; font-weight: 400; } td:first-child, th:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<h1>Sounds</h1>
+<p>Every sound in the game, made in code. Tap one to hear it. If you hear nothing, check the switch on the side of the phone: these follow the mute switch, and they play alongside music or a podcast without stopping it.</p>
+<div class="bar" data-quiet>
+  <button id="battle" class="wide">Play a battle<small>about 14 seconds, layered the way a fight is</small></button>
+  <button id="toggle">Sound: on</button>
+  <a class="back" href="/">Game</a>
+</div>
+<div id="state"></div>
+<div id="list" data-quiet></div>
+
+<h2>Button tap</h2>
+<p>Every button in the game gives this small tap by itself. This one is a real example: it plays nothing else.</p>
+<div class="grid"><button>An ordinary button</button></div>
+
+<h2>The numbers</h2>
+<p>For checking that every sound was really built: its length, loudest point, average level and rough pitch.</p>
+<div id="nums" class="cap">Tap anything first.</div>
+
+<script type="module">
+import { play, setEnabled, enabled, ready, stats, names } from './game/sound.mjs';
+
+const GROUPS = [
+  ['Mech weapons', 'Dry and mechanical. In a fight these repeat many times a second, so each one is short and quiet.', [
+    ['rifle', 'Rifle', 'line mechs'], ['rifle', 'Rifle, lighter', 'flankers', { rate: 1.2 }], ['rifle', 'Rifle, lightest', 'skiffs', { rate: 1.42 }],
+    ['flak', 'Flak', 'sentinels'], ['siegeFire', 'Siege gun', 'firing'], ['shell', 'Siege shell', 'landing'], ['bomb', 'Bomb', 'strikers'],
+  ]],
+  ['Ferals', 'Wet and close, no metal in them.', [
+    ['bite', 'Bite', 'grazers'], ['bite', 'Bite, heavy', 'haulers', { rate: 0.68 }], ['spit', 'Spit', 'tenders'], ['spit', 'Spit, deep', 'drakes', { rate: 0.8 }],
+    ['feralDie', 'Feral dies', ''], ['packWiped', 'Pack wiped out', ''], ['nestDown', 'Nest destroyed', ''],
+  ]],
+  ['Mechs hit and lost', '', [
+    ['shieldHit', 'Shield hit', ''], ['shieldDown', 'Shield collapses', ''], ['mechDown', 'Mech goes down', 'one of a battalion'],
+    ['unitLost', 'Battalion lost', 'the last one falls'], ['siteDown', 'Landing site destroyed', ''],
+  ]],
+  ['Stations and the yard', '', [
+    ['capture', 'Station captured', ''], ['lost', 'Station lost', ''], ['built', 'Battalion built', ''], ['research', 'Research done', ''], ['refit', 'Refit', ''],
+  ]],
+  ['Your own orders', 'The quietest sounds here, on purpose.', [
+    ['ack', 'Order acknowledged', ''], ['refuse', 'Order refused', ''], ['tap', 'Button tap', ''],
+  ]],
+  ['Alerts and endings', '', [
+    ['raid', 'Raid warning', ''], ['alarm', 'Landing site under attack', ''], ['victory', 'Victory', ''], ['defeat', 'Defeat', ''],
+  ]],
+];
+
+const $ = id => document.getElementById(id);
+const say = msg => { $('state').textContent = msg || ''; };
+let html = '';
+GROUPS.forEach(([title, note, list], g) => {
+  html += `<h2>${title}</h2>${note ? `<p>${note}</p>` : ''}<div class="grid">`;
+  list.forEach(([, label, small], i) => { html += `<button data-s="${g}.${i}">${label}${small ? `<small>${small}</small>` : ''}</button>`; });
+  html += '</div>';
+});
+$('list').innerHTML = html;
+
+function showNums() {
+  const s = stats();
+  let t = '<table><tr><th>sound</th><th>seconds</th><th>peak</th><th>level</th><th>pitch</th><th>kinds</th></tr>';
+  for (const n of names) t += s[n] ? `<tr><td>${n}</td><td>${s[n].seconds}</td><td>${s[n].peak}</td><td>${s[n].rms}</td><td>${s[n].pitch}</td><td>${s[n].variants}</td></tr>` : `<tr><td>${n}</td><td colspan="5">not built</td></tr>`;
+  $('nums').innerHTML = t + '</table>';
+}
+let asked = false;
+function first() {
+  if (asked || !enabled()) return;
+  asked = true;
+  say('Building the sounds…');
+  ready().then(() => { say(''); showNums(); });
+}
+// Touch-down, not click: the same moment the game's own buttons act.
+$('list').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button[data-s]');
+  if (!b) return;
+  first();
+  const [g, i] = b.dataset.s.split('.').map(Number), [name, , , opts] = GROUPS[g][2][i];
+  b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 140);
+  if (!enabled()) return say('Sound is off: turn it on at the top.');
+  // the very first tap builds everything first, then plays
+  ready().then(() => play(name, opts || {}));
+});
+
+const paint = () => { $('toggle').textContent = 'Sound: ' + (enabled() ? 'on' : 'off'); $('toggle').classList.toggle('on', enabled()); };
+$('toggle').addEventListener('pointerdown', () => {
+  const on = !enabled();
+  try { localStorage.setItem('rts.sound', on ? 'on' : 'off'); } catch {}
+  setEnabled(on); paint(); say(on ? '' : 'Sound is off. The game remembers this too.');
+  if (on) first();
+});
+paint();
+
+// ---------- a battle ----------
+// A line of mechs meets two packs: rifles thicken, the ferals close and bite, the siege guns join, things die,
+// a shield gives out, a bomber passes, the pack breaks, and the station is taken.
+let timers = [];
+function battle() {
+  timers.forEach(clearTimeout); timers = [];
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const R = (a, b) => a + Math.random() * (b - a);
+  // A stream of one sound: `per` a second between `from` and `to`, placed left to right by `x`.
+  const stream = (name, from, to, per, x, o = {}) => { for (let t = from; t < to; t += R(0.5, 1.5) * 1000 / per) at(t, () => play(name, { x: x + R(-0.25, 0.25), vol: R(0.7, 1.05), ...o })); };
+  stream('rifle', 0, 2500, 4, -0.3);                       // first contact
+  stream('rifle', 2500, 11000, 10, -0.2);                  // everyone firing
+  stream('rifle', 4000, 9000, 5, 0.3, { rate: 1.2 });      // flankers come round
+  stream('spit', 1500, 9500, 2.2, 0.5);
+  stream('bite', 3200, 10500, 6, 0.1, { rate: 1.15 });
+  stream('bite', 6000, 10000, 1.5, -0.1, { rate: 0.68 });  // haulers arrive
+  stream('shieldHit', 3300, 10500, 3, -0.2);
+  stream('feralDie', 2000, 11200, 2.4, 0.3);
+  stream('flak', 5000, 8000, 1.5, -0.5);
+  for (const t of [2600, 4700, 6900, 9000]) { at(t, () => play('siegeFire', { x: -0.6 })); at(t + 850, () => play('shell', { x: 0.5 })); }
+  at(5600, () => play('mechDown', { x: -0.1 }));
+  at(6500, () => play('shieldDown', { x: -0.2 }));
+  at(7300, () => play('mechDown', { x: -0.3 }));
+  at(7800, () => play('bomb', { x: 0.4 }));
+  at(8600, () => play('packWiped', { x: 0.4 }));
+  at(9900, () => play('mechDown', { x: 0 }));
+  at(11300, () => play('packWiped', { x: 0.2 }));
+  at(12700, () => play('capture'));
+  at(13600, () => { say(''); $('battle').classList.remove('on'); });
+}
+$('battle').addEventListener('pointerdown', () => {
+  if (!enabled()) return say('Sound is off: turn it on at the top.');
+  first(); $('battle').classList.add('on'); say('Playing a battle…');
+  ready().then(battle);
+});
+</script>
+</body>
+</html>
