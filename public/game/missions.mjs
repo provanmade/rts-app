@@ -88,6 +88,23 @@ export const MISSIONS = [
     won: 'It is over.' },
 ];
 
+// The films: a short clip made from a still, with the Commander's log spoken over it (and, three times, an overseer).
+// `before` / `after`: the mission it plays at. `when`: only for that way of winning (see progress.garden / progress.ending).
+// `say`: who speaks and what; shown as text under the film and recorded by `node scripts/films.mjs voice`.
+export const FILMS = [
+  { id: 'mars_open', before: 'm0', from: 'm0', say: [['c', 'Commander\'s log. Eighty years ago we sent living machines to make Mars fit for us. They did the work. Then they stopped answering. Today we go down and take it back.']] },
+  { id: 'mars_close', after: 'm4', from: 'm4', say: [['c', 'The Mars nest is ash. I expected the rest to stop. They did not even slow down. And tonight, for the first time, something spoke. Not to us.'], ['o', 'Contamination at site four. Clearing.']] },
+  { id: 'venus_open', before: 'm5', from: 'venus', say: [['c', 'Venus. They were sent here to scrub the sky, so here they fly. Command still calls it a malfunction. My crews have stopped using that word.']] },
+  { id: 'garden', before: 'm9', from: 'm9', say: [['c', 'This nest has not sent one wave. It is growing something. Nobody ordered a garden. My orders say secure the sector. They do not say how.']] },
+  { id: 'venus_spared', after: 'm9', when: 'spared', from: 'm9', say: [['c', 'We took the stations and left it standing. It let us leave. I have written that down three ways and it reads like a mistake every time. It was not a mistake.']] },
+  { id: 'venus_burned', after: 'm9', when: 'burned', from: 'm9', say: [['c', 'It did not fight until we made it. The garden burned for two days. The sector is secure. That is what the report says.']] },
+  { id: 'ice_open', before: 'm10', from: 'm10', say: [['c', 'Ganymede. Seeded first, left alone the longest. Nothing here is drifting. It scouts. It holds ground. It waits for us to move first.']] },
+  { id: 'mirror', before: 'm11', from: 'm11', say: [['c', 'Third battalion went quiet out here a year ago. We found them. Our machines, our markings. They raised their guns before we did.']] },
+  { id: 'core', before: 'm13', from: 'm13', say: [['c', 'Under the great nest, something is still working. It spoke to us. Once.'], ['o', 'Nearly complete. You may watch.'], ['c', 'Command says destroy it. I could also hold the line, and see.']] },
+  { id: 'end_core', after: 'm13', when: 'core', from: 'm13', say: [['c', 'The light went out a little at a time. Three worlds, quiet. We have them back. I keep saying it. We have them back.']] },
+  { id: 'end_hold', after: 'm13', when: 'hold', from: 'm13', say: [['c', 'We held, and it finished. Whatever it made is not for us, and not against us. For the first time in eighty years, we are the ones who do not know what comes next.']] },
+];
+
 const SLOTS = [[-16, -24], [16, -24], [-12, -10], [12, -10], [-38, -16], [38, -16], [0, -40], [-30, -36], [30, -36]];
 
 // Everything needed to start a mission: the map and the options for createGame, plus how its ferals think.

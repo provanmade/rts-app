@@ -1,11 +1,11 @@
-# Films: the plan
+# Films: the plan (all twelve made 2026-12-14; see `/films.html`)
 
 Tool: Google **Gemini Omni 1.2 Flash** (Veo was withdrawn from this API on 2026-10-22; Omni is Google's replacement).
 Made by `node scripts/films.mjs [name]`, each from one of our stills so the ink style carries over.
 
 ## Limits we design around
 - One clip is 3 to 15 seconds. So every film is a **vignette: one picture coming to life, one thing happening.** No scenes, no cuts.
-- No spoken lines (AI voices and lip movement are the weak point). Story words stay as text under the film, as now.
+- Nobody speaks on screen. The Commander's log is recorded separately and played over the film, and shown as text under it.
 - Each clip comes with its own sound (wind, machines). The game plays it only if Sound is on.
 - Price: about 7 cents a second at 720p. The test (8 s) used 46,336 units = about $0.56. Expect 2 or 3 tries per film.
 

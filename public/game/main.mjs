@@ -7,14 +7,14 @@ import {
 import { createSwarm } from './swarm.mjs';
 import { generateMap, generateSkirmish, SIZES, PLANETS, SQUARE } from './mapgen.mjs';
 import { createRival } from './rival.mjs';
-import { MISSIONS, WORLDS, missionGame } from './missions.mjs';
+import { MISSIONS, WORLDS, FILMS, missionGame } from './missions.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'campaign test 1';
+const BUILD = 'campaign test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -220,6 +220,27 @@ const nextUp = () => MISSIONS.find((m, i) => open(i) && progress.won[m.id] === u
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const worldClose = w => { const c = WORLDS[w].close; return typeof c === 'string' ? c : c[w === 1 ? progress.garden || 'spared' : progress.ending || 'core']; };
 const picStyle = (name, fallback) => `background-image:linear-gradient(180deg, rgba(13,16,22,.05) 30%, rgba(13,16,22,.92)), var(--img-${name}, ${fallback})`;
+// Films: a short clip over its still, the Commander's log spoken over it (when Sound is on) and written under it.
+// A film that will not load simply leaves its still showing. Tap a film to see it again.
+const filmFor = (m, slot) => FILMS.find(f => f[slot] === m.id && (!f.when || f.when === (m.world === 1 ? progress.garden : progress.ending))) || null;
+const filmBox = (f, label) => `
+    <div class="still film" data-film="${f.id}" style="${picStyle(f.from, WORLD_BACK[0])}"><video src="/film/${f.id}.mp4" poster="/img/${f.from}.jpg" playsinline preload="auto"></video><span>${label}</span></div>
+    <div class="said">${f.say.map(([who, t]) => `<p class="${who === 'o' ? 'over' : ''}">${t}</p>`).join('')}</div>`;
+let voice = null;
+function stopFilm() { if (voice) { voice.pause(); voice = null; } }
+function playFilm(root) {
+  stopFilm();
+  const box = root.querySelector('[data-film]'); if (!box) return;
+  const v = box.querySelector('video');
+  v.onerror = () => v.remove();
+  const go = () => {
+    stopFilm();
+    v.muted = !soundOn; v.volume = 0.3; v.currentTime = 0;
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    if (soundOn) { voice = new Audio(`/film/${box.dataset.film}.m4a`); voice.play().catch(() => {}); }
+  };
+  box.onclick = go; go();
+}
 const WORLD_BACK = ['linear-gradient(170deg, #b3552e, #5a2c1c 70%, #2a1712)', 'linear-gradient(170deg, #d9a441, #8a4a1c 65%, #2a1a10)', 'linear-gradient(170deg, #9fc3d6, #4d6f86 70%, #1c2a36)'];
 for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISSIONS.map(m => m.id)]) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
 const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
@@ -227,7 +248,7 @@ const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZ
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
 const SCREENS = {
   home: () => `
-    <div class="hero pic-home"><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
+    <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay loop muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
     <div class="tiles">
       <button class="tile pic-campaign" data-go="campaign"><b>Campaign</b><span>The ferals hold the planet. Land, take their stations, destroy the nest.</span></button>
       <button class="tile pic-skirmish" data-go="skirmish"><b>Skirmish</b><span>One to three rivals, mechs or ferals, on ground nobody has seen.</span></button>
@@ -240,9 +261,10 @@ const SCREENS = {
     <h2>Or</h2>
     <div class="row"><button data-go="open">Open battle: one nest, fresh ground</button></div>`,
   brief: () => { const i = MISSIONS.indexOf(mission), m = mission, w = WORLDS[m.world], first = MISSIONS.findIndex(q => q.world === m.world) === i;
-    return head(`${i} · ${m.name}`) + `
+    const film = filmFor(m, 'before');
+    return head(`${i} · ${m.name}`) + (film ? filmBox(film, `${w.name} · ${w.tag}`) : `
     <div class="still" style="${picStyle(m.id, WORLD_BACK[m.world])}"><span>${w.name} · ${w.tag}</span></div>
-    ${first ? `<p class="story">${w.open}</p><div class="film">Film to come</div>` : ''}
+    ${first ? `<p class="story">${w.open}</p>` : ''}`) + `
     <p class="brief">${m.brief}</p>
     <div class="aim"><b>To win</b>${m.aim}</div>
     <button class="start" data-go="start">${m.skirmish ? 'Start' : 'Land'}</button>`; },
@@ -296,9 +318,10 @@ function showMenu(s) {
   m.innerHTML = `<div class="minner s-${s}">${SCREENS[s]()}</div>`;
   m.classList.remove('off'); m.scrollTop = 0;
   $('overlay').classList.add('off');
+  playFilm(m);
 }
 const redrawMenu = () => { const m = $('menu'), y = m.scrollTop; m.innerHTML = `<div class="minner s-${screen}">${SCREENS[screen]()}</div>`; m.scrollTop = y; };
-const closeMenu = () => $('menu').classList.add('off');
+const closeMenu = () => { stopFilm(); $('menu').innerHTML = ''; $('menu').classList.add('off'); };
 const showIntro = () => { menuFrom = 'home'; showMenu('home'); };
 $('menu').addEventListener('click', e => {
   const b = e.target.closest('[data-go],[data-set],[data-rival],[data-mission]');
@@ -365,11 +388,12 @@ function showMissionResult() {
   }
   const last = won && (i === MISSIONS.length - 1 || MISSIONS[i + 1].world !== m.world), nxt = won && i < MISSIONS.length - 1 ? i + 1 : -1;
   const me = battle.sides[HUMAN], kept = battle.units.filter(u => u.side === HUMAN && u.alive && !TYPES[u.type].structure).length;
+  const endFilm = won ? filmFor(m, 'after') : null;
   const why = won ? m.won : me.away >= HOME_GRACE * TICK_HZ || me.out ? 'Your landing site was lost.' : kept === 0 && !battle.skirmish ? 'Every battalion was lost.' : 'Time ran out.';
   $('card').innerHTML = `
     <h1>${won ? 'Mission won' : 'Mission lost'}</h1>
     <p><b>${i} · ${m.name}.</b> ${why} ${clock(battle.tick)}.</p>
-    ${last ? `<p class="story">${worldClose(m.world)}</p><div class="film">Film to come</div>` : ''}
+    ${endFilm ? filmBox(endFilm, WORLDS[m.world].name) : last ? `<p class="story">${worldClose(m.world)}</p>` : ''}
     ${last && i === MISSIONS.length - 1 ? '<p><b>The campaign is complete.</b></p>' : ''}
     ${nxt >= 0 ? `<button id="next" data-i="${nxt}">Next: ${MISSIONS[nxt].name}</button>` : ''}
     <button id="go" class="${nxt >= 0 ? 'opt' : ''}">${won ? 'Play it again' : 'Try again'}</button>
@@ -378,6 +402,7 @@ function showMissionResult() {
   $('overlay').classList.remove('off');
   $('danger').style.display = 'none'; $('danger').textContent = '';
   wireCard();
+  playFilm($('card'));
 }
 
 function showResult() {
