@@ -123,15 +123,16 @@ function battle() {
   const R = (a, b) => a + Math.random() * (b - a);
   // A stream of one sound: `per` a second between `from` and `to`, placed left to right by `x`.
   const stream = (name, from, to, per, x, o = {}) => { for (let t = from; t < to; t += R(0.5, 1.5) * 1000 / per) at(t, () => play(name, { x: x + R(-0.25, 0.25), vol: R(0.7, 1.05), ...o })); };
-  stream('rifle', 0, 2500, 4, -0.3);                       // first contact
-  stream('rifle', 2500, 11000, 10, -0.2);                  // everyone firing
-  stream('rifle', 4000, 9000, 5, 0.3, { rate: 1.2 });      // flankers come round
-  stream('spit', 1500, 9500, 2.2, 0.5);
-  stream('bite', 3200, 10500, 6, 0.1, { rate: 1.15 });
-  stream('bite', 6000, 10000, 1.5, -0.1, { rate: 0.68 });  // haulers arrive
-  stream('shieldHit', 3300, 10500, 3, -0.2);
-  stream('feralDie', 2000, 11200, 2.4, 0.3);
-  stream('flak', 5000, 8000, 1.5, -0.5);
+  // the same ceilings the game keeps
+  stream('rifle', 0, 2500, 2.5, -0.3);                     // first contact
+  stream('rifle', 2500, 11000, 4.5, -0.2);                 // everyone firing
+  stream('rifle', 4000, 9000, 1.2, 0.3, { rate: 1.2 });    // flankers come round
+  stream('spit', 1500, 9500, 1.2, 0.5);
+  stream('bite', 3200, 10500, 3.5, 0.1, { rate: 1.15 });
+  stream('bite', 6000, 10000, 0.8, -0.1, { rate: 0.68 });  // haulers arrive
+  stream('shieldHit', 3300, 10500, 0.8, -0.2);
+  stream('feralDie', 2000, 11200, 1.2, 0.3);
+  stream('flak', 5000, 8000, 0.8, -0.5);
   for (const t of [2600, 4700, 6900, 9000]) { at(t, () => play('siegeFire', { x: -0.6 })); at(t + 850, () => play('shell', { x: 0.5 })); }
   at(5600, () => play('mechDown', { x: -0.1 }));
   at(6500, () => play('shieldDown', { x: -0.2 }));

@@ -8,7 +8,8 @@
 // - Nothing exists until the first touch (iOS needs one), and nothing at all if sound is off.
 // - Every sound is built once into a short recording (a few variants for the common ones) and replayed,
 //   so a shot costs three small audio nodes.
-// - Each sound has a shortest gap between plays and a most-at-once; there is a cap on everything together.
+// - Each sound has a shortest gap between plays and a most-at-once; there is a cap on everything together (10).
+//   Only what is on screen is heard (see frame); shots dip for a moment under anything bigger.
 //   Shots are low priority and are dropped first; alerts take a shot's place when the cap is reached.
 // - The audio session is 'ambient' where the browser allows it: the phone's mute switch silences the game
 //   and the game does not stop music or a podcast.
@@ -17,11 +18,11 @@
 const HAS = typeof window !== 'undefined';
 const AC = HAS && (window.AudioContext || window.webkitAudioContext);
 const OAC = HAS && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
-const MAX_VOICES = 14;
+const MAX_VOICES = 10;
 
 let on = true;
 try { if (HAS && localStorage.getItem('rts.sound') === 'off') on = false; } catch {}
-let ctx = null, master = null, warmed = null;
+let ctx = null, master = null, texture = null, warmed = null;
 let sink = null;                 // tests swap the player for a recorder
 const voices = [];               // what is playing now: { name, pri, src, g, end }
 const lastAt = {};               // name -> when it last started
@@ -101,7 +102,7 @@ function clank(ac, out, t, f, d, v) {
 // pri: 1 = battle texture (dropped first), 2 = events, 3 = alerts and the player's own taps. n: variants.
 const SOUNDS = {
   // --- weapons
-  rifle: { d: 0.17, v: 0.26, gap: 0.06, max: 5, pri: 1, n: 4, make(ac, out, t) {
+  rifle: { d: 0.17, v: 0.26, gap: 0.1, max: 3, pri: 1, n: 4, make(ac, out, t) {
     const dr = drive(ac, out, 2.5);
     nz(ac, dr, t, 0.016, { hp: 3800, v: 0.45 });
     nz(ac, dr, t, J(0.07, 0.2), { bp: J(1700, 0.15), to: 600, q: 0.7, v: 0.8 });
@@ -136,17 +137,17 @@ const SOUNDS = {
     nz(ac, out, t + 0.1, 0.45, { bp: 1800, to: 500, q: 0.5, a: 0.02, v: 0.14 });
   } },
   // --- ferals: wet, close, no metal
-  bite: { d: 0.15, v: 0.24, gap: 0.07, max: 4, pri: 1, n: 4, make(ac, out, t) {
+  bite: { d: 0.15, v: 0.22, gap: 0.12, max: 3, pri: 1, n: 4, make(ac, out, t) {
     nz(ac, out, t, 0.012, { hp: 2600, v: 0.35 });                                        // teeth
     nz(ac, out, t + 0.008, J(0.06, 0.2), { bp: J(1500, 0.15), to: J(480, 0.1), q: 4, v: 0.9 });
     os(ac, out, t + 0.01, 0.07, { f: J(410, 0.12), f1: 170, vib: 60, vibAmt: 50, lp: 1200, v: 0.3 });
   } },
-  spit: { d: 0.32, v: 0.24, gap: 0.14, max: 3, pri: 1, n: 3, make(ac, out, t) {
+  spit: { d: 0.32, v: 0.22, gap: 0.25, max: 2, pri: 1, n: 3, make(ac, out, t) {
     nz(ac, out, t, J(0.17, 0.15), { bp: J(2500, 0.1), to: 480, q: 3, a: 0.012, v: 0.8 });
     os(ac, out, t + 0.03, 0.14, { f: J(300, 0.1), f1: 130, vib: 45, vibAmt: 40, lp: 900, a: 0.01, v: 0.3 });
     nz(ac, out, t + 0.17, 0.09, { bp: 700, q: 2, a: 0.004, v: 0.3 });                    // it lands
   } },
-  feralDie: { d: 0.38, v: 0.3, gap: 0.09, max: 3, pri: 1, n: 4, make(ac, out, t) {
+  feralDie: { d: 0.38, v: 0.26, gap: 0.2, max: 2, pri: 1, n: 4, make(ac, out, t) {
     const f = J(520, 0.2);
     os(ac, out, t, 0.2, { type: 'sawtooth', f, f1: f * 0.27, vib: J(34, 0.3), vibAmt: 45, bp: J(1250, 0.15), q: 5, a: 0.008, v: 0.6 });
     nz(ac, out, t + 0.07, 0.16, { bp: J(680, 0.15), to: 300, q: 2, a: 0.006, v: 0.7 });
@@ -165,7 +166,7 @@ const SOUNDS = {
     for (const k of [0.25, 0.5, 0.82, 1.2]) nz(ac, out, t + k, 0.2, { bp: R(400, 900), to: 200, q: 2.5, a: 0.006, v: 0.35 });
   } },
   // --- mechs and machines going down
-  mechDown: { d: 0.6, v: 0.42, gap: 0.12, max: 3, pri: 2, n: 3, make(ac, out, t) {
+  mechDown: { d: 0.6, v: 0.42, gap: 0.25, max: 2, pri: 2, n: 3, make(ac, out, t) {
     const dr = drive(ac, out, 4);
     nz(ac, dr, t, 0.3, { bp: J(360, 0.15), q: 0.9, v: 0.8 });
     os(ac, dr, t, 0.3, { f: J(84, 0.1), f1: 34, v: 0.7 });
@@ -188,7 +189,7 @@ const SOUNDS = {
     os(ac, out, t + 0.2, 1.6, { type: 'sawtooth', f: 99.5, f1: 55, lp: 620, a: 0.1, v: 0.22 });
     for (const [k, f] of [[0.32, 170], [0.6, 128], [0.98, 96]]) clank(ac, out, t + k, f, 0.3, 0.2);
   } },
-  shieldHit: { d: 0.12, v: 0.13, gap: 0.09, max: 3, pri: 1, n: 3, make(ac, out, t) {
+  shieldHit: { d: 0.12, v: 0.1, gap: 0.25, max: 1, pri: 1, n: 3, make(ac, out, t) {
     os(ac, out, t, 0.06, { f: J(1900, 0.08), f1: 1250, v: 0.6 });
     nz(ac, out, t, 0.05, { bp: J(5200, 0.1), q: 6, v: 0.8 });
   } },
@@ -313,6 +314,7 @@ function unlock() {
     const lim = ctx.createDynamicsCompressor();      // a ceiling, so a pile-up cannot get harsh
     lim.threshold.value = -14; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.003; lim.release.value = 0.15;
     master.connect(lim); lim.connect(ctx.destination);
+    texture = ctx.createGain(); texture.connect(master);      // shots and bites go through here, and dip while something bigger sounds
     try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); s.connect(ctx.destination); s.start(0); } catch {}   // iOS: something must play inside the touch
     warm();
   }
@@ -355,7 +357,8 @@ export function play(name, o = {}) {
   g.gain.value = S.v * Math.max(0, Math.min(2, o.vol ?? 1));
   let tail = g;
   if (o.x && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.x)); g.connect(p); tail = p; }
-  tail.connect(master);
+  tail.connect(S.pri <= 1 ? texture : master);
+  if (S.pri >= 2 && S.d >= 0.4) { const g2 = texture.gain; g2.cancelScheduledValues(now); g2.setTargetAtTime(0.4, now, 0.015); g2.setTargetAtTime(1, now + Math.min(S.d, 0.9) * 0.7, 0.2); }
   const rate = (o.rate || 1) * (S.n > 1 ? J(1, 0.05) : 1);
   let src;
   if (list) {
@@ -384,7 +387,7 @@ const GUNS = {
   grazer: ['bite', 1.15], harrier: ['bite', 1.32], climber: ['bite', 0.95], hauler: ['bite', 0.68],
   tender: ['spit', 1], drake: ['spit', 0.8],
 };
-const PACE = { rifle: [2.2, 11], flak: [0.9, 3], bite: [1.6, 8], spit: [0.9, 4] };      // shots a second: [for one individual, ceiling]
+const PACE = { rifle: [1.3, 5.5], flak: [0.6, 2], bite: [1, 4.5], spit: [0.6, 2.2] };      // shots a second: [for one individual, ceiling]
 const HZ = 20;
 let fb = null, ft = -1, ended = false, dangerAt = -1e9, dangerWas = false;
 const shields = new Map(), cadence = new Map(), landing = [];
@@ -395,12 +398,16 @@ export function frame(b, o = {}) {
   fb = b; ft = b.tick;
   if (!on) { shields.clear(); return; }
   const me = o.me ?? 0, sees = o.sees || (() => true), v = o.view;
-  // Where a thing is on the screen: left/right, and quieter the further off screen it is. Out of sight: no sound.
+  // The usual rule for this kind of game: you hear the fight you are looking at. A thing on screen is loudest at the
+  // middle and a little quieter toward the edges; just past the edge it fades out; further off, or hidden by fog, it is
+  // silent. Pulling the view back makes everything quieter. What happens elsewhere reaches the player as alerts instead.
+  const zoom = v && v.sc && v.base ? Math.max(0.45, Math.min(1, Math.sqrt(v.sc / v.base))) : 1;
   const at = (x, y) => {
     if (x == null || !sees(x, y)) return null;
     if (!v || !v.sc || !v.w) return { x: 0, vol: 1 };
     const fx = (x - v.cx) * v.sc / (v.w / 2), fy = (y - v.cy) * v.sc / (v.h / 2), far = Math.max(Math.abs(fx), Math.abs(fy));
-    return { x: Math.max(-1, Math.min(1, fx)) * 0.7, vol: far <= 1 ? 1 : Math.max(0.1, 0.4 / (far * far)) };
+    if (far > 1.3) return null;
+    return { x: Math.max(-1, Math.min(1, fx)) * 0.7, vol: zoom * (far <= 1 ? 1 - 0.3 * far * far : 0.7 * (1.3 - far) / 0.3) };
   };
   const loud = (p, least) => ({ x: p ? p.x : 0, vol: Math.max(least, p ? p.vol : 0) });      // things the player must not miss
 
@@ -441,7 +448,7 @@ export function frame(b, o = {}) {
       if (was !== undefined && u.shield < was - 0.01 && b.tick - u.lastHitTick <= 1) {
         const p = at(u.x, u.y);
         if (was > 1 && u.shield <= 1) play('shieldDown', u.type === 'hq' && u.side === me ? loud(p, 0.8) : p || { vol: 0 });
-        else if (p && Math.random() < 0.2) play('shieldHit', p);
+        else if (p && Math.random() < 0.1) play('shieldHit', p);
       }
       shields.set(u.id, u.shield);
     }
