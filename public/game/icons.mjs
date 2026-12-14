@@ -79,6 +79,7 @@ const GLYPHS = {
   stop: '<path class="H" d="M8 2H16L22 8V16L16 22H8L2 16V8Z"/><path class="W" d="M7 10H17V14H7Z"/>',
   dig: '<path class="D" d="M3 22 6 14H18L21 22Z"/><path class="M" d="M7 14 9 9H15L17 14Z"/><path class="L" d="M11 9V1H13V9Z"/><path class="H" d="M2 13 5 15 3 18ZM22 13 19 15 21 18Z"/>',
   deselect: '<path class="N" d="M12 3A9 9 0 1 0 12 21 9 9 0 1 0 12 3Z" stroke-dasharray="3.2 2.4"/><path class="X" d="M8 8 16 16M16 8 8 16"/>',
+  cancel: '<path class="N" d="M12 3A9 9 0 1 0 12 21 9 9 0 1 0 12 3Z" style="stroke:#ffc266"/><path class="X" d="M6 18 18 6" style="stroke:#ffc266"/>',
   close: '<path class="X" d="M6 6 18 18M18 6 6 18"/>',
   refit: '<path class="L" d="M21 6.5 17.5 10 14 6.5 17.5 3C15 2 12 3 11 5.5 10.4 7.2 10.6 8.8 11.3 10L2.5 18.8 5.2 21.5 14 12.7C15.2 13.4 16.8 13.6 18.5 13 21 12 22 9 21 6.5Z"/><path class="M" d="M2.5 18.8 5.2 21.5 8 18.7 5.3 16Z"/>',
 };
@@ -103,6 +104,12 @@ const CSS = `
 #bottom .modes.slim.works button.pic .ic { width: 24px; height: 24px; }
 #bottom .modes.slim.works button.pic b { font-size: 12.5px; }
 #bottom .modes.slim.works button.pic small { font-size: 10.5px; }
+/* the four order buttons: symbol beside the word, the small words beneath, four across */
+#bottom .modes:not(.slim) button.pic { display: block; flex: 1; text-align: center; padding: 3px 0; white-space: nowrap; overflow: hidden; }
+#bottom .modes:not(.slim) button.pic > span { display: contents; }
+#bottom .modes:not(.slim) button.pic .ic { width: 17px; height: 17px; margin-right: 2px; vertical-align: -3px; }
+#bottom .modes:not(.slim) button.pic b { display: inline; font-size: 12.5px; letter-spacing: -0.2px; }
+#bottom .modes:not(.slim) button.pic small { font-size: 10.5px; margin-top: 1px; }
 #bottom .modes button.pic.only { flex: 0 0 34px; padding: 0; }
 #bottom .modes button.pic.only .ic { width: 20px; height: 20px; }
 #bottom .modes button.pic.only > span { display: none; }
