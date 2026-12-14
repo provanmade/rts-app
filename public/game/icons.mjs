@@ -99,6 +99,7 @@ const CSS = `
 /* five buttons in the row (four things to build and Close): no room for names, so picture and price only */
 #bottom .modes.slim.two:has(button.pic:nth-child(5)) button.pic b { display: none; }
 #bottom .modes.slim.two:has(button.pic:nth-child(5)) button.pic small { font-size: 14px; }
+#bottom .modes.slim.two:has(.ic-weapons) button.pic .ic { width: 22px; height: 22px; }
 #bottom .modes.slim.works button.pic .ic { width: 24px; height: 24px; }
 #bottom .modes.slim.works button.pic b { font-size: 12.5px; }
 #bottom .modes.slim.works button.pic small { font-size: 10.5px; }
