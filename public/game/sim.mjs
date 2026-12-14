@@ -983,21 +983,34 @@ function sideOrder(state, o) {
   if (o.kind === 'work') {
     if (whyNotWork(state, o.side, o.post, o.work)) return false;
     const p = state.posts[o.post];
-    sd.res -= workCost(state, p, o.work);
-    p.work = { kind: o.work, ticks: WORKS[o.work].time * TICK_HZ };
+    const paid = workCost(state, p, o.work);
+    sd.res -= paid;
+    p.work = { kind: o.work, ticks: WORKS[o.work].time * TICK_HZ, paid };
     return true;
   }
   if (o.kind === 'build') {
     if (whyNotBuild(state, o.side, o.post, o.type)) return false;
     sd.res -= COST[o.type];
-    state.posts[o.post].build = { type: o.type, ticks: BUILD_TIME * TICK_HZ };
+    state.posts[o.post].build = { type: o.type, ticks: BUILD_TIME * TICK_HZ, paid: COST[o.type] };
     return true;
   }
   if (o.kind === 'research') {
     if (whyNotResearch(state, o.side, o.tech)) return false;
-    sd.res -= techCost(state, o.side, o.tech);
-    sd.research = { tech: o.tech, ticks: RESEARCH_TIME * TICK_HZ };
+    const paid = techCost(state, o.side, o.tech);
+    sd.res -= paid;
+    sd.research = { tech: o.tech, ticks: RESEARCH_TIME * TICK_HZ, paid };
     state.events.push({ type: 'researching', side: o.side, tech: o.tech });
+    return true;
+  }
+  // Changing your mind: anything still being built or researched can be called off, and all of its price comes back.
+  if (o.kind === 'cancel') {
+    const p = state.posts[o.post];
+    let back = null;
+    if (o.what === 'research') { if (sd.research) { back = sd.research.paid; sd.research = null; } }
+    else if (p && p.owner === o.side && (o.what === 'build' || o.what === 'work') && p[o.what]) { back = p[o.what].paid; p[o.what] = null; }
+    if (back === null) return false;
+    sd.res += back || 0;
+    state.events.push({ type: 'cancelled', side: o.side, what: o.what, post: p ? p.id : -1, back: back || 0 });
     return true;
   }
   if (o.kind === 'refit') {
@@ -1017,7 +1030,7 @@ function sideOrder(state, o) {
   }
   return false;
 }
-const SIDE_ORDERS = { build: 1, research: 1, refit: 1, work: 1 };
+const SIDE_ORDERS = { cancel: true, build: 1, research: 1, refit: 1, work: 1 };
 
 // Stations change hands, pay out, and finish what they are building.
 function economy(state) {

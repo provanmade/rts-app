@@ -12,7 +12,7 @@ import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; 
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'stations test 2';
+const BUILD = 'stations test 3';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -355,20 +355,20 @@ function postPanel(p) {
   const home = p.home === HUMAN;
   const workBtn = (kind, title, what) => {
     const doing = p.work && p.work.kind === kind;
-    return btn('work', kind, title, p[kind] ? 'built' : doing ? 'being built' : `${what} · ${workCost(battle, p, kind)}`, p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy', kind);
+    return btn('work', kind, title, p[kind] ? 'built' : doing ? 'tap to cancel' : `${what} · ${workCost(battle, p, kind)}`, doing ? 'undo' : p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy', kind);
   };
   const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'must fall first' : 'guns · must fall first')}</div>`;
   if (K.builds) {
-    const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]}`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy', t)).join('');
-    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
+    const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), p.build && p.build.type === t ? 'cancel' : `${COST[t]}`, p.build && p.build.type === t ? 'undo' : whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy', t)).join('');
+    const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}. Tap it again to cancel.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
     return `<b>${postName(p)}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
-      return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy', t);
+      return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), me.research && me.research.tech === t ? 'cancel' : c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, me.research && me.research.tech === t ? 'undo' : c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy', t);
     }).join('');
-    return `<b>${postName(p)}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
+    return `<b>${postName(p)}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}. Tap it again to cancel.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
   return `<b>${postName(p)}</b> · yours${show}${works}<div class="info">${POST_INFO[p.kind]} Lose the station and you lose what you built on it.</div>`;
 }
@@ -459,20 +459,28 @@ function act(a, arg) {
   } else if (a === 'work') {
     if (blocked()) return;
     const p = battle.posts[panelPost];
-    if (!p || p[arg] || (p.work && p.work.kind === arg)) return;
+    if (p && p.work && p.work.kind === arg) { cancel('work'); updateBottom(); return; }
+    if (!p || p[arg]) return;
     const why = whyNotWork(battle, HUMAN, panelPost, arg);
-    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'work', post: panelPost, work: arg });
+    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'work', post: panelPost, work: arg });
   } else if (a === 'build') {
     if (blocked()) return;
+    const p = battle.posts[panelPost];
+    if (p && p.build && p.build.type === arg) { cancel('build'); updateBottom(); return; }
     const why = whyNotBuild(battle, HUMAN, panelPost, arg);
-    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'build', post: panelPost, type: arg });
+    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'build', post: panelPost, type: arg });
   } else if (a === 'tech') {
     if (blocked()) return;
+    if (battle.sides[HUMAN].research && battle.sides[HUMAN].research.tech === arg) { cancel('research'); updateBottom(); return; }
     const why = whyNotResearch(battle, HUMAN, arg);
-    if (why) toast(why); else outbox.push({ side: HUMAN, kind: 'research', tech: arg });
+    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'research', tech: arg });
   }
   updateBottom();
 }
+// Calling off what a station is building (or the research): the whole price comes back. A second touch straight
+// after ordering is taken as a slip of the finger, not a change of mind.
+let ordered = 0;
+function cancel(what) { if (performance.now() - ordered > 700) outbox.push({ side: HUMAN, kind: 'cancel', what, post: panelPost }); }
 // The station row slides sideways, so its tiles act on a tap (finger down and up in one place), not on touch-down.
 let stripTap = null;
 $('bottom').addEventListener('pointerdown', e => { const b = e.target.closest('[data-tap]'); stripTap = b && phase === 'playing' ? { act: b.dataset.tap, arg: b.dataset.arg, x: e.clientX, y: e.clientY } : null; });
@@ -750,6 +758,8 @@ function tick() {
       if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
       else if (ev.from === HUMAN) { toast(`${battle.skirmish ? sideName(ev.side) : 'The ferals'} took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
       updateBottom();
+    } else if (ev.type === 'cancelled' && ev.side === HUMAN) {
+      toast(`Cancelled: ${ev.back} supplies back`);
     } else if (ev.type === 'built' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
       toast(`New ${TYPES[ev.unitType].name.toLowerCase()} ready at the ${postName(battle.posts[ev.post]).toLowerCase()}`);

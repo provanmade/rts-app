@@ -376,3 +376,26 @@ test('battalions built one after another at a station do not stand on each other
   assert.equal(built.length, 3);
   for (const a of built) for (const b of built) if (a.id < b.id) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 2 * TYPES.siege.radius - 1, `${a.id} and ${b.id} are ${Math.hypot(a.x - b.x, a.y - b.y).toFixed(1)} apart`);
 });
+
+test('a build, a station work and research can each be cancelled for the full price', () => {
+  const s = createGame({ seed: 6 });
+  const home = s.posts.find(p => p.home === 0), lab = s.posts.find(p => POST_KINDS[p.kind].research);
+  lab.owner = 0; s.sides[0].res = 2000;
+  const before = s.units.length;
+  step(s, [{ side: 0, kind: 'build', post: home.id, type: 'siege' }, { side: 0, kind: 'work', post: home.id, work: 'quarters' }, { side: 0, kind: 'research', tech: 'weapons' }]);
+  assert.ok(home.build && home.work && s.sides[0].research);
+  const spent = 2000 - s.sides[0].res;
+  assert.ok(spent > COST.siege + 300);
+  for (let i = 0; i < 5 * TICK_HZ; i++) { lab.owner = 0; step(s); }
+  const res = s.sides[0].res;
+  step(s, [{ side: 1, kind: 'cancel', what: 'build', post: home.id }]);                 // not the other side's to cancel
+  assert.ok(home.build);
+  step(s, [{ side: 0, kind: 'cancel', what: 'build', post: home.id }, { side: 0, kind: 'cancel', what: 'work', post: home.id }, { side: 0, kind: 'cancel', what: 'research', post: -1 }]);
+  assert.ok(!home.build && !home.work && !s.sides[0].research);
+  assert.ok(Math.abs(s.sides[0].res - res - spent) < 2, 'everything paid came back');
+  for (let i = 0; i < 40 * TICK_HZ; i++) step(s);
+  assert.equal(s.units.slice(before).filter(u => u.side === 0).length, 0, 'nothing was built');
+  assert.equal(s.sides[0].tech.weapons, 0); assert.ok(!home.quarters);
+  // and the station is free to build something else straight away
+  assert.ok(!whyNotBuild(s, 0, home.id, 'flanker'));
+});
