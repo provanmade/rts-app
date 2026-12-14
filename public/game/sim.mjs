@@ -45,6 +45,7 @@ export const NEST_TIME_CAP = 12 * 60;   // an attack on a nest fails if the nest
 // ---- the economy (only in battles that have stations; see createGame)
 export const GAME_MAP = { w: 200, h: 320 };      // the size of the small map; tests build their own battles on it
 export const START_SUPPLIES = 100;
+export const HOME_HP = 2500;            // skirmish: a landing site's own strength; the side is out when it is destroyed
 export const HOME_GRACE = 45;           // a side whose landing site is in enemy hands this long has lost
 export const RIFT_CELL = 4;             // route-finding works on squares this big
 export const RIFT_CLEAR = 7;            // and keeps battalion centres this far from a rift's edge
@@ -200,6 +201,14 @@ export const TYPES = {
     frontArmor: 1, flank: [1, 1, 1], indirect: false, structure: true, core: true, creature: true,
     form: [[0, 0]],
     spawn: { every: SPAWN_EVERY, first: SPAWN_FIRST, cap: SPAWN_CAP, cycle: ['grazer', 'grazer', 'tender', 'grazer', 'hauler'] },
+  },
+  // A landing site's hull (skirmish only): stands on the landing-site station. While it stands the station cannot be
+  // taken; when it is destroyed its side is out, and the empty station is then anyone's to occupy.
+  hq: {
+    name: 'Landing site', models: 1, hpPer: HOME_HP, shield: 0, speed: 0, turn: 0,
+    range: 0, minRange: 0, dps: 0, arc: 0, radius: 7, modelR: 6,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, structure: true, home: true,
+    form: [[0, 0]],
   },
 };
 
@@ -546,6 +555,7 @@ export function createBattle({ seed = 1, armies, skirmish = false, timeCap = TIM
   for (const sd of state.sides) {
     sd.hasCore = state.units.some(u => u.side === sd.id && TYPES[u.type].core);
     sd.hasHome = state.posts.some(p => p.home === sd.id);      // a landing site to lose
+    sd.hasHq = state.units.some(u => u.side === sd.id && TYPES[u.type].home);      // ...that has to be destroyed (skirmish)
   }
   for (const u of state.units) clampTo(state, u, TYPES[u.type].radius);
   return state;
@@ -1036,7 +1046,9 @@ function economy(state) {
         if (p.fortHp <= 0) { p.fort = false; p.fortHp = 0; state.events.push({ type: 'fortdown', post: p.id, side: p.owner }); }
       } else p.fortHp = Math.min(fortMax(p), p.fortHp + fortMax(p) * FORT_MEND * DT);
     }
-    if (p.fort && who !== p.owner) {
+    // A landing site whose hull still stands cannot be taken at all: it has to be destroyed.
+    const hull = p.home >= 0 && p.home === p.owner && state.sides[p.home].hasHq && !state.sides[p.home].out;
+    if ((p.fort || hull) && who !== p.owner) {
       if (p.prog > 0) { p.prog = 0; p.by = -1; }
     } else if (n === 1 && who !== p.owner) {
       if (p.by !== who) { p.by = who; p.prog = 0; }
@@ -1708,7 +1720,8 @@ export function step(state, orders = []) {
   // A side is out when it has nothing left, or when it had a nest and the nest is gone.
   const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
   // (In a skirmish a side with a landing site is only out by losing it: with no battalions left it can still build.)
-  const left = state.sides.map((sd, i) => !sd.out && (sd.hasCore ? core[i] : (state.skirmish && sd.hasHome) || state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
+  const hq = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].home));
+  const left = state.sides.map((sd, i) => !sd.out && (sd.hasCore ? core[i] : sd.hasHq ? hq[i] : (state.skirmish && sd.hasHome) || state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
   const standing = left.filter(Boolean).length;
   // With others still playing, a side that is out leaves the map: its battalions or packs are lost and its stations stand empty.
   if (standing >= 2) state.sides.forEach((sd, i) => {
@@ -1721,7 +1734,7 @@ export function step(state, orders = []) {
   if (standing === 0) state.winner = -1;                       // draw
   else if (standing === 1) state.winner = left.indexOf(true);
   else if (state.tick >= state.timeCap * TICK_HZ) {
-    if (core.filter(Boolean).length === 1) state.winner = core.indexOf(true);      // the nest held out
+    if (!state.skirmish && core.filter(Boolean).length === 1) state.winner = core.indexOf(true);      // the nest held out
     else {
       const s = state.sides.map(sd => strength(state, sd.id));
       const top = Math.max(...s);

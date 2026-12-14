@@ -28,7 +28,7 @@ export function ground(ctx, battle, MAP, env) {
 const lives = new WeakMap();
 function hash(a, b, c) { let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function scatter(battle, MAP) {
-  const T = battle.terrain, rifts = battle.rifts || [], nest = battle.units.find(u => TYPES[u.type] && TYPES[u.type].structure);
+  const T = battle.terrain, rifts = battle.rifts || [], nest = battle.units.find(u => TYPES[u.type] && TYPES[u.type].core);
   const clear = (x, y) => {
     if (x < 3 || y < 3 || x > MAP.w - 3 || y > MAP.h - 3) return false;
     if (T) { const v = groundLevel(T, x, y); if (v !== 0 && v !== 1) return false; }

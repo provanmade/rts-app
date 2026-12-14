@@ -58,10 +58,10 @@ export function createRival(side) {
     if (!mine.length) return out;
 
     // ---- what it knows
-    for (const p of s.posts) if (p.home >= 0 && p.home !== side && knows(s, side, p.x, p.y)) hearts.set('p' + p.id, { post: p });
-    for (const u of foes) if (TYPES[u.type].core) hearts.set('u' + u.id, { unit: u });
+    for (const p of s.posts) if (p.home >= 0 && p.home !== side && !s.sides[p.home].hasHq && knows(s, side, p.x, p.y)) hearts.set('p' + p.id, { post: p });
+    for (const u of foes) if (TYPES[u.type].core || TYPES[u.type].home) hearts.set('u' + u.id, { unit: u });
     for (const [k, h] of hearts) if (h.post ? s.sides[h.post.home].out : !h.unit.alive) hearts.delete(k);
-    const stations = s.posts.filter(p => p.owner !== side && p.home < 0 && knows(s, side, p.x, p.y));
+    const stations = s.posts.filter(p => p.owner !== side && (p.home < 0 || s.sides[p.home].out) && knows(s, side, p.x, p.y));
 
     // ---- the scout: the fastest group, looking at the nearest spot nobody of ours has seen
     const fast = mine.filter(u => !TYPES[u.type].air && (u.type === 'flanker' || u.type === 'grazer')).sort((a, b) => a.id - b.id)[0] || null;
@@ -110,7 +110,7 @@ export function createRival(side) {
     if (scout) go(scout, scoutAt.x, scoutAt.y, 'scout' + scoutAt.x + ',' + scoutAt.y, 'move');
 
     const gd = Math.hypot(goal.x - cx, goal.y - cy) || 1, bx = (cx - goal.x) / gd, by = (cy - goal.y) / gd;      // from the goal back toward us
-    const core = goal.type && TYPES[goal.type].core;            // going for a nest: shoot it, do not stand on it
+    const core = goal.type && (TYPES[goal.type].core || TYPES[goal.type].home);            // going for a nest: shoot it, do not stand on it
     const spread = n => ((n % 2) ? 1 : -1) * (6 + 7 * Math.floor(n / 2));
     let li = 0, si = 0, fi = 0;
     for (const u of body) {

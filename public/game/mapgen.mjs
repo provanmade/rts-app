@@ -267,7 +267,7 @@ function buildSkirmish(seed, sides, size, planet, plain) {
   sides.forEach((kind, i) => {
     const k = order[i], put = (fwd, lat) => turn(local(fwd, lat), k);
     if (kind === 'feral') armies.push([{ type: 'nest', x: starts[k].x, y: starts[k].y }, ...PACKS.map(([f, l, type]) => { const q = put(f, l); return { type, x: q[0], y: q[1] }; })]);
-    else { bases.push({ kind: 'base', x: starts[k].x, y: starts[k].y, owner: i }); armies.push(MECHS.map(([f, l, type]) => { const q = put(f, l); return { type, x: q[0], y: q[1] }; })); }
+    else { bases.push({ kind: 'base', x: starts[k].x, y: starts[k].y, owner: i }); armies.push([{ type: 'hq', x: starts[k].x, y: starts[k].y }, ...MECHS.map(([f, l, type]) => { const q = put(f, l); return { type, x: q[0], y: q[1] }; })]); }
   });
   return {
     key: 'skirmish', skirmish: true, seed, size, planet, kinds: sides.slice(), starts: order.slice(0, n).map(k => starts[k]),
@@ -283,7 +283,7 @@ function buildSkirmish(seed, sides, size, planet, plain) {
 export function skirmishFault(M) {
   const s = createGame({ seed: 1, map: M });
   for (const p of s.posts) if (inRift(s, p, 8)) return `${p.kind} at ${p.x},${p.y} is in a wall`;
-  for (const u of s.units) if (inRift(s, u, u.type === 'nest' ? 8 : 3)) return `a ${u.type} starts in a wall`;
+  for (const u of s.units) if (inRift(s, u, u.type === 'nest' || u.type === 'hq' ? 8 : 3)) return `a ${u.type} starts in a wall`;
   for (const a of M.starts) {
     let near = Infinity;
     for (const p of s.posts) {

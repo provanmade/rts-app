@@ -11,7 +11,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'skirmish test 1';
+const BUILD = 'skirmish test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -163,16 +163,16 @@ const toWorld = e => worldOf(local(e));
 // What you can see right now (fog of war). `sight` is the picture of seen ground, `known` the ground seen at
 // any time this battle, `seen` the enemy battalions and packs in view, `lastOwner` who held each station when
 // you last saw it. None of it touches the rules: it only decides what is drawn and what a tap can reach.
-let sight = null, known = null, seen = new Set(), lastOwner = [], fogPic = null, nestFound = false;
+let sight = null, known = null, seen = new Set(), lastOwner = [], fogPic = null, nestFound = new Set();
 function look4() {
   if (!battle) return;
   sight = sightGrid(battle, HUMAN);
-  if (!known || known.length !== sight.vis.length) { known = new Uint8Array(sight.vis.length); lastOwner = battle.posts.map(p => p.owner); nestFound = false; fogPic = null; }
+  if (!known || known.length !== sight.vis.length) { known = new Uint8Array(sight.vis.length); lastOwner = battle.posts.map(p => p.owner); nestFound = new Set(); fogPic = null; }
   seen = new Set();
   for (const u of battle.units) {
     if (!u.alive || u.side === HUMAN) continue;
-    if (!fog || seesUnit(battle, sight, HUMAN, u)) { seen.add(u.id); if (TYPES[u.type].structure) nestFound = true; }
-    else if (TYPES[u.type].structure && nestFound) seen.add(u.id);          // a nest, once found, stays on the map
+    if (!fog || seesUnit(battle, sight, HUMAN, u)) { seen.add(u.id); if (TYPES[u.type].structure) nestFound.add(u.id); }
+    else if (TYPES[u.type].structure && nestFound.has(u.id)) seen.add(u.id);          // a nest, once found, stays on the map
   }
   for (const p of battle.posts) if (!fog || p.owner === HUMAN || seesPoint(sight, p.x, p.y)) lastOwner[p.id] = p.owner;
   if (!fog) return;
@@ -216,7 +216,7 @@ function showSkirmishIntro() {
   $('card').innerHTML = `
     <h1>Skirmish</h1>
     <p>You are blue. Against you: ${who}, each run by the computer. Everyone starts with one home and six groups, on a map <b>nobody has seen</b>: the ground is black until someone of yours looks at it, and the computer sides have to find their way too. Every side's corner of the map is laid out the same.</p>
-    <p><b>To win,</b> be the last side standing. A mech side is out when an enemy has held its <b>landing site</b> for ${HOME_GRACE} seconds; a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
+    <p><b>To win,</b> be the last side standing. A mech side is out when its <b>landing site</b> is destroyed (tap it to attack, like a nest; it cannot be captured while it stands); a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
     <p><b>Stations</b> start empty: stand on one for ${CAPTURE_TIME} seconds to take it. They pay supplies; a feral nest breeds faster for every station its side holds. The <b>skyport</b> sits on the dome in the middle of the map.</p>
     <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().map}, or tap the small map.</p>
     <button id="go">Start</button>
@@ -250,7 +250,7 @@ function showIntro() {
 function showSkirmishResult() {
   const w = battle.winner, me = battle.sides[HUMAN];
   const title = w === HUMAN ? 'Victory' : w === -1 ? 'Draw' : 'Defeat';
-  const why = w === HUMAN ? 'You are the last side standing.' : me.out || me.away >= HOME_GRACE * TICK_HZ ? 'Your landing site was held by an enemy for too long.' : w === -1 ? 'Time ran out with nobody ahead.' : w === null ? 'You are out.' : `Time ran out and ${sideName(w)} were strongest.`;
+  const why = w === HUMAN ? 'You are the last side standing.' : me.out || me.away >= HOME_GRACE * TICK_HZ ? 'Your landing site was destroyed.' : w === -1 ? 'Time ran out with nobody ahead.' : w === null ? 'You are out.' : `Time ran out and ${sideName(w)} were strongest.`;
   const rows = battle.sides.filter(sd => sd.id !== HUMAN).map(sd => `<span style="color:${COLORS[sd.id]}">${sideName(sd.id)}</span>: ${sd.out || (battle.winner !== null && battle.winner !== sd.id && battle.sides.filter(o => !o.out).length <= 2 && battle.winner === HUMAN) ? 'out' : `${battle.posts.filter(p => p.owner === sd.id).length} stations`}`).join(' · ');
   $('card').innerHTML = `
     <h1>${title}</h1>
@@ -362,7 +362,7 @@ function updateBottom() {
     else if (u && u.alive) {
       const T = TYPES[u.type];
       setBottom(T.structure
-        ? `<b>The nest</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${INFO[u.type]}</div>`
+        ? `<b>${T.home ? sideName(u.side) + ' landing site' : 'The nest'}</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${T.home ? 'Destroy it and that side is out of the game. Tap it with battalions selected to attack; siege mechs can shell it from range. Its guns fire back.' : INFO[u.type]}</div>`
         : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`);
     } else {
       const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
@@ -478,7 +478,7 @@ function tapDistance(u, w) {
 function pickAt(w, side) {
   let best = null, bd = Infinity;
   for (const u of battle.units) {
-    if (!u.alive || (side === HUMAN ? u.side !== HUMAN : u.side === HUMAN) || hidden(u)) continue;
+    if (!u.alive || (side === HUMAN ? u.side !== HUMAN || TYPES[u.type].structure : u.side === HUMAN) || hidden(u)) continue;
     const d = side === HUMAN ? Math.hypot(u.x - w.x, u.y - w.y) : tapDistance(u, w);
     const reach = side === HUMAN ? Math.max(TYPES[u.type].radius + 1.2, 20 / view.sc) : Math.max(3, 30 / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
@@ -687,9 +687,10 @@ function tick() {
   if (home) {
     if (theirs.raid === home.id) { toast('A raid is heading for your landing site', 4200); ping('raid', home.x, home.y, '#ffe08a'); }
     // The landing site in danger is the one alert that stays on screen until it is dealt with.
-    const away = battle.sides[HUMAN].away, d = $('danger');
+    const away = battle.sides[HUMAN].away, d = $('danger'), hull = battle.units.find(u => u.side === HUMAN && TYPES[u.type].home);
     let msg = '';
     if (away > 0) msg = `Landing site lost. Retake it within ${Math.max(0, Math.ceil(HOME_GRACE - away / TICK_HZ))} s or the battle is over.`;
+    else if (hull && hull.alive && battle.tick - hull.lastHitTick < 4 * TICK_HZ) msg = `Your landing site is under attack: ${Math.round(100 * hull.hp / TYPES.hq.hpPer)}% left. Lose it and you are out.`;
     else if (home.by >= 0 && home.by !== HUMAN && home.prog > 0) msg = `${battle.skirmish ? sideName(home.by) : 'Ferals'} are taking your landing site: ${Math.round(home.prog * 100)}%`;
     if (msg) { if (battle.tick % 20 === 0) ping('home', home.x, home.y, '#ff5a4d'); }
     if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
@@ -802,6 +803,14 @@ function drawUnit(u, x, y, f, now) {
   const shieldPct = T.shield ? Math.min(1, u.shield / maxShield(battle, u)) : 0;
   const hpPct = u.hp / (T.models * T.hpPer);
 
+  if (T.home) {          // a landing site's hull: the station is the picture, this is only its strength
+    if (hpPct < 0.995) {
+      const bw = 22, bx = x - bw / 2, by = y - T.modelR - 7;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 0.3, by - 0.3, bw + 0.6, 2.2);
+      ctx.fillStyle = col; ctx.fillRect(bx, by, bw * hpPct, 1.6);
+    }
+    return;
+  }
   if (T.structure) {
     if (look !== 'drawn') {
     const pulse = 0.5 + 0.5 * Math.sin(now / 600);

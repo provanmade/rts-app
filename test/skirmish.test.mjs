@@ -46,16 +46,27 @@ test('skirmish: nobody knows the map, and each side learns only what it has seen
 test('skirmish: a side that is knocked out leaves the map and the others play on; the last one standing wins', () => {
   const M = generateSkirmish(21, { sides: ['mech', 'mech', 'feral'] });
   const s = createGame({ seed: 3, map: M, explore: true });
-  // side 1 loses its landing site to side 0
-  const home1 = s.posts.find(p => p.home === 1);
-  home1.owner = 0;
-  for (let i = 0; i < (HOME_GRACE + 1) * TICK_HZ && !s.sides[1].out; i++) { home1.owner = 0; step(s); }
+  // side 1's landing site cannot be taken while it stands: side 0 parks a battalion on it
+  const home1 = s.posts.find(p => p.home === 1), hull1 = s.units.find(u => u.side === 1 && u.type === 'hq');
+  assert.ok(hull1 && Math.hypot(hull1.x - home1.x, hull1.y - home1.y) < 1, 'the hull stands on the station');
+  for (const u of s.units) if (u.side === 1 && u !== hull1) kill(s, u);
+  const squat = s.units.find(u => u.side === 0 && u.type === 'line');
+  squat.x = home1.x + 9; squat.y = home1.y; for (const m of squat.models) { m.x = m.px = home1.x + 9; m.y = m.py = home1.y; }
+  const tough = () => { squat.hp = 1e6; for (const m of squat.models) m.hp = 1e5; };
+  for (let i = 0; i < 30 * TICK_HZ; i++) { tough(); step(s); }
+  assert.equal(home1.owner, 1, 'still theirs'); assert.ok(!s.sides[1].out);
+  assert.ok(hull1.hp < TYPES.hq.hpPer, 'the battalion shot at it on its own');
+  // destroyed: side 1 is out, and the empty site can then be occupied
+  kill(s, hull1); step(s);
   assert.ok(s.sides[1].out, 'side 1 is out');
+  for (let i = 0; i < 20 * TICK_HZ && home1.owner !== 0; i++) { tough(); step(s); }
+  assert.equal(home1.owner, 0, 'side 0 occupied the ruin');
+  home1.owner = -1;
   assert.equal(s.winner, null, 'the game goes on');
   assert.ok(!s.units.some(u => u.alive && u.side === 1), 'its battalions are gone');
   assert.ok(!s.posts.some(p => p.owner === 1));
   // a mech side with no battalions left is still in while it holds its landing site
-  for (const u of s.units) if (u.side === 0) kill(s, u);
+  for (const u of s.units) if (u.side === 0 && u.type !== 'hq') kill(s, u);
   step(s);
   assert.ok(!s.sides[0].out && s.winner === null);
   // the nest falls: side 0 is the last one standing
@@ -68,7 +79,7 @@ test('skirmish: a side that is knocked out leaves the map and the others play on
 test('skirmish: a nest breeds faster and bigger for every station its side holds', () => {
   const pace = held => {
     const s = createGame({ seed: 2, map: generateSkirmish(31, { sides: ['mech', 'feral'] }) });
-    for (const u of s.units) if (u.side === 0) kill(s, u);
+    for (const u of s.units) if (u.side === 0 && u.type !== 'hq') kill(s, u);
     s.posts.filter(p => p.kind !== 'base').slice(0, held).forEach(p => { p.owner = 1; });
     let n = 0;
     for (let i = 0; i < 180 * TICK_HZ; i++) { step(s); n += s.events.filter(e => e.type === 'spawn').length; s.posts.filter(p => p.kind !== 'base').slice(0, held).forEach(p => { p.owner = 1; }); }
