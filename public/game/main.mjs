@@ -9,9 +9,10 @@ import { generateMap, generateSkirmish, SIZES, PLANETS, SQUARE } from './mapgen.
 import { createRival } from './rival.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
+import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'stations test 1';
+const BUILD = 'stations test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -322,7 +323,7 @@ function setBottom(html) {
   stripAt = at; if (strip) strip.scrollLeft = at;
 }
 let stripAt = 0;
-const btn = (act, arg, title, sub, cls = '') => `<button data-act="${act}" data-arg="${arg}" class="${cls}"><b>${title}</b><small>${sub}</small></button>`;
+const btn = (act, arg, title, sub, cls = '', pic = '') => `<button data-act="${act}" data-arg="${arg}" class="${cls}${pic ? ' pic' : ''}" aria-label="${title}">${pic ? ic(pic) + '<span>' : ''}<b>${title}</b><small>${sub}</small>${pic ? '</span>' : ''}</button>`;
 const roman = n => 'I'.repeat(n);
 // Stations of a kind the map has more than one of are numbered, the same number on the map and in the bottom row.
 const postNo = p => { if (p.kind === 'base') return 0; const same = battle.posts.filter(q => q.kind === p.kind); return same.length > 1 ? same.indexOf(p) + 1 : 0; };
@@ -338,13 +339,13 @@ const ICON = {
 const iconPath = {};
 const postState = p => p.build ? ['building', 'busy'] : POST_KINDS[p.kind].research && battle.sides[HUMAN].research ? ['research', 'study'] : p.work ? ['works', 'busy'] : POST_KINDS[p.kind].builds || POST_KINDS[p.kind].research ? ['ready', ''] : ['+' + POST_KINDS[p.kind].income + '/s', ''];
 const ORDER = ['base', 'foundry', 'skyport', 'lab', 'pump'];
-const chip = p => { const [word, cls] = postState(p); return `<button data-tap="post" data-arg="${p.id}" class="${cls}" aria-label="${postName(p)}"><svg viewBox="0 0 24 24"><path d="${ICON[p.kind] || ICON.pump}"/></svg>${postNo(p) ? `<i>${postNo(p)}</i>` : ''}<small>${word}</small></button>`; };
+const chip = p => { const [word, cls] = postState(p); return `<button data-tap="post" data-arg="${p.id}" class="${cls}" aria-label="${postName(p)}">${ic(p.kind)}${postNo(p) ? `<i>${postNo(p)}</i>` : ''}<small>${word}</small></button>`; };
 const postLabel = new Map();
 let postTags = [];      // where each of your stations' name tags was drawn this frame (screen points), for taps
 
 function postPanel(p) {
   const K = POST_KINDS[p.kind], me = battle.sides[HUMAN];
-  const close = btn('close', '', 'Close', 'back', 'none');
+  const close = btn('close', '', 'Close', 'back', 'none only', 'close');
   const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:2px 9px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
     const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the ferals, and feeding the nest.';
@@ -354,18 +355,18 @@ function postPanel(p) {
   const home = p.home === HUMAN;
   const workBtn = (kind, title, what) => {
     const doing = p.work && p.work.kind === kind;
-    return btn('work', kind, title, p[kind] ? 'built' : doing ? 'being built' : `${what} · ${workCost(battle, p, kind)}`, p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy');
+    return btn('work', kind, title, p[kind] ? 'built' : doing ? 'being built' : `${what} · ${workCost(battle, p, kind)}`, p[kind] || whyNotWork(battle, HUMAN, p.id, kind) ? 'off' : 'buy', kind);
   };
   const works = `<div class="modes slim works">${workBtn('quarters', 'Quarters', `room +${home ? WORKS.quarters.homeRoom : WORKS.quarters.room}`)}${workBtn('fort', home ? 'Heavier guns' : 'Fortify', home ? 'must fall first' : 'guns · must fall first')}</div>`;
   if (K.builds) {
-    const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), K.builds.length > 3 ? `${COST[t]}` : `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
+    const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), `${COST[t]}`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy', t)).join('');
     const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
     return `<b>${postName(p)}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
-      return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
+      return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy', t);
     }).join('');
     return `<b>${postName(p)}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }

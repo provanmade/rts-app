@@ -86,9 +86,9 @@ export const POST_KINDS = {
   // The landing site defends itself while its first owner holds it: `guns` hit the nearest enemy in range.
   // `builds`: the battalions it can build. `pad`: strikers rearm here. `breeds`: what the creatures' nest adds to its
   // production while the creatures hold it (only on maps that have a skyport).
-  base: { name: 'Landing site', income: 1.5, builds: ['line', 'siege', 'flanker'], pad: true, capture: 12, guns: { range: 26, dps: 40 } },
+  base: { name: 'Landing site', income: 1.5, builds: ['flanker', 'line', 'siege'], pad: true, capture: 12, guns: { range: 26, dps: 40 } },
   pump: { name: 'Extractor', income: 2 },
-  foundry: { name: 'Foundry', income: 0.5, builds: ['line', 'siege', 'flanker', 'sentinel'], breeds: ['climber'] },
+  foundry: { name: 'Foundry', income: 0.5, builds: ['flanker', 'line', 'siege', 'sentinel'], breeds: ['climber'] },
   skyport: { name: 'Skyport', income: 0.5, builds: ['skiff', 'striker'], pad: true, breeds: ['harrier', 'drake'] },
   lab: { name: 'Lab', income: 0.5, research: true },
 };
