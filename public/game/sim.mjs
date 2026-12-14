@@ -1071,7 +1071,17 @@ function economy(state) {
       p.build = null;
       // (skirmish: new battalions step out toward the middle of the map)
       const mid = Math.atan2(state.map.h / 2 - p.y, state.map.w / 2 - p.x), jig = (rand(state) - 0.5) * 18;
-      const at = freePoint(state, state.skirmish ? { x: p.x + Math.cos(mid) * (POST_RADIUS + 4) - Math.sin(mid) * jig, y: p.y + Math.sin(mid) * (POST_RADIUS + 4) + Math.cos(mid) * jig } : { x: p.x + jig, y: p.y + away * (POST_RADIUS + 4) });
+      // It steps out in front of the station, on the first spot that is not already somebody's: straight out,
+      // then to either side, then further out. (Two built in a row used to stand on top of each other.)
+      const spot = (out, across) => freePoint(state, state.skirmish ? { x: p.x + Math.cos(mid) * out - Math.sin(mid) * across, y: p.y + Math.sin(mid) * out + Math.cos(mid) * across } : { x: p.x + across, y: p.y + away * out });
+      const R = TYPES[type].radius, up = !!TYPES[type].air;
+      const taken = q => state.units.some(o => o.alive && !!TYPES[o.type].air === up && Math.hypot(o.x - q.x, o.y - q.y) < R + TYPES[o.type].radius);
+      let at = null;
+      for (let ring = 0; ring < 4 && !at; ring++) for (const k of [0, 1, -1, 2, -2, 3, -3]) {
+        const q = spot(POST_RADIUS + 4 + ring * (2 * R + 2), jig + k * (2 * R + 2));
+        if (!taken(q) && Math.hypot(q.x - p.x, q.y - p.y) < POST_RADIUS + 4 + 5 * (2 * R + 2)) { at = q; break; }
+      }
+      if (!at) at = spot(POST_RADIUS + 4, jig);
       const u = makeUnit(state.units.length, p.owner, type, at.x, at.y, state.skirmish ? mid : -away * Math.PI / 2);
       clampTo(state, u, TYPES[type].radius, roams(TYPES[type]));
       state.units.push(u);

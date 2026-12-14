@@ -360,3 +360,19 @@ test('a station is taken by individuals standing in its ring, wherever their gro
   step(s);
   assert.ok(p.prog > before || p.owner === 0);
 });
+
+test('battalions built one after another at a station do not stand on each other', () => {
+  const s = createGame({ seed: 5 });
+  for (const u of s.units) if (u.side === 1 && u.type !== 'nest') { u.alive = false; for (const m of u.models) m.alive = false; }
+  for (const u of s.units) if (u.side === 0) { u.x += 90; for (const m of u.models) { m.x += 90; m.px = m.x; } }      // out of the way
+  s.units.filter(u => u.side === 0).slice(0, 4).forEach(u => { u.alive = false; for (const m of u.models) m.alive = false; });
+  const home = s.posts.find(p => p.home === 0), before = s.units.length;
+  s.sides[0].res = 5000;
+  for (let n = 0; n < 3; n++) {
+    step(s, [{ side: 0, kind: 'build', post: home.id, type: 'siege' }]);
+    for (let i = 0; i < 13 * TICK_HZ; i++) step(s);
+  }
+  const built = s.units.slice(before).filter(u => u.side === 0);
+  assert.equal(built.length, 3);
+  for (const a of built) for (const b of built) if (a.id < b.id) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 2 * TYPES.siege.radius - 1, `${a.id} and ${b.id} are ${Math.hypot(a.x - b.x, a.y - b.y).toFixed(1)} apart`);
+});

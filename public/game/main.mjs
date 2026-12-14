@@ -11,7 +11,7 @@ import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'skirmish test 2';
+const BUILD = 'stations test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -314,10 +314,33 @@ function updateTop() {
 
 function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }
 
-function setBottom(html) { if (html !== lastHtml) { lastHtml = html; $('bottom').innerHTML = html; } }
+function setBottom(html) {
+  if (html === lastHtml) return;
+  const old = $('bottom').querySelector('.strip'), at = old ? old.scrollLeft : stripAt;      // keep the station row where it was slid to
+  lastHtml = html; $('bottom').innerHTML = html;
+  const strip = $('bottom').querySelector('.strip');
+  stripAt = at; if (strip) strip.scrollLeft = at;
+}
+let stripAt = 0;
 const btn = (act, arg, title, sub, cls = '') => `<button data-act="${act}" data-arg="${arg}" class="${cls}"><b>${title}</b><small>${sub}</small></button>`;
 const roman = n => 'I'.repeat(n);
-const postName = p => POST_KINDS[p.kind].name;
+// Stations of a kind the map has more than one of are numbered, the same number on the map and in the bottom row.
+const postNo = p => { if (p.kind === 'base') return 0; const same = battle.posts.filter(q => q.kind === p.kind); return same.length > 1 ? same.indexOf(p) + 1 : 0; };
+const postName = p => POST_KINDS[p.kind].name + (postNo(p) ? ' ' + postNo(p) : '');
+// One small picture per kind of station (24 x 24), used in the bottom row and on the map tags.
+const ICON = {
+  base: 'M12 2 17 14H14V19H10V14H7ZM4 20.5H20V23H4Z',
+  foundry: 'M3 21V10L9 14V10L15 14V4H19V21Z',
+  skyport: 'M12 2 14 10 22 15V17L14 15 13.5 20 16 22H8L10.5 20 10 15 2 17V15L10 10Z',
+  lab: 'M9 2H15V4H14V9L20 20Q20.5 22 18.5 22H5.5Q3.5 22 4 20L10 9V4H9Z',
+  pump: 'M12 2C8 8 5 12 5 16A7 7 0 0 0 19 16C19 12 16 8 12 2Z',
+};
+const iconPath = {};
+const postState = p => p.build ? ['building', 'busy'] : POST_KINDS[p.kind].research && battle.sides[HUMAN].research ? ['research', 'study'] : p.work ? ['works', 'busy'] : POST_KINDS[p.kind].builds || POST_KINDS[p.kind].research ? ['ready', ''] : ['+' + POST_KINDS[p.kind].income + '/s', ''];
+const ORDER = ['base', 'foundry', 'skyport', 'lab', 'pump'];
+const chip = p => { const [word, cls] = postState(p); return `<button data-tap="post" data-arg="${p.id}" class="${cls}" aria-label="${postName(p)}"><svg viewBox="0 0 24 24"><path d="${ICON[p.kind] || ICON.pump}"/></svg>${postNo(p) ? `<i>${postNo(p)}</i>` : ''}<small>${word}</small></button>`; };
+const postLabel = new Map();
+let postTags = [];      // where each of your stations' name tags was drawn this frame (screen points), for taps
 
 function postPanel(p) {
   const K = POST_KINDS[p.kind], me = battle.sides[HUMAN];
@@ -325,7 +348,7 @@ function postPanel(p) {
   const show = `<button data-act="show" data-arg="" style="all:unset;margin-left:6px;padding:2px 9px;border:1px solid #3a4a63;border-radius:9px;font-size:12px;color:#9fc4ff">show on map</button>`;
   if (p.owner !== HUMAN) {
     const who = ownerShown(p) < 0 ? 'Nobody holds it.' : 'Held by the ferals, and feeding the nest.';
-    return `<b>${K.name}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no ferals near to take it.</div>`;
+    return `<b>${postName(p)}</b> · not yours<div class="info">${POST_INFO[p.kind]} ${who} Stand a battalion on it for ${K.capture || CAPTURE_TIME} seconds with no ferals near to take it.</div>`;
   }
   // Two bigger builds any station of yours can take: quarters (room for more battalions) and guns.
   const home = p.home === HUMAN;
@@ -337,16 +360,16 @@ function postPanel(p) {
   if (K.builds) {
     const row = K.builds.map(t => btn('build', t, TYPES[t].name.replace(' mechs', ''), K.builds.length > 3 ? `${COST[t]}` : `${COST[t]} supplies`, whyNotBuild(battle, HUMAN, p.id, t) ? 'off' : 'buy')).join('');
     const status = p.build ? `Building ${TYPES[p.build.type].name.toLowerCase()}.` : `${battalions(battle, HUMAN)} of ${battalionLimit(battle, HUMAN)} battalions.`;
-    return `<b>${K.name}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
+    return `<b>${postName(p)}</b> · build${show} <span class="go">${status}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
   if (K.research) {
     const row = Object.keys(TECH).map(t => {
       const c = techCost(battle, HUMAN, t), lvl = me.tech[t];
       return btn('tech', t, TECH[t].name + (lvl ? ' ' + roman(lvl) : ''), c === undefined ? 'complete' : `+${Math.round(TECH[t].per * 100)}% · ${c}`, c === undefined || whyNotResearch(battle, HUMAN, t) ? 'off' : 'buy');
     }).join('');
-    return `<b>${K.name}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
+    return `<b>${postName(p)}</b> · research${show} <span class="go">${me.research ? `Researching ${TECH[me.research.tech].name.toLowerCase()}.` : 'for every battalion'}</span><div class="modes slim two">${row}${close}</div>${works}`;
   }
-  return `<b>${K.name}</b> · yours${show}${works}<div class="info">${POST_INFO[p.kind]} Lose the station and you lose what you built on it.</div>`;
+  return `<b>${postName(p)}</b> · yours${show}${works}<div class="info">${POST_INFO[p.kind]} Lose the station and you lose what you built on it.</div>`;
 }
 
 // Your battalions that are worth refitting (under 90%) and could be, right now, where they stand.
@@ -365,15 +388,15 @@ function updateBottom() {
         ? `<b>${T.home ? sideName(u.side) + ' landing site' : 'The nest'}</b> · ${Math.round(100 * u.hp / T.hpPer)}% left<div class="info">${T.home ? 'Destroy it and that side is out of the game. Tap it with battalions selected to attack; siege mechs can shell it from range. Its guns fire back.' : INFO[u.type]}</div>`
         : `<b>${T.name}</b> · ${aliveModels(u)} of ${T.models} left<div class="info">${INFO[u.type]}</div>`);
     } else {
-      const mine = battle.posts.filter(q => q.owner === HUMAN && (POST_KINDS[q.kind].builds || POST_KINDS[q.kind].research));
-      const row = mine.map(q => btn('post', q.id, postName(q), POST_KINDS[q.kind].builds ? 'build' : 'research')).join('');
+      const mine = battle.posts.filter(q => q.owner === HUMAN).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.id - b.id);
+      const row = mine.map(chip).join('');
       // Reminder: battalions that are hurt and standing at a station of yours can be refitted in one tap.
       const fix = refittable();
       const cost = fix.reduce((n, q) => n + refitCost(battle, q), 0);
       const tail = fix.length
         ? `<button data-act="refitall" class="wide buy"><b>Refit ${fix.length === 1 ? '1 battalion' : fix.length + ' battalions'}</b> at ${fix.length === 1 ? 'its station' : 'their stations'} · ${cost} supplies</button>`
         : `<div class="info">${scrollWords().hint}</div>`;
-      setBottom(`<b>Your move.</b> Tap your blue battalions to select them.<div class="modes slim">${row}</div>${tail}`);
+      setBottom(`<b>Your move.</b> Tap battalions, or a station:<div class="strip">${row}</div>${tail}`);
     }
     return;
   }
@@ -449,6 +472,14 @@ function act(a, arg) {
   }
   updateBottom();
 }
+// The station row slides sideways, so its tiles act on a tap (finger down and up in one place), not on touch-down.
+let stripTap = null;
+$('bottom').addEventListener('pointerdown', e => { const b = e.target.closest('[data-tap]'); stripTap = b && phase === 'playing' ? { act: b.dataset.tap, arg: b.dataset.arg, x: e.clientX, y: e.clientY } : null; });
+window.addEventListener('pointercancel', () => { stripTap = null; });
+window.addEventListener('pointerup', e => {
+  const t = stripTap; stripTap = null;
+  if (t && phase === 'playing' && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 10) act(t.act, t.arg);
+});
 $('bottom').addEventListener('pointerdown', e => {
   const b = e.target.closest('[data-act]');
   if (!b || phase !== 'playing') return;
@@ -572,6 +603,8 @@ canvas.addEventListener('pointerdown', e => {
   const mr = miniRect();
   if (l.x >= mr.x - 4 && l.y <= mr.y + mr.h + 4) { mmDrag = true; lookFromMini(l); return; }
   for (const a of alerts.values()) if (a.sx !== undefined && Math.hypot(a.sx - l.x, a.sy - l.y) < 28) { lookAt(a.x, a.y); swallow = true; return; }
+  // The name tag of one of your stations opens that station, whatever is standing on it.
+  for (const t of postTags) if (Math.abs(l.x - t.x) <= Math.max(t.w / 2 + 4, 24) && Math.abs(l.y - t.y) <= 17) { sel = []; inspected = null; panelPost = t.id; updateBottom(); swallow = true; return; }
   const w = toWorld(e), now = performance.now();
   let mine = pick(w, HUMAN);
   if (mine && liveSel().length) {
@@ -1070,13 +1103,15 @@ function draw(now) {
     }
     const fs = Math.max(2.8, 10 / sc);
     ctx.font = `bold ${fs}px -apple-system, system-ui, sans-serif`; ctx.textAlign = 'center';
-    const label = p.build ? `${K.name.toUpperCase()} · building` : rs && p.owner === HUMAN ? `${K.name.toUpperCase()} · researching` : lit && p.prog > 0 ? `${K.name.toUpperCase()} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${K.name.toUpperCase()} +${K.income}/s`;
-    ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
-    ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1);
+    const NAME = postName(p).toUpperCase();
+    const label = p.build ? `${NAME} · building` : rs && p.owner === HUMAN ? `${NAME} · researching` : lit && p.prog > 0 ? `${NAME} · ${p.by === HUMAN ? 'taking' : 'being taken'} ${Math.round(p.prog * 100)}%` : `${NAME} +${K.income}/s`;
+    postLabel.set(p.id, label);
+    ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(0,0,0,.75)';
+    if (p.owner !== HUMAN) { ctx.strokeText(label, p.x, p.y + POST_RADIUS + fs * 1.1); ctx.fillText(label, p.x, p.y + POST_RADIUS + fs * 1.1); }      // yours get a tag on top of everything (drawOverlay)
     if (p.owner === HUMAN && (p.quarters || p.fort || p.work)) {
       const tags = [p.quarters && 'quarters', p.fort && (p.home === HUMAN ? 'heavy guns' : 'fortified'), p.work && (p.work.kind === 'quarters' ? 'building quarters' : 'fitting guns')].filter(Boolean).join(' · ');
       ctx.font = `${fs * 0.82}px -apple-system, system-ui, sans-serif`;
-      ctx.strokeText(tags, p.x, p.y + POST_RADIUS + fs * 2.15); ctx.fillStyle = '#e8ecf1'; ctx.fillText(tags, p.x, p.y + POST_RADIUS + fs * 2.15);
+      ctx.strokeText(tags, p.x, p.y + POST_RADIUS + fs * 1.1 + 22 / sc); ctx.fillStyle = '#e8ecf1'; ctx.fillText(tags, p.x, p.y + POST_RADIUS + fs * 1.1 + 22 / sc);
       // a fortification under attack shows how much of it is left
       if (p.fort && p.fortHp < fortMax(p) - 1) {
         const w = 16, k = Math.max(0, p.fortHp / fortMax(p)), y = p.y - POST_RADIUS - 3.4;
@@ -1250,6 +1285,24 @@ function draw(now) {
 function drawOverlay(now) {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   const mr = miniRect();
+  // Your stations' name tags: on top of every unit, and a button (tap one to open the station).
+  postTags = [];
+  for (const p of battle.posts) {
+    if (p.owner !== HUMAN) continue;
+    const s = screenOf(p), small = view.sc < 2.6, y = s.y + (POST_RADIUS + 1) * view.sc + 9;
+    if (s.x < -80 || s.x > view.w + 80 || y < -20 || y > view.h + 20) continue;
+    const text = small ? (postNo(p) ? String(postNo(p)) : '') : (postLabel.get(p.id) || postName(p).toUpperCase());
+    ctx.font = 'bold 10.5px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const tw = text ? ctx.measureText(text).width + 4 : 0, w = 8 + 13 + tw + 6, h = 19, x0 = s.x - w / 2;
+    const state = postState(p)[1];
+    ctx.fillStyle = panelPost === p.id ? 'rgba(36,80,110,.95)' : 'rgba(18,24,34,.88)'; ctx.strokeStyle = state === 'busy' ? '#ffe08a' : state === 'study' ? '#8fd3f7' : COLORS[HUMAN]; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x0, y - h / 2, w, h, 9); ctx.fill(); ctx.stroke();
+    const d = ICON[p.kind] || ICON.pump, path = iconPath[d] || (iconPath[d] = new Path2D(d));
+    ctx.save(); ctx.translate(x0 + 7, y - 6.5); ctx.scale(13 / 24, 13 / 24); ctx.fillStyle = COLORS[HUMAN]; ctx.fill(path); ctx.restore();
+    if (text) { ctx.fillStyle = '#fff'; ctx.fillText(text, x0 + 8 + 13 + 3, y + 0.5); }
+    ctx.textBaseline = 'alphabetic';
+    postTags.push({ id: p.id, x: s.x, y, w });
+  }
   for (const [key, a] of alerts) {
     const age = now - a.t;
     if (age > 3500) { alerts.delete(key); continue; }
