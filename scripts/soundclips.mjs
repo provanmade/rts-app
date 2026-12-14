@@ -111,7 +111,7 @@ if (mode === 'scan') {
   for (const [name, c] of Object.entries(CLIPS)) {
     const file = path.join(SRC, c.src);
     if (!cache.has(file)) cache.set(file, readWav(file));
-    const wav = cache.get(file), segs = segments(wav, c.floor ?? 0.03, c.gap ?? 0.3).filter(q => q.len >= 0.03), s = segs[c.pick ?? 0];
+    const wav = cache.get(file), segs = segments(wav, c.floor ?? 0.03, c.gap ?? 0.3).filter(q => q.len >= 0.03), s = c.at != null ? { t: c.at, len: c.take ?? 1 } : segs[c.pick ?? 0];   // `at`: start at this second of the recording, for recordings with too much hiss to split into sounds automatically
     if (!s) { console.log('MISSING', name); continue; }
     // `take`: seconds of the recording to use (default: the whole sound plus `tail` seconds of its ring)
     const len = Math.min(c.take ?? s.len + (c.tail ?? 0.35), wav.x.length / wav.rate - s.t);

@@ -35,7 +35,7 @@
 <div id="list" data-quiet></div>
 
 <h2>Compare the candidates</h2>
-<p>Several recordings for each job. The one marked <b>in the game</b> is what plays now. Tell Claude which you prefer, by its name here, and anything that is wrong for the game.</p>
+<p>Real explosions recorded for films, for the two jobs still open. The one marked <b>in the game</b> is what plays now. Tell Claude which you prefer, by its name here, and anything that is wrong for the game.</p>
 <div id="pick" data-quiet></div>
 
 <h2>Button tap</h2>
@@ -75,8 +75,8 @@ const GROUPS = [
 
 // Candidates for each job: [file, label, note]. The first of each list is what the game uses now.
 const PICK = [
-  ['Mech goes down', [['down_1', 'Down 1', 'in the game'], ['down_2', 'Down 2', ''], ['down_3', 'Down 3', 'several blasts'], ['down_4', 'Down 4', 'deeper'], ['down_5', 'Down 5', ''], ['down_6', 'Down 6', 'sharpest']]],
-  ['Battalion lost (for comparison)', [['boom_d', 'Explosion D', 'in the game']]],
+  ['Mech goes down', [['ex_1', 'Blast 1', 'in the game'], ['ex_2', 'Blast 2', ''], ['ex_3', 'Blast 3', ''], ['ex_4', 'Blast 4', 'crisp'], ['ex_5', 'Blast 5', 'some debris'], ['ex_6', 'Blast 6', 'metal and glass']]],
+  ['Battalion lost', [['boom_d', 'Explosion D', 'in the game'], ['big_1', 'Big 1', 'huge'], ['big_2', 'Big 2', 'crisp'], ['big_3', 'Big 3', 'with debris'], ['big_4', 'Big 4', 'with debris']]],
 ];
 const $ = id => document.getElementById(id);
 const say = msg => { $('state').textContent = msg || ''; };
