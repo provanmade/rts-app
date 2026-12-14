@@ -5,11 +5,7 @@ ak_*, smg_*, ppsh_*, flak_*, cannon_b, boom_a, bomb_a
   https://opengameart.org/content/the-free-firearm-sound-library
   Real guns. flak_*, cannon_b, boom_a and bomb_a are the same recordings played slower.
 
-boom_d
-  From "150 Combat Sound Effects" (a compilation by untamedpixels, CC0): https://opengameart.org/node/195932
-  This file is from Kenney's "Sci-fi Sounds" (CC0): https://kenney.nl/assets/sci-fi-sounds
-
-ex_*, big_*
+ex_2, big_1
   "Red Library: Explosions", film sound effects from the USC Cinema / Sunset Editorial collection,
   digitised from tape and provided by Craig Smith. CC0. https://archive.org/details/Red_Library_Explosions
   Real explosions, at their true speed.

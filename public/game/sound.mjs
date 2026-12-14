@@ -171,14 +171,14 @@ const SOUNDS = {
     for (const k of [0.25, 0.5, 0.82, 1.2]) nz(ac, out, t + k, 0.2, { bp: R(400, 900), to: 200, q: 2.5, a: 0.006, v: 0.35 });
   } },
   // --- mechs and machines going down
-  mechDown: { d: 0.6, v: 0.5, gap: 0.3, max: 2, pri: 2, n: 3, rec: ['ex_1'], make(ac, out, t) {
+  mechDown: { d: 0.6, v: 0.3, gap: 0.6, max: 2, pri: 1, n: 3, rec: ['ex_2'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     nz(ac, dr, t, 0.3, { bp: J(360, 0.15), q: 0.9, v: 0.8 });
     os(ac, dr, t, 0.3, { f: J(84, 0.1), f1: 34, v: 0.7 });
     clank(ac, out, t + 0.01, J(143, 0.1), 0.22, 0.2);
     clank(ac, out, t + J(0.17, 0.2), J(205, 0.1), 0.14, 0.12);                           // it hits the ground
   } },
-  unitLost: { d: 1.0, v: 0.36, gap: 0.6, max: 1, pri: 2, n: 1, rec: ['boom_d'], make(ac, out, t) {
+  unitLost: { d: 1.0, v: 0.7, gap: 0.6, max: 1, pri: 2, n: 1, rec: ['big_1'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     os(ac, dr, t, 0.8, { f: 70, f1: 26, v: 0.9 });
     nz(ac, dr, t, 0.7, { lp: 900, to: 90, v: 0.7 });
