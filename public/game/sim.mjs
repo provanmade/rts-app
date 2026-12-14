@@ -507,7 +507,7 @@ MAPS.ice = {
 MAPS.rift.retired = true; MAPS.landing.retired = true;
 export const DEFAULT_MAP = 'rift';
 
-export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false, edge = null } = {}) {
+export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, explore = false, edge = null, mission = null } = {}) {
   const made = map && typeof map === 'object';      // a generated map (mapgen.mjs) is passed whole
   const M = made ? map : MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
@@ -516,6 +516,10 @@ export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, exp
   });
   state.mapName = made ? M.key || 'random' : MAPS[map] ? map : DEFAULT_MAP;
   state.tint = M.tint || null;
+  // A campaign mission can add a second way to win (`goal`: hold so many stations, perhaps one of a given kind, for so long in total)
+  // and limit what may be built (`allow`: a list of battalion kinds).
+  if (mission && mission.goal) state.goal = { posts: mission.goal.posts || 1, kind: mission.goal.kind || null, secs: mission.goal.secs || 0, ticks: 0 };
+  if (mission && mission.allow) state.allow = mission.allow.slice();
   // A handicap per side (difficulty): multiplies what its stations pay and how fast its nest breeds. 1 or absent = none.
   if (edge) state.sides.forEach((sd, i) => { if (edge[i] > 0 && edge[i] !== 1) sd.edge = edge[i]; });
   // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
@@ -939,11 +943,18 @@ export function postGuns(p) {
   if (p.fort) return p.home === p.owner ? WORKS.fort.homeGuns : WORKS.fort.guns;
   return p.home >= 0 && p.owner === p.home ? POST_KINDS[p.kind].guns || null : null;
 }
+// Whether side 0 meets its mission goal right now.
+export function goalMet(state) {
+  const g = state.goal; if (!g) return false;
+  const held = state.posts.filter(p => p.owner === 0 && p.kind !== 'base');
+  return held.length >= g.posts && (!g.kind || held.some(p => p.kind === g.kind));
+}
 export function whyNotBuild(state, side, postId, type) {
   const p = state.posts[postId];
   if (!p || p.owner !== side) return 'You do not hold that station.';
   if (!POST_KINDS[p.kind].builds) return 'That station cannot build.';
   if (!COST[type]) return 'Unknown battalion.';
+  if (state.allow && !state.allow.includes(type)) return 'Not available in this mission.';
   if (!POST_KINDS[p.kind].builds.includes(type)) return `The ${POST_KINDS[p.kind].name.toLowerCase()} cannot build ${TYPES[type].name.toLowerCase()}.`;
   if (p.build) return 'Already building here.';
   if (battalions(state, side) >= battalionLimit(state, side)) return `You already have ${battalions(state, side)} battalions: build quarters at a station for more.`;
@@ -1747,7 +1758,7 @@ export function step(state, orders = []) {
   const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
   // (In a skirmish a side with a landing site is only out by losing it: with no battalions left it can still build.)
   const hq = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].home));
-  const left = state.sides.map((sd, i) => !sd.out && (sd.hasCore ? core[i] : sd.hasHq ? hq[i] : (state.skirmish && sd.hasHome) || state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
+  const left = state.sides.map((sd, i) => !sd.out && (sd.hasCore ? core[i] : sd.hasHq ? hq[i] : (state.skirmish && sd.hasHome) || (state.goal && i !== 0 && !state.skirmish) || state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
   const standing = left.filter(Boolean).length;
   // With others still playing, a side that is out leaves the map: its battalions or packs are lost and its stations stand empty.
   if (standing >= 2) state.sides.forEach((sd, i) => {
@@ -1757,9 +1768,17 @@ export function step(state, orders = []) {
     for (const p of state.posts) if (p.owner === i) { p.owner = -1; p.by = -1; p.prog = 0; p.build = null; p.quarters = p.fort = false; p.fortHp = 0; p.work = null; }
     state.events.push({ type: 'out', side: i });
   });
-  if (standing === 0) state.winner = -1;                       // draw
+  // A mission's goal: side 0 holds enough stations (the landing site does not count), one of them of the asked kind.
+  if (state.goal && left[0]) {
+    if (goalMet(state)) state.goal.ticks++;
+    if (state.goal.ticks >= Math.max(1, state.goal.secs * TICK_HZ)) { state.winner = 0; state.wonBy = 'goal'; }
+  }
+  if (state.winner !== null) { /* decided by the goal */ }
+  else if (standing === 0) state.winner = -1;                       // draw
   else if (standing === 1) state.winner = left.indexOf(true);
   else if (state.tick >= state.timeCap * TICK_HZ) {
+    if (state.goal) state.winner = state.sides.length > 2 ? -1 : 1;      // a mission not finished in time is lost
+    else
     if (!state.skirmish && core.filter(Boolean).length === 1) state.winner = core.indexOf(true);      // the nest held out
     else {
       const s = state.sides.map(sd => strength(state, sd.id));

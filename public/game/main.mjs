@@ -2,18 +2,19 @@
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
-  POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
+  goalMet, POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
 import { generateMap, generateSkirmish, SIZES, PLANETS, SQUARE } from './mapgen.mjs';
 import { createRival } from './rival.mjs';
+import { MISSIONS, WORLDS, missionGame } from './missions.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'home test 1';
+const BUILD = 'campaign test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -177,16 +178,18 @@ const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   const seed = (Date.now() & 0x7fffffff) || 1;
-  const skirmish = mode === 'skirmish';
-  if (skirmish) fog = dark = true; else fogPref();      // in a skirmish nobody knows the ground
-  battle = skirmish ? createGame({ seed, map: generateSkirmish(seed, { sides: ['mech', ...rivals], size: mapSize, planet: mapPlanet }), siegeCarry, explore: true, edge: [1, ...rivals.map(() => LEVELS[level].edge)] })
+  const job = mode === 'mission' && mission ? missionGame(mission) : null;
+  const skirmish = job ? job.skirmish : mode === 'skirmish';
+  if (skirmish || job) fog = dark = true; else fogPref();      // in a skirmish, and in every mission, nobody knows the ground
+  battle = job ? createGame({ seed, map: job.map, siegeCarry, ...job.options }) : skirmish ? createGame({ seed, map: generateSkirmish(seed, { sides: ['mech', ...rivals], size: mapSize, planet: mapPlanet }), siegeCarry, explore: true, edge: [1, ...rivals.map(() => LEVELS[level].edge)] })
     : createGame({ seed, map: mapName === 'random' ? generateMap(seed, { size: mapSize, planet: mapPlanet }) : mapName, siegeCarry, explore: fog && dark });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
   resize(); view.sc = view.base; lookAt(home.x, home.y - 22);
-  if (skirmish) { const minds = battle.sides.slice(1).map(sd => createRival(sd.id)); ai = b => minds.flatMap(m => m(b)); } else ai = createSwarm(FOE);
-  $('foeName').textContent = skirmish ? 'Rivals' : 'Nest';
+  if (skirmish) { const minds = battle.sides.slice(1).map(sd => createRival(sd.id)); ai = b => minds.flatMap(m => m(b)); } else ai = createSwarm(FOE, { passive: !!(job && job.passive) });
+  battle.mission = job ? mission : null;      // screen-side note only: the rules never read it
+  $('foeName').textContent = skirmish ? 'Rivals' : nestOf() ? 'Nest' : 'Ferals';
   kills = 0;
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
@@ -196,6 +199,7 @@ function newBattle() {
   $('pausedTag').style.display = 'none';
   known = null; look4();
   updateTop(); updateBottom();
+  if (job) setTimeout(() => toast(mission.aim), 600);
 }
 
 const nestOf = () => battle.units.find(u => TYPES[u.type].core);
@@ -207,7 +211,17 @@ const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const seg = (key, cur, opts, cls = '') => `<div class="seg ${cls}">${opts.map(([v, label, sub]) => `<button data-set="${key}" data-val="${v}" class="${v === cur ? 'on ' : ''}${cls ? 'pic-' + v : ''}"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
 let screen = 'home', menuFrom = 'home', testOpts = false;
-for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice']) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
+// Campaign progress, kept on the device: which missions are won (best time in seconds) and the two choices made.
+let mission = null, progress = { won: {}, garden: null, ending: null }, unlockAll = false;
+try { const v = JSON.parse(localStorage.getItem('rts.campaign') || 'null'); if (v && v.won) progress = { won: v.won, garden: v.garden || null, ending: v.ending || null }; } catch {}
+const saveProgress = () => save('rts.campaign', JSON.stringify(progress));
+const open = i => unlockAll || i === 0 || progress.won[MISSIONS[i - 1].id] !== undefined;
+const nextUp = () => MISSIONS.find((m, i) => open(i) && progress.won[m.id] === undefined) || null;
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const worldClose = w => { const c = WORLDS[w].close; return typeof c === 'string' ? c : c[w === 1 ? progress.garden || 'spared' : progress.ending || 'core']; };
+const picStyle = (name, fallback) => `background-image:linear-gradient(180deg, rgba(13,16,22,.05) 30%, rgba(13,16,22,.92)), var(--img-${name}, ${fallback})`;
+const WORLD_BACK = ['linear-gradient(170deg, #b3552e, #5a2c1c 70%, #2a1712)', 'linear-gradient(170deg, #d9a441, #8a4a1c 65%, #2a1a10)', 'linear-gradient(170deg, #9fc3d6, #4d6f86 70%, #1c2a36)'];
+for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISSIONS.map(m => m.id)]) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
 const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
 const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZES).map(k => [k, SIZES[k].name, mode === 'skirmish' ? '' : `${k === 'small' ? 6 : k === 'medium' ? 7 : 8} stations`]));
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
@@ -220,7 +234,19 @@ const SCREENS = {
     </div>
     <div class="row"><button data-go="how">How to play</button><button data-go="settings">Settings</button></div>
     <div class="small" data-go="test">${BUILD}</div>`,
-  campaign: () => head('Campaign') + `
+  campaign: () => head('Campaign') + WORLDS.map((w, wi) => `
+    <div class="world" style="${picStyle(w.key, WORLD_BACK[wi])}"><b>${w.name}</b><span>${w.tag}</span></div>`
+    + MISSIONS.map((m, i) => (m.world !== wi ? '' : `<button class="mrow ${progress.won[m.id] !== undefined ? 'won' : open(i) ? 'next' : 'shut'}" ${open(i) ? `data-mission="${i}"` : 'disabled'}><i>${i}</i><b>${m.name}</b><small>${progress.won[m.id] !== undefined ? 'won · ' + mmss(progress.won[m.id]) : open(i) ? 'ready' : 'locked'}</small></button>`)).join('')).join('') + `
+    <h2>Or</h2>
+    <div class="row"><button data-go="open">Open battle: one nest, fresh ground</button></div>`,
+  brief: () => { const i = MISSIONS.indexOf(mission), m = mission, w = WORLDS[m.world], first = MISSIONS.findIndex(q => q.world === m.world) === i;
+    return head(`${i} · ${m.name}`) + `
+    <div class="still" style="${picStyle(m.id, WORLD_BACK[m.world])}"><span>${w.name} · ${w.tag}</span></div>
+    ${first ? `<p class="story">${w.open}</p><div class="film">Film to come</div>` : ''}
+    <p class="brief">${m.brief}</p>
+    <div class="aim"><b>To win</b>${m.aim}</div>
+    <button class="start" data-go="start">${m.skirmish ? 'Start' : 'Land'}</button>`; },
+  open: () => head('Open battle') + `
     <div class="banner pic-campaign"><p>You land at the bottom of the map. The nest is at the top and it never stops breeding. <b>Destroy it to win.</b></p></div>
     <h2>Ground</h2>` + seg('map', mapName, MAP_NAMES.map(n => (n === 'random' ? [n, 'New ground', 'different every game'] : [n, MAPS[n].name, 'a fixed map'])))
     + (mapName === 'random' ? planetRow() + sizeRow() : '') + `
@@ -238,7 +264,7 @@ const SCREENS = {
     <h2>Sound</h2>` + seg('sound', soundOn ? 'on' : 'off', [['on', 'On'], ['off', 'Off']])
     + (!testOpts ? '' : `
     <h2>Test options</h2>
-    <p class="note">For trying things out; not part of the game.</p>` + seg('fog', !fog ? 'off' : dark ? 'dark' : 'on', [['dark', 'Unexplored', 'campaign fog'], ['on', 'Ground known'], ['off', 'No fog']]) + seg('look', look, [['drawn', 'Drawn look'], ['blocks', 'Blocks']]) + `
+    <p class="note">For trying things out; not part of the game.</p>` + seg('fog', !fog ? 'off' : dark ? 'dark' : 'on', [['dark', 'Unexplored', 'campaign fog'], ['on', 'Ground known'], ['off', 'No fog']]) + seg('look', look, [['drawn', 'Drawn look'], ['blocks', 'Blocks']]) + seg('unlock', unlockAll ? 'on' : 'off', [['off', 'Missions in order'], ['on', 'All missions open']]) + `
     <div class="row"><a href="/style.html">Art gallery</a><a href="/sound.html">Sound board</a></div>`) + `
     <div class="small" data-go="test">${BUILD}</div>`,
   how: () => head('How to play') + `<div class="how">
@@ -265,7 +291,7 @@ const SCREENS = {
 };
 function showMenu(s) {
   screen = s;
-  if (s === 'campaign' || s === 'skirmish') { mode = s; save('rts.mode', mode); }
+  mode = s === 'open' ? 'campaign' : s === 'skirmish' ? 'skirmish' : s === 'brief' ? 'mission' : mode;
   const m = $('menu');
   m.innerHTML = `<div class="minner s-${s}">${SCREENS[s]()}</div>`;
   m.classList.remove('off'); m.scrollTop = 0;
@@ -275,8 +301,9 @@ const redrawMenu = () => { const m = $('menu'), y = m.scrollTop; m.innerHTML = `
 const closeMenu = () => $('menu').classList.add('off');
 const showIntro = () => { menuFrom = 'home'; showMenu('home'); };
 $('menu').addEventListener('click', e => {
-  const b = e.target.closest('[data-go],[data-set],[data-rival]');
+  const b = e.target.closest('[data-go],[data-set],[data-rival],[data-mission]');
   if (!b) return;
+  if (b.dataset.mission !== undefined) { mission = MISSIONS[Number(b.dataset.mission)]; return showMenu('brief'); }
   if (b.dataset.rival !== undefined) {
     const slots = [0, 1, 2].map(i => rivals[i] || 'off'); slots[Number(b.dataset.rival)] = b.dataset.val;
     rivals = slots.filter(v => v !== 'off'); saveRivals(); return redrawMenu();
@@ -292,9 +319,10 @@ $('menu').addEventListener('click', e => {
     case 'sound': soundOn = v === 'on'; save('rts.sound', v); if (window.__sound) window.__sound.setEnabled(soundOn); return redrawMenu();
     case 'fog': fog = v !== 'off'; dark = v === 'dark'; save('rts.fog', v); if (battle) look4(); return redrawMenu();
     case 'look': look = v; save('rts.look', v); return redrawMenu();
+    case 'unlock': unlockAll = v === 'on'; return redrawMenu();
   }
   switch (b.dataset.go) {
-    case 'back': return menuFrom === 'pause' && (screen === 'settings' || screen === 'how') ? closeMenu() : showMenu('home');
+    case 'back': return menuFrom === 'pause' && (screen === 'settings' || screen === 'how') ? closeMenu() : showMenu(screen === 'brief' || screen === 'open' ? 'campaign' : 'home');
     case 'test': testOpts = !testOpts; return screen === 'settings' ? redrawMenu() : showMenu('settings');
     case 'start': closeMenu(); return newBattle();
     default: return showMenu(b.dataset.go);
@@ -303,7 +331,8 @@ $('menu').addEventListener('click', e => {
 // The result cards: play the same kind of game again, or go home.
 function wireCard() {
   $('go').onclick = newBattle;
-  $('home').onclick = () => { if (updateReady) { location.reload(); return; } showIntro(); };
+  $('home').onclick = () => { if (updateReady) { location.reload(); return; } if (battle && battle.mission) { menuFrom = 'home'; showMenu('campaign'); } else showIntro(); };
+  if ($('next')) $('next').onclick = () => { if (updateReady) { location.reload(); return; } mission = MISSIONS[Number($('next').dataset.i)]; menuFrom = 'home'; showMenu('brief'); };
 }
 
 
@@ -325,7 +354,34 @@ function showSkirmishResult() {
   wireCard();
 }
 
+// A mission's end: record a win (and the choice, where there is one), then offer the next mission.
+function showMissionResult() {
+  const m = battle.mission, i = MISSIONS.indexOf(m), won = battle.winner === HUMAN, secs = battle.tick / TICK_HZ;
+  if (won) {
+    if (progress.won[m.id] === undefined || secs < progress.won[m.id]) progress.won[m.id] = secs;
+    if (m.choice && m.world === 1) progress.garden = battle.wonBy === 'goal' ? 'spared' : 'burned';
+    if (m.choice && m.world === 2) progress.ending = battle.wonBy === 'goal' ? 'hold' : 'core';
+    saveProgress();
+  }
+  const last = won && (i === MISSIONS.length - 1 || MISSIONS[i + 1].world !== m.world), nxt = won && i < MISSIONS.length - 1 ? i + 1 : -1;
+  const me = battle.sides[HUMAN], kept = battle.units.filter(u => u.side === HUMAN && u.alive && !TYPES[u.type].structure).length;
+  const why = won ? m.won : me.away >= HOME_GRACE * TICK_HZ || me.out ? 'Your landing site was lost.' : kept === 0 && !battle.skirmish ? 'Every battalion was lost.' : 'Time ran out.';
+  $('card').innerHTML = `
+    <h1>${won ? 'Mission won' : 'Mission lost'}</h1>
+    <p><b>${i} · ${m.name}.</b> ${why} ${clock(battle.tick)}.</p>
+    ${last ? `<p class="story">${worldClose(m.world)}</p><div class="film">Film to come</div>` : ''}
+    ${last && i === MISSIONS.length - 1 ? '<p><b>The campaign is complete.</b></p>' : ''}
+    ${nxt >= 0 ? `<button id="next" data-i="${nxt}">Next: ${MISSIONS[nxt].name}</button>` : ''}
+    <button id="go" class="${nxt >= 0 ? 'opt' : ''}">${won ? 'Play it again' : 'Try again'}</button>
+    <button id="home" class="opt">Missions</button>
+    <div class="small">${BUILD}</div>`;
+  $('overlay').classList.remove('off');
+  $('danger').style.display = 'none'; $('danger').textContent = '';
+  wireCard();
+}
+
 function showResult() {
+  if (battle.mission) return showMissionResult();
   if (battle.skirmish) return showSkirmishResult();
   const w = battle.winner;
   const title = w === HUMAN ? 'Victory' : w === FOE ? 'Defeat' : 'Draw';
@@ -358,16 +414,23 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 
+// A mission's goal, as one line under the supplies: how many stations of how many, and the time banked.
+function goalLine() {
+  const g = battle.goal; if (!g) return '';
+  const held = battle.posts.filter(p => p.owner === HUMAN && p.kind !== 'base'), kindOk = !g.kind || held.some(p => p.kind === g.kind);
+  const what = g.kind && g.posts === 1 ? `${POST_KINDS[g.kind].name} ${kindOk ? 'held' : 'not held'}` : `${Math.min(held.length, g.posts)}/${g.posts} stations`;
+  return `<br><em class="${goalMet(battle) ? 'ok' : ''}">Goal: ${what}${g.secs > 1 ? ` · ${mmss(g.ticks / TICK_HZ)} of ${mmss(g.secs)}` : ''}</em>`;
+}
 function updateTop() {
   const total = n => battle.units.filter(u => u.side === n).length || 1;
   $('barYou').firstElementChild.style.width = (100 * strength(battle, HUMAN) / total(HUMAN)) + '%';
   const nest = nestOf(), others = battle.sides.filter(sd => sd.id !== HUMAN);
-  $('barFoe').firstElementChild.style.width = (battle.skirmish ? 100 * others.filter(sd => !sd.out).length / others.length : 100 * nest.hp / TYPES[nest.type].hpPer) + '%';
+  $('barFoe').firstElementChild.style.width = (battle.skirmish ? 100 * others.filter(sd => !sd.out).length / others.length : nest ? 100 * nest.hp / TYPES[nest.type].hpPer : 100) + '%';
   const leftTicks = Math.max(0, battle.timeCap * TICK_HZ - battle.tick);
   $('clock').textContent = clock(leftTicks) + ' left';
   $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
   const me = battle.sides[HUMAN];
-  $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${battalionLimit(battle, HUMAN)} battalions`;
+  $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${battalionLimit(battle, HUMAN)} battalions` + goalLine();
 }
 
 function liveSel() { sel = sel.filter(id => battle.units[id].alive); return sel; }

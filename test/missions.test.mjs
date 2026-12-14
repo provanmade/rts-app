@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, step, goalMet, whyNotBuild, TYPES, TICK_HZ } from '../public/game/sim.mjs';
+import { createSwarm } from '../public/game/swarm.mjs';
+import { MISSIONS, WORLDS, missionGame } from '../public/game/missions.mjs';
+
+const start = (id, seed = 1) => { const m = MISSIONS.find(q => q.id === id), g = missionGame(m); return { m, g, s: createGame({ seed, map: g.map, ...g.options }) }; };
+
+test('missions: fourteen, in world order, each with its texts, and every one starts', () => {
+  assert.equal(MISSIONS.length, 14);
+  MISSIONS.forEach((m, i) => {
+    assert.equal(m.id, 'm' + i);
+    assert.ok(WORLDS[m.world] && m.name && m.aim && m.brief && m.won);
+    if (i) assert.ok(m.world >= MISSIONS[i - 1].world);
+    const { s } = start(m.id);
+    assert.ok(s.units.some(u => u.side === 0 && u.alive));
+    for (let t = 0; t < 40; t++) step(s, []);
+    assert.equal(s.winner, null);
+  });
+});
+
+test('missions: the same mission is the same map every time', () => {
+  const a = missionGame(MISSIONS[4]).map, b = missionGame(MISSIONS[4]).map;
+  assert.deepEqual(a.posts, b.posts);
+});
+
+test('missions: Touchdown has two line battalions, one pack, nothing to build, and is won by taking one station', () => {
+  const { s } = start('m0');
+  assert.deepEqual(s.units.filter(u => u.side === 0).map(u => u.type), ['line', 'line']);
+  assert.deepEqual(s.units.filter(u => u.side === 1).map(u => u.type), ['grazer']);
+  assert.match(whyNotBuild(s, 0, 0, 'line'), /Not available/);
+  for (const u of s.units) if (u.side === 1) { u.alive = false; u.hp = 0; for (const m of u.models) m.alive = false; }
+  for (let t = 0; t < 40; t++) step(s, []);
+  assert.equal(s.winner, null);                       // killing the pack is not the goal
+  s.posts.find(p => p.kind !== 'base').owner = 0;
+  step(s, []);
+  assert.equal(s.winner, 0); assert.equal(s.wonBy, 'goal');
+});
+
+test('missions: a hold goal counts only while it is met, needs the right kind, and time running out loses', () => {
+  const { s } = start('m3');
+  const foundry = s.posts.find(p => p.kind === 'foundry'), pump = s.posts.find(p => p.kind === 'pump');
+  pump.owner = 0; assert.equal(goalMet(s), false);
+  step(s, []); assert.equal(s.goal.ticks, 0);
+  foundry.owner = 0; foundry.by = -1; assert.equal(goalMet(s), true);
+  s.goal.ticks = s.goal.secs * TICK_HZ - 2;
+  s.tick = 5; step(s, []);
+  if (goalMet(s)) { step(s, []); assert.equal(s.winner, 0); }
+  const late = start('m3').s; late.tick = late.timeCap * TICK_HZ; step(late, []);
+  assert.equal(late.winner, 1);
+});
+
+test('missions: a mission with no nest has none, and the garden nest sends nothing until it is hurt', () => {
+  assert.ok(!start('m1').s.units.some(u => TYPES[u.type].core));
+  const { s } = start('m9'), quiet = createSwarm(1, { passive: true });
+  const nest = s.units.find(u => TYPES[u.type].core), near = u => Math.hypot(u.x - nest.x, u.y - nest.y) < 60;
+  const packs = s.units.filter(u => u.side === 1 && u !== nest && near(u)).map(u => u.id);
+  for (let t = 0; t < 150 * TICK_HZ; t++) step(s, quiet(s));
+  assert.ok(packs.every(id => !s.units[id].alive || near(s.units[id])), 'no pack has left the nest');
+});

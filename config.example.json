@@ -1,6 +1,7 @@
 {
   "_note": "Copy to config.json (gitignored). Server-side only; never sent to the browser. Use this app's own keys.",
   "apiKeys": {
-    "openai": ""
+    "openai": "",
+    "google": ""
   }
 }

@@ -31,7 +31,7 @@ export const RAID_FIRST = 3;       // the first wave that does
 export const RAID_PACKS = 2;       // packs in a raid, plus one for every RAID_GROW stations the enemy holds
 export const RAID_GROW = 3;
 
-export function createSwarm(side) {
+export function createSwarm(side, { passive = false } = {}) {
   const role = new Map();          // pack id -> { kind: 'front' | 'flank' | 'heal', edge, arrived }
   let nextWave = FIRST_WAVE * TICK_HZ, grazersSent = 0, sent = 0, waves = 0, started = false;
 
@@ -55,6 +55,8 @@ export function createSwarm(side) {
       for (const u of mine) for (const p of posts) if (Math.hypot(u.x - p.x, u.y - p.y) < POST_RADIUS + 6) role.set(u.id, { kind: 'post', post: p.id });
     }
 
+    // A passive nest (one campaign mission) sends no waves and no raids until it has been hurt.
+    if (passive && nest && nest.hp >= TYPES[nest.type].hpPer) nextWave = Math.max(nextWave, state.tick + WAVE_EVERY * TICK_HZ);
     if (state.tick >= nextWave) {
       nextWave = state.tick + WAVE_EVERY * TICK_HZ;
       const guards = mine.filter(u => !role.has(u.id));
