@@ -12,7 +12,7 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp',
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
-  '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.mp4': 'video/mp4', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
 
 // Fingerprint of everything in public/ (names, sizes, modified times). The page
@@ -75,6 +75,16 @@ function createApp({ dataDir = paths.DATA_DIR, dbPath = path.join(dataDir, 'rts.
     if (!file.startsWith(PUBLIC_DIR + path.sep)) return json(res, 403, { error: 'forbidden' });
     fs.readFile(file, (err, buf) => {
       if (err) return json(res, 404, { error: 'not found' });
+      // iPhones only play a film if the server can hand over a slice of it ("bytes=a-b").
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (m && (m[1] || m[2])) {
+        const end = m[1] ? Math.min(m[2] ? Number(m[2]) : buf.length - 1, buf.length - 1) : buf.length - 1;
+        const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));
+        if (start > end) { res.writeHead(416, { 'content-range': `bytes */${buf.length}` }); return res.end(); }
+        res.writeHead(206, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache',
+          'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${buf.length}`, 'content-length': end - start + 1 });
+        return res.end(buf.subarray(start, end + 1));
+      }
       res.writeHead(200, {
         'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
         'cache-control': 'no-cache',
