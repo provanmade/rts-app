@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1>Sounds</h1>
-<p>Every sound in the game, made in code. Tap one to hear it. If you hear nothing, check the switch on the side of the phone: these follow the mute switch, and they play alongside music or a podcast without stopping it.</p>
+<p>Every sound in the game. Guns and explosions are recordings of the real thing; the rest is made in code. Tap one to hear it. If you hear nothing, check the switch on the side of the phone: these follow the mute switch, and they play alongside music or a podcast without stopping it.</p>
 <div class="bar" data-quiet>
   <button id="battle" class="wide">Play a battle<small>about 14 seconds, layered the way a fight is</small></button>
   <button id="toggle">Sound: on</button>
@@ -33,6 +33,10 @@
 </div>
 <div id="state"></div>
 <div id="list" data-quiet></div>
+
+<h2>Compare the candidates</h2>
+<p>Several recordings for each job. The one marked <b>in the game</b> is what plays now. Tell Claude which you prefer, by its name here, and anything that is wrong for the game.</p>
+<div id="pick" data-quiet></div>
 
 <h2>Button tap</h2>
 <p>Every button in the game gives this small tap by itself. This one is a real example: it plays nothing else.</p>
@@ -43,11 +47,11 @@
 <div id="nums" class="cap">Tap anything first.</div>
 
 <script type="module">
-import { play, setEnabled, enabled, ready, stats, names } from './game/sound.mjs';
+import { play, setEnabled, enabled, ready, stats, names, sample } from './game/sound.mjs';
 
 const GROUPS = [
-  ['Mech weapons', 'Dry and mechanical. In a fight these repeat many times a second, so each one is short and quiet.', [
-    ['rifle', 'Rifle', 'line mechs'], ['rifle', 'Rifle, lighter', 'flankers', { rate: 1.2 }], ['rifle', 'Rifle, lightest', 'skiffs', { rate: 1.42 }],
+  ['Mech weapons', 'Recordings of real guns. Each tap is one burst; some have two or three takes, so tap again.', [
+    ['rifle', 'Machine gun', 'line mechs'], ['rifleLight', 'Lighter gun', 'flankers'], ['rifleFast', 'Fast gun', 'skiffs'],
     ['flak', 'Flak', 'sentinels'], ['siegeFire', 'Siege gun', 'firing'], ['shell', 'Siege shell', 'landing'], ['bomb', 'Bomb', 'strikers'],
   ]],
   ['Ferals', 'Wet and close, no metal in them.', [
@@ -69,6 +73,17 @@ const GROUPS = [
   ]],
 ];
 
+// Candidates for each job: [file, label, note]. The first of each list is what the game uses now.
+const PICK = [
+  ['Line mechs: machine gun', [['ak_near_1', 'AK-47, close', 'in the game'], ['ak_near_2', 'AK-47, close, 2nd take', 'in the game'], ['ak_mid_1', 'AK-47, further off', 'with echo'], ['ak_mid_2', 'AK-47, further off, 2nd', ''], ['smg_mid_1', 'Submachine gun, further off', ''], ['ppsh_mid_2', 'PPSh, further off', 'faster']]],
+  ['Flankers: lighter gun', [['smg_near_1', 'Submachine gun, close', 'in the game'], ['smg_near_2', '2nd take', 'in the game'], ['smg_near_3', '3rd take', 'in the game']]],
+  ['Skiffs: fast gun', [['ppsh_near_1', 'PPSh, close', 'in the game'], ['ppsh_near_2', '2nd take', 'in the game'], ['ppsh_mid_1', 'PPSh, further off', ''], ['ppsh_mid_3', 'PPSh, further off, 2nd', '']]],
+  ['Sentinels: flak', [['flak_1', 'Slowed heavy burst', 'in the game'], ['flak_2', '2nd take', 'in the game']]],
+  ['Siege gun firing', [['cannon_a', 'Cannon A', 'in the game'], ['cannon_b', 'Cannon B', ''], ['cannon_c', 'Cannon C', '']]],
+  ['Siege shell landing', [['boom_a', 'Explosion A', 'in the game'], ['boom_b', 'Explosion B', ''], ['boom_c', 'Explosion C', 'made, not recorded'], ['boom_d', 'Explosion D', 'made, not recorded'], ['boom_e', 'Explosion E', 'made, low rumble']]],
+  ['Bomb', [['bomb_a', 'Bomb A', 'in the game'], ['bomb_b', 'Bomb B', 'made, not recorded'], ['boom_b', 'Explosion B', '']]],
+  ['Mech goes down', [['crunch_1', 'Crunch 1', 'in the game'], ['crunch_2', 'Crunch 2', ''], ['boom_d', 'Explosion D', 'battalion lost']]],
+];
 const $ = id => document.getElementById(id);
 const say = msg => { $('state').textContent = msg || ''; };
 let html = '';
@@ -78,6 +93,14 @@ GROUPS.forEach(([title, note, list], g) => {
   html += '</div>';
 });
 $('list').innerHTML = html;
+$('pick').innerHTML = PICK.map(([title, list]) => `<h2 style="font-size:14px;margin-top:14px">${title}</h2><div class="grid">` + list.map(([file, label, note]) => `<button data-f="${file}"${note === 'in the game' ? ' class="on"' : ''}>${label}<small>${note || '&nbsp;'}</small></button>`).join('') + '</div>').join('');
+$('pick').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button[data-f]');
+  if (!b) return;
+  if (!enabled()) return say('Sound is off: turn it on at the top.');
+  b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 140);
+  sample(b.dataset.f).then(ok => { if (!ok) say('Could not load ' + b.dataset.f); });
+});
 
 function showNums() {
   const s = stats();
@@ -124,15 +147,15 @@ function battle() {
   // A stream of one sound: `per` a second between `from` and `to`, placed left to right by `x`.
   const stream = (name, from, to, per, x, o = {}) => { for (let t = from; t < to; t += R(0.5, 1.5) * 1000 / per) at(t, () => play(name, { x: x + R(-0.25, 0.25), vol: R(0.7, 1.05), ...o })); };
   // the same ceilings the game keeps
-  stream('rifle', 0, 2500, 2.5, -0.3);                     // first contact
-  stream('rifle', 2500, 11000, 4.5, -0.2);                 // everyone firing
-  stream('rifle', 4000, 9000, 1.2, 0.3, { rate: 1.2 });    // flankers come round
+  stream('rifle', 0, 2500, 0.9, -0.3);                     // first contact (each one is a burst)
+  stream('rifle', 2500, 11000, 1.7, -0.2);                 // everyone firing
+  stream('rifleLight', 4000, 9000, 1, 0.3);                // flankers come round
   stream('spit', 1500, 9500, 1.2, 0.5);
   stream('bite', 3200, 10500, 3.5, 0.1, { rate: 1.15 });
   stream('bite', 6000, 10000, 0.8, -0.1, { rate: 0.68 });  // haulers arrive
   stream('shieldHit', 3300, 10500, 0.8, -0.2);
   stream('feralDie', 2000, 11200, 1.2, 0.3);
-  stream('flak', 5000, 8000, 0.8, -0.5);
+  stream('flak', 5000, 8000, 0.6, -0.5);
   for (const t of [2600, 4700, 6900, 9000]) { at(t, () => play('siegeFire', { x: -0.6 })); at(t + 850, () => play('shell', { x: 0.5 })); }
   at(5600, () => play('mechDown', { x: -0.1 }));
   at(6500, () => play('shieldDown', { x: -0.2 }));

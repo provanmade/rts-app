@@ -1,4 +1,6 @@
-// Sound effects, all made in code with the Web Audio API: no audio files, nothing downloaded.
+// Sound effects. Guns and explosions are short recordings of the real thing (public/snd/, see credits.txt there);
+// everything else is made in code with the Web Audio API. A sound with `rec` plays its recordings and falls back to
+// its made-in-code version if they cannot be loaded.
 //
 //   play(name, { x, vol, rate })   x is left/right (-1..1), vol and rate multiply the sound's own level and pitch
 //   setEnabled(true | false)       the settings page calls this; the stored choice is localStorage['rts.sound'] ('off' = silent)
@@ -102,13 +104,16 @@ function clank(ac, out, t, f, d, v) {
 // pri: 1 = battle texture (dropped first), 2 = events, 3 = alerts and the player's own taps. n: variants.
 const SOUNDS = {
   // --- weapons
-  rifle: { d: 0.17, v: 0.26, gap: 0.1, max: 3, pri: 1, n: 4, make(ac, out, t) {
+  rifle: { d: 0.17, v: 0.3, gap: 0.45, max: 2, pri: 1, n: 4, rec: ['ak_near_1', 'ak_near_2'], make(ac, out, t) { RIFLE(ac, out, t); } },
+  rifleLight: { d: 0.17, v: 0.26, gap: 0.45, max: 2, pri: 1, n: 2, rec: ['smg_near_1', 'smg_near_2', 'smg_near_3'], make(ac, out, t) { RIFLE(ac, out, t); } },
+  rifleFast: { d: 0.17, v: 0.24, gap: 0.45, max: 1, pri: 1, n: 2, rec: ['ppsh_near_1', 'ppsh_near_2'], make(ac, out, t) { RIFLE(ac, out, t); } },
+  _rifle: { make(ac, out, t) {
     const dr = drive(ac, out, 2.5);
     nz(ac, dr, t, 0.016, { hp: 3800, v: 0.45 });
     nz(ac, dr, t, J(0.07, 0.2), { bp: J(1700, 0.15), to: 600, q: 0.7, v: 0.8 });
     os(ac, out, t, 0.09, { f: J(165, 0.1), f1: 55, v: 0.75 });
   } },
-  flak: { d: 0.36, v: 0.3, gap: 0.22, max: 2, pri: 1, n: 3, make(ac, out, t) {
+  flak: { d: 0.36, v: 0.3, gap: 0.8, max: 1, pri: 1, n: 3, rec: ['flak_1', 'flak_2'], make(ac, out, t) {
     const dr = drive(ac, out, 2);
     for (const k of [0, J(0.095, 0.1)]) {
       os(ac, out, t + k, 0.075, { type: 'triangle', f: J(120, 0.06), f1: 48, v: 0.9 });
@@ -116,20 +121,20 @@ const SOUNDS = {
     }
     nz(ac, out, t + 0.22, 0.11, { bp: J(520, 0.2), q: 0.9, a: 0.004, v: 0.22 });      // the burst, far off
   } },
-  siegeFire: { d: 0.75, v: 0.55, gap: 0.3, max: 2, pri: 2, n: 2, make(ac, out, t) {
+  siegeFire: { d: 0.75, v: 0.85, gap: 0.5, max: 2, pri: 2, n: 2, rec: ['cannon_a'], make(ac, out, t) {
     const dr = drive(ac, out, 3);
     nz(ac, out, t, 0.014, { hp: 2400, v: 0.5 });
     os(ac, dr, t, 0.5, { f: J(92, 0.06), f1: 30, v: 0.9 });
     nz(ac, dr, t, 0.34, { lp: 950, to: 140, v: 0.7 });
     clank(ac, out, t + 0.2, J(300, 0.1), 0.06, 0.1);                                    // the breech
   } },
-  shell: { d: 0.85, v: 0.5, gap: 0.25, max: 2, pri: 2, n: 2, make(ac, out, t) {
+  shell: { d: 0.85, v: 0.85, gap: 0.5, max: 2, pri: 2, n: 2, rec: ['boom_a'], make(ac, out, t) {
     const dr = drive(ac, out, 2.5);
     nz(ac, dr, t, 0.6, { lp: J(750, 0.1), to: 85, v: 0.9 });
     os(ac, dr, t, 0.5, { f: J(72, 0.08), f1: 27, v: 0.8 });
     nz(ac, out, t + 0.05, 0.28, { bp: 2400, to: 900, q: 0.6, a: 0.01, v: 0.16 });       // dirt coming down
   } },
-  bomb: { d: 1.15, v: 0.65, gap: 0.3, max: 2, pri: 2, n: 2, make(ac, out, t) {
+  bomb: { d: 1.15, v: 1, gap: 0.4, max: 2, pri: 2, n: 2, rec: ['bomb_a'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     nz(ac, out, t, 0.03, { hp: 2000, v: 0.5 });
     os(ac, dr, t, 0.95, { f: J(58, 0.06), f1: 23, v: 1 });
@@ -166,14 +171,14 @@ const SOUNDS = {
     for (const k of [0.25, 0.5, 0.82, 1.2]) nz(ac, out, t + k, 0.2, { bp: R(400, 900), to: 200, q: 2.5, a: 0.006, v: 0.35 });
   } },
   // --- mechs and machines going down
-  mechDown: { d: 0.6, v: 0.42, gap: 0.25, max: 2, pri: 2, n: 3, make(ac, out, t) {
+  mechDown: { d: 0.6, v: 0.26, gap: 0.3, max: 2, pri: 2, n: 3, rec: ['crunch_1'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     nz(ac, dr, t, 0.3, { bp: J(360, 0.15), q: 0.9, v: 0.8 });
     os(ac, dr, t, 0.3, { f: J(84, 0.1), f1: 34, v: 0.7 });
     clank(ac, out, t + 0.01, J(143, 0.1), 0.22, 0.2);
     clank(ac, out, t + J(0.17, 0.2), J(205, 0.1), 0.14, 0.12);                           // it hits the ground
   } },
-  unitLost: { d: 1.0, v: 0.55, gap: 0.6, max: 1, pri: 2, n: 1, make(ac, out, t) {
+  unitLost: { d: 1.0, v: 0.36, gap: 0.6, max: 1, pri: 2, n: 1, rec: ['boom_d'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     os(ac, dr, t, 0.8, { f: 70, f1: 26, v: 0.9 });
     nz(ac, dr, t, 0.7, { lp: 900, to: 90, v: 0.7 });
@@ -255,6 +260,7 @@ const SOUNDS = {
     for (const [f, f1] of [[110, 82], [165, 98], [220, 123]]) os(ac, out, t + 0.15, 1.8, { type: 'sawtooth', f, f1, lp: 1300, to: 200, a: 0.12, v: 0.3 });
   } },
 };
+const RIFLE = SOUNDS._rifle.make; delete SOUNDS._rifle;
 export const names = Object.keys(SOUNDS);
 
 // ---------- recordings ----------
@@ -275,14 +281,40 @@ async function render(S) {
   for (let i = 0; i < fade; i++) d[d.length - 1 - i] *= i / fade;
   return buf;
 }
+// Recordings: fetched once each and kept. `clip(name)` resolves to the recording, or null if it cannot be had.
+const clips = new Map();
+function clip(name) {
+  if (!clips.has(name)) clips.set(name, (async () => {
+    try {
+      const r = await fetch(new URL('../snd/' + name + '.wav', import.meta.url));
+      if (!r.ok) return null;
+      const data = await r.arrayBuffer();
+      return await new Promise((res, rej) => { const p = ctx.decodeAudioData(data, res, rej); if (p && p.then) p.then(res, rej); });
+    } catch { return null; }
+  })());
+  return clips.get(name);
+}
+// Play any recording by its file name (the sound board uses this to let a person compare candidates).
+export async function sample(name, o = {}) {
+  unlock();
+  if (!on || !ctx) return false;
+  const buf = await clip(name);
+  if (!buf || ctx.state !== 'running') return false;
+  const g = ctx.createGain(), src = ctx.createBufferSource();
+  g.gain.value = o.vol ?? 0.5; src.buffer = buf; src.playbackRate.value = o.rate || 1;
+  src.connect(g); g.connect(master); src.start();
+  src.onended = () => { try { g.disconnect(); } catch {} };
+  return true;
+}
 function warm() {
-  if (warmed || !OAC) return warmed;
+  if (warmed) return warmed;
   warmed = (async () => {
     // the ones a first tap is likely to want come first
     for (const name of ['tap', 'ack', 'rifle', ...names]) {
       if (bufs[name]) continue;
-      const list = [];
-      for (let i = 0; i < SOUNDS[name].n; i++) { try { list.push(await render(SOUNDS[name])); } catch { break; } }
+      let list = [];
+      if (SOUNDS[name].rec) list = (await Promise.all(SOUNDS[name].rec.map(clip))).filter(Boolean);
+      if (!list.length && OAC) for (let i = 0; i < SOUNDS[name].n; i++) { try { list.push(await render(SOUNDS[name])); } catch { break; } }
       if (list.length) bufs[name] = list;
     }
   })();
@@ -347,7 +379,7 @@ export function play(name, o = {}) {
     try { v.g.gain.setTargetAtTime(0, now, 0.01); v.src.stop(now + 0.05); } catch {}
   }
   const list = bufs[name];
-  if (!list && OAC) {
+  if (!list && (OAC || S.rec)) {
     // not built yet (the first second after the first touch): build it now; only worth playing late if it matters
     if (S.pri >= 2 && warmed) warmed.then(() => { if (bufs[name]) play(name, o); });
     return false;
@@ -358,12 +390,11 @@ export function play(name, o = {}) {
   let tail = g;
   if (o.x && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.x)); g.connect(p); tail = p; }
   tail.connect(S.pri <= 1 ? texture : master);
-  if (S.pri >= 2 && S.d >= 0.4) { const g2 = texture.gain; g2.cancelScheduledValues(now); g2.setTargetAtTime(0.4, now, 0.015); g2.setTargetAtTime(1, now + Math.min(S.d, 0.9) * 0.7, 0.2); }
   const rate = (o.rate || 1) * (S.n > 1 ? J(1, 0.05) : 1);
-  let src;
+  let src, len = S.d;
   if (list) {
     src = ctx.createBufferSource();
-    src.buffer = list[Math.floor(Math.random() * list.length)];
+    src.buffer = list[Math.floor(Math.random() * list.length)]; len = src.buffer.duration;
     src.playbackRate.value = rate;
     src.connect(g); src.start(now);
   } else {
@@ -371,7 +402,8 @@ export function play(name, o = {}) {
     src = { stop() { try { g.disconnect(); } catch {} } };
     S.make(ctx, g, now);
   }
-  const v = { name, pri: S.pri, src, g, end: now + S.d / rate + 0.05 };
+  const v = { name, pri: S.pri, src, g, end: now + len / rate + 0.05 };
+  if (S.pri >= 2 && len >= 0.4) { const g2 = texture.gain; g2.cancelScheduledValues(now); g2.setTargetAtTime(0.4, now, 0.015); g2.setTargetAtTime(1, now + Math.min(len, 0.9) * 0.7, 0.2); }
   voices.push(v);
   if (list) src.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); try { tail.disconnect(); } catch {} };
   return true;
@@ -383,11 +415,12 @@ export function play(name, o = {}) {
 // often a shot sounds, up to a ceiling; a big fight thickens instead of getting louder.
 const CREATURE = new Set(['grazer', 'hauler', 'tender', 'harrier', 'drake', 'climber', 'nest']);
 const GUNS = {
-  line: ['rifle', 1], flanker: ['rifle', 1.2], skiff: ['rifle', 1.42], sentinel: ['flak', 1],
+  line: ['rifle', 1], flanker: ['rifleLight', 1], skiff: ['rifleFast', 1], sentinel: ['flak', 1],
   grazer: ['bite', 1.15], harrier: ['bite', 1.32], climber: ['bite', 0.95], hauler: ['bite', 0.68],
   tender: ['spit', 1], drake: ['spit', 0.8],
 };
-const PACE = { rifle: [1.3, 5.5], flak: [0.6, 2], bite: [1, 4.5], spit: [0.6, 2.2] };      // shots a second: [for one individual, ceiling]
+// How often a sound starts, a second: [for one individual firing, ceiling]. A gun sound is a whole burst of three or four rounds.
+const PACE = { rifle: [0.5, 1.8], rifleLight: [0.5, 1.5], rifleFast: [0.5, 1.2], flak: [0.35, 0.9], bite: [1, 4.5], spit: [0.6, 2.2] };
 const HZ = 20;
 let fb = null, ft = -1, ended = false, dangerAt = -1e9, dangerWas = false;
 const shields = new Map(), cadence = new Map(), landing = [];
@@ -498,5 +531,5 @@ if (HAS) {
   document.addEventListener('visibilitychange', front);
   window.addEventListener('pageshow', front);
   window.addEventListener('storage', e => { if (e.key === 'rts.sound') setEnabled(e.newValue !== 'off'); });
-  window.__sound = { setEnabled, play, enabled, frame, names, stats, ready };
+  window.__sound = { setEnabled, play, enabled, frame, names, stats, ready, sample };
 }
