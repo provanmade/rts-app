@@ -12,7 +12,7 @@ import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; 
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'stations test 3';
+const BUILD = 'stations test 4';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -501,8 +501,23 @@ $('pause').onclick = () => {
   paused = !paused;
   $('pause').textContent = paused ? 'Resume' : 'Pause';
   $('pausedTag').style.display = paused ? 'block' : 'none';
+  quitAsked = -1e9; $('quit').textContent = 'Quit game';
   drag = press = null;
   updateBottom();
+};
+
+// Quit: offered while paused. The first tap asks, the second (within 4 s) leaves the game for the start card.
+let quitAsked = -1e9;
+$('quit').onclick = () => {
+  if (phase !== 'playing') return;
+  const now = performance.now();
+  if (now - quitAsked > 4000) { quitAsked = now; $('quit').textContent = 'Tap again to quit this game'; return; }
+  quitAsked = -1e9; $('quit').textContent = 'Quit game';
+  if (updateReady) { location.reload(); return; }
+  phase = 'intro'; paused = false; sel = []; panelPost = null; drag = press = null;
+  $('pause').textContent = 'Pause'; $('pausedTag').style.display = 'none'; $('danger').style.display = 'none';
+  setBottom('');
+  showIntro();
 };
 
 // ---------- input ----------
