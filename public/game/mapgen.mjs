@@ -171,3 +171,146 @@ export function generateMap(seed, { size = 'medium', planet = 'mars' } = {}) {
   }
   return last;
 }
+
+// ---- Skirmish maps: two to four sides, each with the same ground in front of it. One player's share of the
+// map is made, then turned about the centre for the others (half a turn for two sides on a tall map, quarter
+// turns on a square one for three or four), so no start is better than another. Stations begin empty.
+// `sides` lists what each side is: 'mech' (a landing site and six battalions) or 'feral' (a nest and its packs).
+export const SQUARE = { small: 340, medium: 380, large: 420 };
+export const SKIRMISH_CAP = 34;      // ferals a nest's side may have before it holds any station (each station adds SKIRMISH_ROOM)
+
+function buildSkirmish(seed, sides, size, planet, plain) {
+  const P = PLANETS[planet], n = sides.length, four = n > 2;
+  const W = four ? SQUARE[size] : SIZES[size].w, H = four ? SQUARE[size] : SIZES[size].h, cx = W / 2, cy = H / 2;
+  const rnd = source(seed), R = (a, b) => a + (b - a) * rnd(), I = (a, b) => Math.floor(R(a, b + 1)), sgn = () => (rnd() < 0.5 ? -1 : 1);
+  const turns = four ? 4 : 2;
+  const turn = (q, k) => { let x = q[0], y = q[1]; for (let i = 0; i < k; i++) { if (four) { const nx = W - y; y = x; x = nx; } else { x = W - x; y = H - y; } } return [x, y]; };
+  const home = four ? [46, H - 46] : [round(cx + R(-18, 18)), H - 28];
+  const D = Math.hypot(cx - home[0], cy - home[1]), fx = (cx - home[0]) / D, fy = (cy - home[1]) / D, dirC = Math.atan2(fy, fx);
+  const local = (fwd, lat) => [home[0] + fx * fwd - fy * lat, home[1] + fy * fwd + fx * lat];      // a spot `fwd` toward the middle and `lat` to the side
+  const polar = (d, a) => [home[0] + Math.cos(dirC + a) * d, home[1] + Math.sin(dirC + a) * d];
+  const fit = q => [round(Math.min(W - 26, Math.max(26, q[0]))), round(Math.min(H - 26, Math.max(26, q[1])))];
+  const s2 = sgn(), Rb = R(98, 108), wide = four ? Math.PI / 4 : Math.PI / 2;
+
+  // this side's own stations
+  const own = [
+    ['pump', polar(R(62, 76), four ? R(0.55, 0.7) : R(0.95, 1.25))],
+    ['pump', polar(R(62, 76), -(four ? R(0.55, 0.7) : R(0.95, 1.25)))],
+    ['foundry', local(Math.min(D - 66, Rb + R(22, 34)), four ? R(-10, 10) : s2 * R(0.1, 0.2) * W)],
+    ['lab', four ? [home[0] + R(40, 56), cy + R(-10, 10)] : local(D * R(0.62, 0.74), -s2 * W * R(0.28, 0.34))],
+  ];
+  if (size === 'large') own.push(['pump', local(D * R(0.68, 0.74), -s2 * R(34, 46))]);
+  const posts = [];
+  for (let k = 0; k < turns; k++) for (const [kind, q] of own) { const t = fit(turn(q, k)); posts.push({ kind, x: t[0], y: t[1] }); }
+  posts.push({ kind: 'skyport', x: round(cx), y: round(cy) });
+  const starts = []; for (let k = 0; k < turns; k++) { const t = turn(home, k); starts.push({ x: round(t[0]), y: round(t[1]) }); }
+  for (let i = 0; i < posts.length; i++) for (let j = 0; j < i; j++) if (Math.hypot(posts[i].x - posts[j].x, posts[i].y - posts[j].y) < 48) return null;
+
+  const shapes = [], keep = [];
+  for (const p of posts) keep.push({ x: p.x, y: p.y, r: 26 });
+  for (const s of starts) keep.push({ x: s.x, y: s.y, r: 48 });
+  const all = (shape, pts, key = 'line') => { for (let k = 0; k < turns; k++) shapes.push({ ...shape, [key]: pts.map(q => turn(q, k).map(round)) }); };
+  const hold = (q, r) => { for (let k = 0; k < turns; k++) { const t = turn(q, k); keep.push({ x: t[0], y: t[1], r }); } };
+
+  // the home ground: a chasm in an arc round the start, with two gates
+  const gates = [wide * R(0.4, 0.7), -wide * R(0.4, 0.7)], hw = R(22, 27) / Rb;
+  let run = [];
+  const end = () => { if (run.length > 1) all({ kind: 'chasm', r: 5 }, run); run = []; };
+  for (let a = -Math.PI; a <= Math.PI; a += 30 / Rb) {
+    const q = polar(Rb + R(-5, 5), a), inside = q[0] > -14 && q[0] < W + 14 && q[1] > -14 && q[1] < H + 14;
+    if (!inside || gates.some(g => Math.abs(a - g) < hw)) end(); else run.push(q);
+  }
+  end();
+  for (const g of gates) hold(polar(Rb, g), 34);
+
+  // A plateau: a rough blob with ramps cut into its edge.
+  const blob = (c, rad) => { const poly = []; for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, rr = rad * R(0.92, 1.08); poly.push([c[0] + Math.cos(a) * rr * 1.08, c[1] + Math.sin(a) * rr]); } return poly; };
+  const ramp = (c, rad, a) => { const d = rad * 1.04, ux = Math.cos(a), uy = Math.sin(a); return [[c[0] + ux * (d - 9), c[1] + uy * (d - 9)], [c[0] + ux * (d + 9), c[1] + uy * (d + 9)]]; };
+  // the dome in the middle, with the skyport on top and a ramp facing every start
+  const domeR = R(29, 34), j = R(-0.3, 0.3);
+  shapes.push({ kind: 'high', name: 'the dome', poly: blob([cx, cy], domeR).map(q => q.map(round)) });
+  for (let k = 0; k < turns; k++) { const a = dirC + Math.PI + j + k * (four ? Math.PI / 2 : Math.PI); shapes.push({ kind: 'ramp', line: ramp([cx, cy], domeR, a).map(q => q.map(round)), r: 12 }); keep.push({ x: cx + Math.cos(a) * (domeR + 16), y: cy + Math.sin(a) * (domeR + 16), r: 24 }); }
+  keep.push({ x: cx, y: cy, r: domeR * 1.1 + 16 });
+  // sometimes each lab stands on a shelf of its own
+  if (rnd() < P.plateau2 * 0.7) {
+    const c = own[3][1], rad = R(26, 30), toHome = Math.atan2(home[1] - c[1], home[0] - c[0]), toMid = Math.atan2(cy - c[1], cx - c[0]);
+    all({ kind: 'high', name: 'the shelf' }, blob(c, rad), 'poly');
+    for (const a of [toHome + R(-0.25, 0.25), toMid + R(-0.25, 0.25)]) { all({ kind: 'ramp', r: 12 }, ramp(c, rad, a)); hold([c[0] + Math.cos(a) * (rad + 16), c[1] + Math.sin(a) * (rad + 16)], 24); }
+    hold(c, rad * 1.1 + 16);
+  }
+
+  if (!plain) {
+    const mine = (x, y) => { const d0 = Math.hypot(x - home[0], y - home[1]); for (let k = 1; k < turns; k++) { const t = turn(home, k); if (Math.hypot(x - t[0], y - t[1]) < d0) return false; } return true; };
+    const clear = (x, y, pad) => x > 16 && x < W - 16 && y > 16 && y < H - 16 && mine(x, y) && Math.abs(Math.hypot(x - home[0], y - home[1]) - Rb) > 18 + pad && keep.every(k => Math.hypot(k.x - x, k.y - y) > k.r + pad);
+    const share = four ? 0.6 : 1;      // a quarter of a square map is smaller than half of a tall one
+    for (let i = Math.max(1, Math.round(I(P.pillars[0], P.pillars[1]) * share / 2)), tries = 0; i > 0 && tries < 300; tries++) {
+      const x = R(20, W - 20), y = R(20, H - 20), r = R(5.5, 7.5);
+      if (!clear(x, y, r)) continue;
+      all({ kind: 'high', r: Math.round(r * 2) / 2 }, [[x, y], [x + R(-3, 3), y + R(2, 5)]]);
+      hold([x, y], r + 20); i--;
+    }
+    for (let i = Math.max(1, Math.round((I(P.cracks[0], P.cracks[1]) + SIZES[size].cracks) * share / 2)), tries = 0; i > 0 && tries < 400; tries++) {
+      const x = R(16, W - 16), y = R(16, H - 16), a = R(0, Math.PI), len = R(14, 34);
+      const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len, xm = (x + x2) / 2, ym = (y + y2) / 2;
+      if (!clear(x, y, 5) || !clear(x2, y2, 5) || !clear(xm, ym, 5)) continue;
+      all({ kind: 'chasm', r: 5 }, [[x, y], [x2, y2]]);
+      hold([x, y], 26); hold([x2, y2], 26); hold([xm, ym], 26); i--;
+    }
+  }
+  shapes.sort((a, b) => (a.kind === 'ramp') - (b.kind === 'ramp'));
+
+  // who starts where: side 0 (the player) at the first start, the others spread as far apart as the map allows
+  const order = n === 3 ? [0, 1, 2] : n === 2 ? [0, four ? 2 : 1] : [0, 1, 2, 3];
+  const MECHS = [[24, -16, 'line'], [24, 16, 'line'], [10, -12, 'siege'], [10, 12, 'siege'], [16, -38, 'flanker'], [16, 38, 'flanker']];
+  const PACKS = [[22, -22, 'grazer'], [26, 0, 'grazer'], [22, 22, 'grazer'], [15, -12, 'tender'], [15, 12, 'hauler'], [13, 0, 'grazer']];
+  const bases = [], armies = [];
+  sides.forEach((kind, i) => {
+    const k = order[i], put = (fwd, lat) => turn(local(fwd, lat), k);
+    if (kind === 'feral') armies.push([{ type: 'nest', x: starts[k].x, y: starts[k].y }, ...PACKS.map(([f, l, type]) => { const q = put(f, l); return { type, x: q[0], y: q[1] }; })]);
+    else { bases.push({ kind: 'base', x: starts[k].x, y: starts[k].y, owner: i }); armies.push(MECHS.map(([f, l, type]) => { const q = put(f, l); return { type, x: q[0], y: q[1] }; })); }
+  });
+  return {
+    key: 'skirmish', skirmish: true, seed, size, planet, kinds: sides.slice(), starts: order.slice(0, n).map(k => starts[k]),
+    name: `${P.name} skirmish ${String(seed % 10000).padStart(4, '0')}`,
+    blurb: `${n} sides on ${planet === 'ice' ? 'an ice moon' : 'Mars'}. Nobody knows the ground.`,
+    w: W, h: H, timeCap: 30 * 60, spawnCap: SKIRMISH_CAP, tint: P.tint,
+    posts: [...bases, ...posts], armies, ridges: [], rifts: [],
+    terrain: { wobble: 4, grain: 22, shapes },
+  };
+}
+
+// What is wrong with a skirmish map, or '' if it is fit to play.
+export function skirmishFault(M) {
+  const s = createGame({ seed: 1, map: M });
+  for (const p of s.posts) if (inRift(s, p, 8)) return `${p.kind} at ${p.x},${p.y} is in a wall`;
+  for (const u of s.units) if (inRift(s, u, u.type === 'nest' ? 8 : 3)) return `a ${u.type} starts in a wall`;
+  for (const a of M.starts) {
+    let near = Infinity;
+    for (const p of s.posts) {
+      if (p.kind === 'base') continue;
+      const walk = walkDistance(s, p, a), straight = Math.hypot(p.x - a.x, p.y - a.y);
+      if (!(walk < Infinity)) return `${p.kind} at ${p.x},${p.y} cannot be reached`;
+      if (walk > straight * 1.9 + 50) return `${p.kind} at ${p.x},${p.y} is too long a walk`;
+      near = Math.min(near, walk);
+    }
+    if (near > 110) return 'no station near a start';
+    for (const b of M.starts) if (b !== a) { const walk = walkDistance(s, b, a); if (!(walk < Infinity) || walk > Math.hypot(b.x - a.x, b.y - a.y) * 1.7 + 60) return 'two starts are too long a walk apart'; }
+  }
+  return '';
+}
+
+export function generateSkirmish(seed, { sides = ['mech', 'feral'], size = 'medium', planet = 'mars' } = {}) {
+  if (!SIZES[size]) size = 'medium';
+  if (!PLANETS[planet]) planet = 'mars';
+  sides = sides.slice(0, 4); if (sides.length < 2) sides = ['mech', 'feral'];
+  seed = (seed >>> 0) || 1;
+  let last = null;
+  for (let i = 0; i < TRIES * 2; i++) {
+    const M = buildSkirmish((Math.imul(seed, 2654435761) + i * 7919) >>> 0, sides, size, planet, i >= TRIES);
+    if (!M) continue;
+    M.seed = seed; M.name = `${PLANETS[planet].name} skirmish ${String(seed % 10000).padStart(4, '0')}`; M.tries = i + 1;
+    last = M;
+    if (!skirmishFault(M)) return M;
+  }
+  return last;
+}

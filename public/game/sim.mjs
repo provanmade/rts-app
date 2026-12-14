@@ -50,6 +50,10 @@ export const RIFT_CELL = 4;             // route-finding works on squares this b
 export const RIFT_CLEAR = 7;            // and keeps battalion centres this far from a rift's edge
 export const POST_RADIUS = 12;          // stand inside this to capture a station
 export const CAPTURE_TIME = 8;          // seconds alone on a station before it changes hands
+export const SKIRMISH_SPAWN = 24;        // skirmish: seconds between a nest's packs when its side holds no station
+export const SKIRMISH_FEED = 1.5;        // each station it holds takes this many seconds off
+export const SKIRMISH_FASTEST = 12;       // but never quicker than this
+export const SKIRMISH_ROOM = 6;         // and each station raises the number of ferals that side may have by this
 export const FEED_STEP = 2.5;           // each station a nest's side has lost slows its production by this many seconds
 export const BREED_EVERY = 4;            // a nest breeds one extra pack (harriers, drakes, climbers) with every so many ordinary ones, from the stations it holds
 export const MAX_BATTALIONS = 8;
@@ -497,22 +501,28 @@ export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, exp
   const made = map && typeof map === 'object';      // a generated map (mapgen.mjs) is passed whole
   const M = made ? map : MAPS[map] || MAPS[DEFAULT_MAP];
   const state = createBattle({
-    seed, armies: [M.mechs, M.creatures], timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
+    seed, armies: M.armies || [M.mechs, M.creatures], skirmish: !!M.skirmish, timeCap: M.timeCap, map: M, ridges: M.ridges, rifts: M.rifts, terrain: M.terrain || null,
     posts: M.posts, supplies: START_SUPPLIES, spawnCap: M.spawnCap, siegeCarry,
   });
   state.mapName = made ? M.key || 'random' : MAPS[map] ? map : DEFAULT_MAP;
   state.tint = M.tint || null;
   // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
-  if (explore) { state.known = { side: 0, seen: new Uint8Array(Math.ceil(M.w / RIFT_CELL) * Math.ceil(M.h / RIFT_CELL)), ver: 0 }; discover(state); }
+  // In a skirmish that goes for every side: nobody knows the map.
+  if (explore) {
+    state.knowns = state.sides.map(sd => (sd.id === 0 || state.skirmish ? { side: sd.id, seen: new Uint8Array(Math.ceil(M.w / RIFT_CELL) * Math.ceil(M.h / RIFT_CELL)), ver: 0 } : null));
+    state.known = state.knowns[0];
+    discover(state);
+  }
   return state;
 }
 
-export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], terrain = null, posts = [], supplies = 0, spawnCap = 0, siegeCarry = false } = {}) {
+export function createBattle({ seed = 1, armies, skirmish = false, timeCap = TIME_CAP, map = MAP, ridges, rifts = [], terrain = null, posts = [], supplies = 0, spawnCap = 0, siegeCarry = false } = {}) {
   const state = {
     tick: 0, rng: seed | 0, winner: null, events: [], orderLog: [], timeCap, spawnCap,
     siegeCarry,   // siege mechs on an advance set up for a fight, then pack up and carry on (false: they stay where they set up)
     map: { w: map.w, h: map.h },
-    sides: [0, 1].map(id => ({ id, res: supplies, income: 0, away: 0, research: null, tech: { weapons: 0, shields: 0, engines: 0 } })),
+    skirmish,     // any number of sides, each with a home to lose; stations start empty; a side knocked out leaves the game and the rest play on
+    sides: (armies && armies.length > 2 ? armies.map((a, i) => i) : [0, 1]).map(id => ({ id, res: supplies, income: 0, away: 0, research: null, tech: { weapons: 0, shields: 0, engines: 0 } })),
     rifts: rifts.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, r: r.r })),
     terrain,      // free-form ground (plateaus, cliffs, chasms, ramps); never changed, shared with the map it came from
     ridges: ridges || [{ x: 27, y: 72, r: 12 }, { x: 73, y: 98, r: 12 }],
@@ -522,8 +532,17 @@ export function createBattle({ seed = 1, armies, timeCap = TIME_CAP, map = MAP, 
   const bottom = (armies && armies[0]) || DEFAULT_ARMY;
   // Side 1 defaults to side 0's army rotated half a turn about the map centre.
   const top = (armies && armies[1]) || bottom.map(u => ({ type: u.type, x: MAP.w - u.x, y: MAP.h - u.y }));
-  for (const u of bottom) state.units.push(makeUnit(state.units.length, 0, u.type, u.x, u.y, -Math.PI / 2));
-  for (const u of top) state.units.push(makeUnit(state.units.length, 1, u.type, u.x, u.y, Math.PI / 2));
+  if (skirmish) {
+    // every side starts facing the middle of the map
+    armies.forEach((army, sd) => {
+      const cx = army.reduce((n, u) => n + u.x, 0) / (army.length || 1), cy = army.reduce((n, u) => n + u.y, 0) / (army.length || 1);
+      const f = Math.atan2(map.h / 2 - cy, map.w / 2 - cx);
+      for (const u of army) state.units.push(makeUnit(state.units.length, sd, u.type, u.x, u.y, f));
+    });
+  } else {
+    for (const u of bottom) state.units.push(makeUnit(state.units.length, 0, u.type, u.x, u.y, -Math.PI / 2));
+    for (const u of top) state.units.push(makeUnit(state.units.length, 1, u.type, u.x, u.y, Math.PI / 2));
+  }
   for (const sd of state.sides) {
     sd.hasCore = state.units.some(u => u.side === sd.id && TYPES[u.type].core);
     sd.hasHome = state.posts.some(p => p.home === sd.id);      // a landing site to lose
@@ -679,16 +698,27 @@ function navOf(state) {
 // when routes need working out again.
 export const DISCOVER_EVERY = 5;      // ticks between looks
 function discover(state) {
-  const K = state.known, V = sightGrid(state, K.side), nav = navOf(state);
-  let walls = false;
-  for (let i = 0; i < K.seen.length; i++) if (V.vis[i] && !K.seen[i]) { K.seen[i] = 1; if (nav && nav.blocked[i]) walls = true; }
-  if (walls) K.ver++;
+  const nav = navOf(state);
+  for (const K of state.knowns) {
+    if (!K || state.sides[K.side].out) continue;
+    const V = sightGrid(state, K.side);
+    let walls = false;
+    for (let i = 0; i < K.seen.length; i++) if (V.vis[i] && !K.seen[i]) { K.seen[i] = 1; if (nav && nav.blocked[i]) walls = true; }
+    if (walls) K.ver++;
+  }
+}
+// Has `side` seen this spot yet? Always yes for a side that is not exploring.
+export function knows(state, side, x, y) {
+  const K = state.knowns && state.knowns[side];
+  if (!K) return true;
+  const cols = Math.ceil(state.map.w / RIFT_CELL), cx = Math.floor(x / RIFT_CELL), cy = Math.floor(y / RIFT_CELL);
+  return cx >= 0 && cy >= 0 && cx < cols && K.seen[cy * cols + cx] === 1;
 }
 const KNOWN_NAVS = new WeakMap();
 // The route tables a side should use: the real ones, or for a side that is exploring, only the walls it has seen.
 function navFor(state, side) {
-  const nav = navOf(state), K = state.known;
-  if (!nav || !K || K.side !== side) return nav;
+  const nav = navOf(state), K = state.knowns && state.knowns[side];
+  if (!nav || !K) return nav;
   let k = KNOWN_NAVS.get(K.seen);
   if (k && k.ver === K.ver) return k.nav;
   const { cols, rows } = nav, blocked = new Uint8Array(cols * rows);
@@ -1016,7 +1046,7 @@ function economy(state) {
         p.owner = who; p.by = -1; p.prog = 0; p.build = null;
         p.quarters = p.fort = false; p.fortHp = 0; p.work = null;          // whatever was built here goes with it
       }
-    } else if (n !== 2 && p.prog > 0) {
+    } else if (n < 2 && p.prog > 0) {
       p.prog = Math.max(0, p.prog - DT / (POST_KINDS[p.kind].capture || CAPTURE_TIME));
       if (!p.prog) p.by = -1;
     }
@@ -1027,8 +1057,10 @@ function economy(state) {
     if (p.build && --p.build.ticks <= 0) {
       const type = p.build.type, away = p.owner === 0 ? 1 : -1;
       p.build = null;
-      const at = freePoint(state, { x: p.x + (rand(state) - 0.5) * 18, y: p.y + away * (POST_RADIUS + 4) });
-      const u = makeUnit(state.units.length, p.owner, type, at.x, at.y, -away * Math.PI / 2);
+      // (skirmish: new battalions step out toward the middle of the map)
+      const mid = Math.atan2(state.map.h / 2 - p.y, state.map.w / 2 - p.x), jig = (rand(state) - 0.5) * 18;
+      const at = freePoint(state, state.skirmish ? { x: p.x + Math.cos(mid) * (POST_RADIUS + 4) - Math.sin(mid) * jig, y: p.y + Math.sin(mid) * (POST_RADIUS + 4) + Math.cos(mid) * jig } : { x: p.x + jig, y: p.y + away * (POST_RADIUS + 4) });
+      const u = makeUnit(state.units.length, p.owner, type, at.x, at.y, state.skirmish ? mid : -away * Math.PI / 2);
       clampTo(state, u, TYPES[type].radius, roams(TYPES[type]));
       state.units.push(u);
       state.events.push({ type: 'built', unit: u.id, side: u.side, unitType: type, post: p.id });
@@ -1577,10 +1609,12 @@ function spawn(state) {
     // Every station the nest's side has lost slows it down.
     const feeders = state.posts.filter(p => p.kind !== 'base');
     const lost = feeders.filter(p => p.owner !== u.side).length;
-    u.spawnTick = Math.round((sp.every + FEED_STEP * lost) * TICK_HZ);
+    const held = feeders.length - lost;
+    // (skirmish: nobody holds anything at the start, so a nest is slow and small until its side takes stations)
+    u.spawnTick = Math.round((state.skirmish ? Math.max(SKIRMISH_FASTEST, SKIRMISH_SPAWN - SKIRMISH_FEED * held) : sp.every + FEED_STEP * lost) * TICK_HZ);
     let have = 0;
     for (const o of state.units) if (o.alive && o.side === u.side && !TYPES[o.type].structure) have += aliveModels(o);
-    if (have >= (state.spawnCap || sp.cap)) continue;
+    if (have >= (state.spawnCap || sp.cap) + (state.skirmish ? SKIRMISH_ROOM * held : 0)) continue;
     // On maps with a skyport, stations the nest's side holds make it breed their own kinds as well:
     // one extra pack with every BREED_EVERY-th ordinary one, taking turns between the kinds on offer.
     const kinds = [sp.cycle[u.spawned++ % sp.cycle.length]];
@@ -1610,7 +1644,7 @@ export function step(state, orders = []) {
     state.orderLog.push({ tick: state.tick, ...o });
   }
   state.tick++;
-  if (state.known && state.tick % DISCOVER_EVERY === 0) discover(state);
+  if (state.knowns && state.tick % DISCOVER_EVERY === 0) discover(state);
 
   for (const u of state.units) {
     if (!u.alive) continue;
@@ -1673,8 +1707,17 @@ export function step(state, orders = []) {
 
   // A side is out when it has nothing left, or when it had a nest and the nest is gone.
   const core = state.sides.map(sd => state.units.some(u => u.alive && u.side === sd.id && TYPES[u.type].core));
-  const left = state.sides.map((sd, i) => (sd.hasCore ? core[i] : state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
+  // (In a skirmish a side with a landing site is only out by losing it: with no battalions left it can still build.)
+  const left = state.sides.map((sd, i) => !sd.out && (sd.hasCore ? core[i] : (state.skirmish && sd.hasHome) || state.units.some(u => u.alive && u.side === sd.id)) && !(sd.hasHome && sd.away >= HOME_GRACE * TICK_HZ));
   const standing = left.filter(Boolean).length;
+  // With others still playing, a side that is out leaves the map: its battalions or packs are lost and its stations stand empty.
+  if (standing >= 2) state.sides.forEach((sd, i) => {
+    if (left[i] || sd.out) return;
+    sd.out = true;
+    for (const u of state.units) if (u.alive && u.side === i) { u.alive = false; u.hp = u.shield = 0; for (const m of u.models) { if (m.alive) state.events.push({ type: 'down', unit: u.id, side: i, unitType: u.type, x: m.x, y: m.y }); m.alive = false; } }
+    for (const p of state.posts) if (p.owner === i) { p.owner = -1; p.by = -1; p.prog = 0; p.build = null; p.quarters = p.fort = false; p.fortHp = 0; p.work = null; }
+    state.events.push({ type: 'out', side: i });
+  });
   if (standing === 0) state.winner = -1;                       // draw
   else if (standing === 1) state.winner = left.indexOf(true);
   else if (state.tick >= state.timeCap * TICK_HZ) {

@@ -4,7 +4,7 @@ import { TYPES, TICK_HZ, groundLevel, maxShield } from './sim.mjs';
 import { KINDS, drawShadow, drawBody, drawWreck, drawTracer, drawShell, drawSpit, drawBlast, drawHit, drawShield, makeGround, muzzles, drawGrowth, drawMite, drawVent, drawDust, drawCloudShadows } from './art.mjs';
 
 const TAU = Math.PI * 2, frac = v => v - Math.floor(v);
-const team = side => (side === 0 ? 'blue' : side === 1 ? 'orange' : 'grey');
+const team = side => ['blue', 'orange', 'green', 'violet'][side] || 'grey';      // skirmish games have up to four sides
 const inView = (env, x, y) => x > env.view[0] && y > env.view[1] && x < env.view[2] && y < env.view[3];
 
 // env: { t (seconds), px (device pixels per map unit), at (where a model is drawn this frame), view: [x0, y0, x1, y1] }
@@ -213,6 +213,6 @@ export function wrecks(ctx, all, env) {
 // The game's two short effects: 'pop' (one individual falls) and 'boom' (a whole battalion or pack is gone). k runs 0 to 1.
 export function effect(ctx, e, k) {
   if (e.kind === 'boom') drawBlast(ctx, e.x, e.y, k, { r: 8, seed: Math.floor(e.t) });
-  else if (e.side === 1) drawHit(ctx, e.x, e.y, k, { kind: 'gore', team: 'orange', seed: Math.floor(e.t), size: 1.3 });
+  else if (e.bio ?? e.side === 1) drawHit(ctx, e.x, e.y, k, { kind: 'gore', team: 'orange', seed: Math.floor(e.t), size: 1.3 });
   else drawBlast(ctx, e.x, e.y, k, { r: 3.2, seed: Math.floor(e.t) });
 }

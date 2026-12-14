@@ -46,6 +46,8 @@ function lit(g, cx, cy, r, S, hex, hi = 1.45, lo = 0.5) {
 export const TEAMS = {
   blue: { paint: '#408abc', light: '#9fe3ff', glow: '#58c4f6' },
   orange: { paint: '#d0662a', light: '#ffd2a0', glow: '#ff8a3c' },
+  green: { paint: '#4f9a45', light: '#c6f5b4', glow: '#7bd66a' },      // third and fourth sides in a skirmish (added by the gameplay session)
+  violet: { paint: '#8a5cc0', light: '#e3ccff', glow: '#c58cf2' },
   grey: { paint: '#7d8288', light: '#d9dde0', glow: '#9aa0a6' },
 };
 

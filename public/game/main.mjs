@@ -5,12 +5,13 @@ import {
   POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
 } from './sim.mjs';
 import { createSwarm } from './swarm.mjs';
-import { generateMap, SIZES, PLANETS } from './mapgen.mjs';
+import { generateMap, generateSkirmish, SIZES, PLANETS, SQUARE } from './mapgen.mjs';
+import { createRival } from './rival.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'fort test 2';
+const BUILD = 'skirmish test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -29,34 +30,50 @@ try { if (localStorage.getItem('rts.siege') === 'stay') siegeCarry = false; } ca
 // Fog of war: off, on (ground known, enemies hidden) or unexplored (ground black until seen; routes use only what has been found).
 let fog = true, dark = false;
 try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {}
-const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button><button id="fogOpt" class="opt">Fog of war: <b>${!fog ? 'off' : dark ? 'unexplored' : 'on'}</b> · change<br><span>${!fog ? 'You see everything.' : dark ? 'The map is black until you find it. Takes effect in a new game.' : 'You know the ground, not what is on it.'}</span></button><button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+const scrollButton = () => `<button id="siegeOpt" class="opt">Siege after a fight: <b>${siegeCarry ? 'carry on' : 'stay put'}</b> · change</button>${mode === 'skirmish' ? '' : `<button id="fogOpt" class="opt">Fog of war: <b>${!fog ? 'off' : dark ? 'unexplored' : 'on'}</b> · change<br><span>${!fog ? 'You see everything.' : dark ? 'The map is black until you find it. Takes effect in a new game.' : 'You know the ground, not what is on it.'}</span></button>`}<button id="scrollOpt" class="opt">Scrolling: <b>${scrollWords().label}</b> · change</button><button id="lookOpt" class="opt">Look: <b>${look}</b> · change</button>`;
+// Two kinds of game. Campaign: you against the ferals, who hold the map. Skirmish: up to three computer sides,
+// mechs or ferals, everyone starting with a home and nothing else on a map nobody knows.
+let mode = 'campaign', rivals = ['feral'];
+try { if (localStorage.getItem('rts.mode') === 'skirmish') mode = 'skirmish'; const v = localStorage.getItem('rts.rivals'); if (/^[mf]{1,3}$/.test(v || '')) rivals = [...v].map(c => (c === 'f' ? 'feral' : 'mech')); } catch {}
+const saveRivals = () => { try { localStorage.setItem('rts.rivals', rivals.map(r => r[0]).join('')); } catch {} };
+const fogPref = () => { fog = true; dark = false; try { const v = localStorage.getItem('rts.fog'); if (v === 'off') fog = false; if (v === 'dark') dark = true; } catch {} };
+const modeButton = () => `<button id="modeOpt" class="opt">Game: <b>${mode}</b> · change<br><span>${mode === 'skirmish' ? 'Everyone starts with one home on ground nobody knows. Last side standing wins.' : 'The ferals hold the map. Take their nest.'}</span></button>`
+  + (mode !== 'skirmish' ? '' : `<button id="rivalsOpt" class="opt">Opponents: <b>${rivals.length}</b> · change</button>` + rivals.map((r, i) => `<button data-rival="${i}" class="opt" style="border-left:6px solid ${COLORS[i + 1]}">${SIDE_NAMES[i + 1]}: <b>${r === 'feral' ? 'ferals' : 'mechs'}</b> · change</button>`).join(''));
 // Which map to play; kept on the device like the scrolling choice.
 const MAP_NAMES = ['random', ...Object.keys(MAPS).filter(n => !MAPS[n].retired)];      // a new map each game, or one of the hand-made ones (the older maps are no longer offered)
 // Size and planet for generated maps, kept on the device.
 let mapSize = 'medium', mapPlanet = 'mars';
 try { const a = localStorage.getItem('rts.size'), b = localStorage.getItem('rts.planet'); if (SIZES[a]) mapSize = a; if (PLANETS[b]) mapPlanet = b; } catch {}
-const mapInfo = () => (mapName === 'random'
+const mapInfo = () => (mode === 'skirmish'
+  ? { name: 'skirmish', blurb: '', terrain: true, w: rivals.length > 1 ? SQUARE[mapSize] : SIZES[mapSize].w, h: rivals.length > 1 ? SQUARE[mapSize] : SIZES[mapSize].h }
+  : mapName === 'random'
   ? { name: 'new every game', blurb: 'Plateaus, chasms and stations laid out fresh each time. Try it with fog set to unexplored.', terrain: true, w: SIZES[mapSize].w, h: SIZES[mapSize].h }
   : MAPS[mapName]);
 let mapName = MAP_NAMES[0];
 try { const v = localStorage.getItem('rts.map'); if (MAP_NAMES.includes(v)) mapName = v; } catch {}
-const mapButton = () => `<button id="mapOpt" class="opt">Map: <b>${mapInfo().name}</b> · change<br><span>${mapInfo().blurb}</span></button>` + (mapName !== 'random' ? '' :
+const mapButton = () => modeButton() + (mode === 'skirmish' ? '' : `<button id="mapOpt" class="opt">Map: <b>${mapInfo().name}</b> · change<br><span>${mapInfo().blurb}</span></button>`) + (mode !== 'skirmish' && mapName !== 'random' ? '' :
   `<button id="sizeOpt" class="opt">Size: <b>${SIZES[mapSize].name.toLowerCase()}</b> · change</button><button id="planetOpt" class="opt">Planet: <b>${PLANETS[mapPlanet].name}</b> · change</button>`);
 function wireCard(redraw) {
   $('go').onclick = newBattle;
   const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
   if ($('sizeOpt')) $('sizeOpt').onclick = () => { mapSize = cycle(Object.keys(SIZES), mapSize); try { localStorage.setItem('rts.size', mapSize); } catch {} redraw(); };
   if ($('planetOpt')) $('planetOpt').onclick = () => { mapPlanet = cycle(Object.keys(PLANETS), mapPlanet); try { localStorage.setItem('rts.planet', mapPlanet); } catch {} redraw(); };
-  $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
+  $('modeOpt').onclick = () => { mode = mode === 'skirmish' ? 'campaign' : 'skirmish'; try { localStorage.setItem('rts.mode', mode); } catch {} redraw(); };
+  if ($('rivalsOpt')) $('rivalsOpt').onclick = () => { const n = rivals.length % 3 + 1; while (rivals.length < n) rivals.push('mech'); rivals.length = n; saveRivals(); redraw(); };
+  for (const b of document.querySelectorAll('[data-rival]')) b.onclick = () => { const i = Number(b.dataset.rival); rivals[i] = rivals[i] === 'feral' ? 'mech' : 'feral'; saveRivals(); redraw(); };
+  if ($('mapOpt')) $('mapOpt').onclick = () => { const names = MAP_NAMES; mapName = names[(names.indexOf(mapName) + 1) % names.length]; try { localStorage.setItem('rts.map', mapName); } catch {} redraw(); };
   $('scrollOpt').onclick = () => { scrollMode = scrollMode === 'one' ? 'two' : 'one'; try { localStorage.setItem('rts.scroll', scrollMode); } catch {} redraw(); updateBottom(); };
   $('siegeOpt').onclick = () => { siegeCarry = !siegeCarry; try { localStorage.setItem('rts.siege', siegeCarry ? 'carry' : 'stay'); } catch {} redraw(); };
-  $('fogOpt').onclick = () => { if (!fog) { fog = true; dark = false; } else if (!dark) dark = true; else { fog = false; dark = false; } try { localStorage.setItem('rts.fog', !fog ? 'off' : dark ? 'dark' : 'on'); } catch {} if (battle) look4(); redraw(); };
+  if ($('fogOpt')) $('fogOpt').onclick = () => { if (!fog) { fog = true; dark = false; } else if (!dark) dark = true; else { fog = false; dark = false; } try { localStorage.setItem('rts.fog', !fog ? 'off' : dark ? 'dark' : 'on'); } catch {} if (battle) look4(); redraw(); };
   $('lookOpt').onclick = () => { look = look === 'drawn' ? 'blocks' : 'drawn'; try { localStorage.setItem('rts.look', look); } catch {} redraw(); };
 }
 const HOLD_MS = 600;                 // hold this long on the ground for a march order; it is sent the moment the ring fills, finger still down
-const HUMAN = 0, FOE = 1;
+const HUMAN = 0, FOE = 1;      // FOE: in taps, anybody who is not you
+const feralSide = i => !!(battle && battle.sides[i] && battle.sides[i].hasCore);
+const SIDE_NAMES = ['Blue', 'Orange', 'Green', 'Violet'];
+const sideName = i => `${SIDE_NAMES[i] || 'Side ' + i} ${feralSide(i) ? 'ferals' : 'mechs'}`;
 const plain = type => look !== 'drawn' || !ART[type];      // draw this kind as blocks
-const COLORS = ['#58c4f6', '#ff7a4d'];
+const COLORS = ['#58c4f6', '#ff7a4d', '#7bd66a', '#c58cf2'];
 const INFO = {
   line: 'Tough, with a shield wall at the front. Short range. Weak when hit from the side or behind.',
   siege: 'Very long range, but must be set up to fire and cannot hit anything close. Moving means packing up first.',
@@ -171,12 +188,16 @@ const ownerShown = p => (fog && lastOwner.length ? lastOwner[p.id] : p.owner);
 function newBattle() {
   if (updateReady) { location.reload(); return; }      // a newer version arrived during the last battle
   const seed = (Date.now() & 0x7fffffff) || 1;
-  battle = createGame({ seed, map: mapName === 'random' ? generateMap(seed, { size: mapSize, planet: mapPlanet }) : mapName, siegeCarry, explore: fog && dark });
+  const skirmish = mode === 'skirmish';
+  if (skirmish) fog = dark = true; else fogPref();      // in a skirmish nobody knows the ground
+  battle = skirmish ? createGame({ seed, map: generateSkirmish(seed, { sides: ['mech', ...rivals], size: mapSize, planet: mapPlanet }), siegeCarry, explore: true })
+    : createGame({ seed, map: mapName === 'random' ? generateMap(seed, { size: mapSize, planet: mapPlanet }) : mapName, siegeCarry, explore: fog && dark });
   raidSeen = 0; routes.clear();
   MAP = battle.map; panelPost = null; alerts = new Map(); touches.clear(); gesture = null; swallow = mmDrag = false;
   const home = battle.posts.find(p => p.owner === HUMAN) || { x: MAP.w / 2, y: MAP.h };
   resize(); view.sc = view.base; lookAt(home.x, home.y - 22);
-  ai = createSwarm(FOE);
+  if (skirmish) { const minds = battle.sides.slice(1).map(sd => createRival(sd.id)); ai = b => minds.flatMap(m => m(b)); } else ai = createSwarm(FOE);
+  $('foeName').textContent = skirmish ? 'Rivals' : 'Nest';
   kills = 0;
   sel = []; inspected = drag = press = null; march = false; outbox = []; effects = []; wrecks = []; lastAlert = {};
   paused = false; acc = 0; alpha = 1;
@@ -190,7 +211,24 @@ function newBattle() {
 
 const nestOf = () => battle.units.find(u => TYPES[u.type].core);
 
+function showSkirmishIntro() {
+  const who = rivals.map((r, i) => `<b style="color:${COLORS[i + 1]}">${SIDE_NAMES[i + 1]} ${r === 'feral' ? 'ferals' : 'mechs'}</b>`).join(', ');
+  $('card').innerHTML = `
+    <h1>Skirmish</h1>
+    <p>You are blue. Against you: ${who}, each run by the computer. Everyone starts with one home and six groups, on a map <b>nobody has seen</b>: the ground is black until someone of yours looks at it, and the computer sides have to find their way too. Every side's corner of the map is laid out the same.</p>
+    <p><b>To win,</b> be the last side standing. A mech side is out when an enemy has held its <b>landing site</b> for ${HOME_GRACE} seconds; a feral side is out when its <b>nest</b> is destroyed. A side that is out leaves the map and its stations stand empty.</p>
+    <p><b>Stations</b> start empty: stand on one for ${CAPTURE_TIME} seconds to take it. They pay supplies; a feral nest breeds faster for every station its side holds. The <b>skyport</b> sits on the dome in the middle of the map.</p>
+    <p><b>To command:</b> tap your battalions, then the ground, an enemy or a station. ${scrollWords().map}, or tap the small map.</p>
+    <button id="go">Start</button>
+    ${mapButton()}
+    ${scrollButton()}
+    <div class="small">${BUILD}</div>`;
+  $('overlay').classList.remove('off');
+  wireCard(showIntro);
+}
+
 function showIntro() {
+  if (mode === 'skirmish') return showSkirmishIntro();
   $('card').innerHTML = `
     <h1>Take the nest</h1>
     <p>You are blue, at the bottom of a big map. The orange nest is at the top. <b>Destroy it to win.</b> You lose if every battalion falls, after 20 minutes, or if the ferals hold <b>your landing site</b> for ${HOME_GRACE} seconds. They will raid it. Its guns thin a raid out but cannot stop one alone.</p>
@@ -209,7 +247,27 @@ function showIntro() {
   wireCard(showIntro);
 }
 
+function showSkirmishResult() {
+  const w = battle.winner, me = battle.sides[HUMAN];
+  const title = w === HUMAN ? 'Victory' : w === -1 ? 'Draw' : 'Defeat';
+  const why = w === HUMAN ? 'You are the last side standing.' : me.out || me.away >= HOME_GRACE * TICK_HZ ? 'Your landing site was held by an enemy for too long.' : w === -1 ? 'Time ran out with nobody ahead.' : w === null ? 'You are out.' : `Time ran out and ${sideName(w)} were strongest.`;
+  const rows = battle.sides.filter(sd => sd.id !== HUMAN).map(sd => `<span style="color:${COLORS[sd.id]}">${sideName(sd.id)}</span>: ${sd.out || (battle.winner !== null && battle.winner !== sd.id && battle.sides.filter(o => !o.out).length <= 2 && battle.winner === HUMAN) ? 'out' : `${battle.posts.filter(p => p.owner === sd.id).length} stations`}`).join(' · ');
+  $('card').innerHTML = `
+    <h1>${title}</h1>
+    <p>${why} The battle lasted ${clock(battle.tick)}.</p>
+    <p>You held <b>${battle.posts.filter(p => p.owner === HUMAN).length} of ${battle.posts.length}</b> stations and destroyed <b>${kills}</b> enemy mechs and ferals.</p>
+    <p>${rows}</p>
+    <button id="go">Play again</button>
+    ${mapButton()}
+    ${scrollButton()}
+    <div class="small">${BUILD}</div>`;
+  $('overlay').classList.remove('off');
+  $('danger').style.display = 'none'; $('danger').textContent = '';
+  wireCard(showSkirmishResult);
+}
+
 function showResult() {
+  if (battle.skirmish) return showSkirmishResult();
   const w = battle.winner;
   const title = w === HUMAN ? 'Victory' : w === FOE ? 'Defeat' : 'Draw';
   const mine = battle.units.filter(u => u.side === HUMAN);
@@ -245,8 +303,8 @@ function toast(msg, ms = 2600) {
 function updateTop() {
   const total = n => battle.units.filter(u => u.side === n).length || 1;
   $('barYou').firstElementChild.style.width = (100 * strength(battle, HUMAN) / total(HUMAN)) + '%';
-  const nest = nestOf();
-  $('barFoe').firstElementChild.style.width = (100 * nest.hp / TYPES[nest.type].hpPer) + '%';
+  const nest = nestOf(), others = battle.sides.filter(sd => sd.id !== HUMAN);
+  $('barFoe').firstElementChild.style.width = (battle.skirmish ? 100 * others.filter(sd => !sd.out).length / others.length : 100 * nest.hp / TYPES[nest.type].hpPer) + '%';
   const leftTicks = Math.max(0, battle.timeCap * TICK_HZ - battle.tick);
   $('clock').textContent = clock(leftTicks) + ' left';
   $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
@@ -420,7 +478,7 @@ function tapDistance(u, w) {
 function pickAt(w, side) {
   let best = null, bd = Infinity;
   for (const u of battle.units) {
-    if (!u.alive || u.side !== side || hidden(u)) continue;
+    if (!u.alive || (side === HUMAN ? u.side !== HUMAN : u.side === HUMAN) || hidden(u)) continue;
     const d = side === HUMAN ? Math.hypot(u.x - w.x, u.y - w.y) : tapDistance(u, w);
     const reach = side === HUMAN ? Math.max(TYPES[u.type].radius + 1.2, 20 / view.sc) : Math.max(3, 30 / view.sc);
     if (d <= reach && d < bd) { bd = d; best = u; }
@@ -632,15 +690,16 @@ function tick() {
     const away = battle.sides[HUMAN].away, d = $('danger');
     let msg = '';
     if (away > 0) msg = `Landing site lost. Retake it within ${Math.max(0, Math.ceil(HOME_GRACE - away / TICK_HZ))} s or the battle is over.`;
-    else if (home.by === FOE && home.prog > 0) msg = `Ferals are taking your landing site: ${Math.round(home.prog * 100)}%`;
+    else if (home.by >= 0 && home.by !== HUMAN && home.prog > 0) msg = `${battle.skirmish ? sideName(home.by) : 'Ferals'} are taking your landing site: ${Math.round(home.prog * 100)}%`;
     if (msg) { if (battle.tick % 20 === 0) ping('home', home.x, home.y, '#ff5a4d'); }
     if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
   }
+  if (phase === 'playing' && battle.winner === null && battle.sides[HUMAN].out) { phase = 'over'; setTimeout(showResult, 900); }
   for (const ev of battle.events) {
     if (ev.type === 'down') {
-      if (ev.side === FOE) kills++;
+      if (ev.side !== HUMAN) kills++;
       if (!inSight(ev.x, ev.y)) continue;                // fell out of sight: nothing to show
-      effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side });
+      effects.push({ kind: 'pop', x: ev.x, y: ev.y, t: now, side: ev.side, bio: feralSide(ev.side) });
       wrecks.push({ x: ev.x, y: ev.y, side: ev.side, type: ev.unitType });
       if (wrecks.length > 500) wrecks.shift();
     } else if (ev.type === 'destroyed') {
@@ -654,7 +713,7 @@ function tick() {
     } else if (ev.type === 'captured') {
       const p = battle.posts[ev.post], K = POST_KINDS[p.kind];
       if (ev.side === HUMAN) { toast(`${K.name} taken: +${K.income} supplies a second`); ping('p' + p.id, p.x, p.y, COLORS[HUMAN]); }
-      else if (ev.from === HUMAN) { toast(`The ferals took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
+      else if (ev.from === HUMAN) { toast(`${battle.skirmish ? sideName(ev.side) : 'The ferals'} took your ${K.name.toLowerCase()}`, 3600); ping('p' + p.id, p.x, p.y, '#ff5a4d'); }
       updateBottom();
     } else if (ev.type === 'built' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
@@ -674,6 +733,8 @@ function tick() {
     } else if (ev.type === 'refit' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
       effects.push({ kind: 'go', x: u.x, y: u.y, t: now });
+    } else if (ev.type === 'out') {
+      if (ev.side !== HUMAN) toast(`${sideName(ev.side)} are out of the game`, 4200);
     } else if (ev.type === 'over') {
       phase = 'over';
       setTimeout(showResult, 900);
@@ -1122,7 +1183,7 @@ function draw(now) {
   if (drawn) Drawn.wrecks(ctx, wrecks, env);
   else for (const w of wrecks) {
     ctx.fillStyle = COLORS[w.side]; ctx.globalAlpha = 0.22;
-    if (w.side === FOE) { const r = w.type === 'hauler' ? 2 : 0.8; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; continue; }
+    if (feralSide(w.side)) { const r = w.type === 'hauler' ? 2 : 0.8; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; continue; }
     ctx.fillRect(w.x - 1.2, w.y - 1.2, 2.4, 2.4);
     ctx.strokeStyle = '#000'; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.3;
     ctx.beginPath(); ctx.moveTo(w.x - 1.2, w.y - 1.2); ctx.lineTo(w.x + 1.2, w.y + 1.2); ctx.moveTo(w.x - 1.2, w.y + 1.2); ctx.lineTo(w.x + 1.2, w.y - 1.2); ctx.stroke();
