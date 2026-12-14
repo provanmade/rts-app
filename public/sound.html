@@ -75,14 +75,8 @@ const GROUPS = [
 
 // Candidates for each job: [file, label, note]. The first of each list is what the game uses now.
 const PICK = [
-  ['Line mechs: machine gun', [['ak_near_1', 'AK-47, close', 'in the game'], ['ak_near_2', 'AK-47, close, 2nd take', 'in the game'], ['ak_mid_1', 'AK-47, further off', 'with echo'], ['ak_mid_2', 'AK-47, further off, 2nd', ''], ['smg_mid_1', 'Submachine gun, further off', ''], ['ppsh_mid_2', 'PPSh, further off', 'faster']]],
-  ['Flankers: lighter gun', [['smg_near_1', 'Submachine gun, close', 'in the game'], ['smg_near_2', '2nd take', 'in the game'], ['smg_near_3', '3rd take', 'in the game']]],
-  ['Skiffs: fast gun', [['ppsh_near_1', 'PPSh, close', 'in the game'], ['ppsh_near_2', '2nd take', 'in the game'], ['ppsh_mid_1', 'PPSh, further off', ''], ['ppsh_mid_3', 'PPSh, further off, 2nd', '']]],
-  ['Sentinels: flak', [['flak_1', 'Slowed heavy burst', 'in the game'], ['flak_2', '2nd take', 'in the game']]],
-  ['Siege gun firing', [['cannon_a', 'Cannon A', 'in the game'], ['cannon_b', 'Cannon B', ''], ['cannon_c', 'Cannon C', '']]],
-  ['Siege shell landing', [['boom_a', 'Explosion A', 'in the game'], ['boom_b', 'Explosion B', ''], ['boom_c', 'Explosion C', 'made, not recorded'], ['boom_d', 'Explosion D', 'made, not recorded'], ['boom_e', 'Explosion E', 'made, low rumble']]],
-  ['Bomb', [['bomb_a', 'Bomb A', 'in the game'], ['bomb_b', 'Bomb B', 'made, not recorded'], ['boom_b', 'Explosion B', '']]],
-  ['Mech goes down', [['crunch_1', 'Crunch 1', 'in the game'], ['crunch_2', 'Crunch 2', ''], ['boom_d', 'Explosion D', 'battalion lost']]],
+  ['Mech goes down', [['down_1', 'Down 1', 'in the game'], ['down_2', 'Down 2', ''], ['down_3', 'Down 3', 'several blasts'], ['down_4', 'Down 4', 'deeper'], ['down_5', 'Down 5', ''], ['down_6', 'Down 6', 'sharpest']]],
+  ['Battalion lost (for comparison)', [['boom_d', 'Explosion D', 'in the game']]],
 ];
 const $ = id => document.getElementById(id);
 const say = msg => { $('state').textContent = msg || ''; };

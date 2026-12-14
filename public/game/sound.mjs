@@ -121,7 +121,7 @@ const SOUNDS = {
     }
     nz(ac, out, t + 0.22, 0.11, { bp: J(520, 0.2), q: 0.9, a: 0.004, v: 0.22 });      // the burst, far off
   } },
-  siegeFire: { d: 0.75, v: 0.85, gap: 0.5, max: 2, pri: 2, n: 2, rec: ['cannon_a'], make(ac, out, t) {
+  siegeFire: { d: 0.75, v: 0.85, gap: 0.5, max: 2, pri: 2, n: 2, rec: ['cannon_b'], make(ac, out, t) {
     const dr = drive(ac, out, 3);
     nz(ac, out, t, 0.014, { hp: 2400, v: 0.5 });
     os(ac, dr, t, 0.5, { f: J(92, 0.06), f1: 30, v: 0.9 });
@@ -171,7 +171,7 @@ const SOUNDS = {
     for (const k of [0.25, 0.5, 0.82, 1.2]) nz(ac, out, t + k, 0.2, { bp: R(400, 900), to: 200, q: 2.5, a: 0.006, v: 0.35 });
   } },
   // --- mechs and machines going down
-  mechDown: { d: 0.6, v: 0.26, gap: 0.3, max: 2, pri: 2, n: 3, rec: ['crunch_1'], make(ac, out, t) {
+  mechDown: { d: 0.6, v: 0.5, gap: 0.3, max: 2, pri: 2, n: 3, rec: ['down_1'], make(ac, out, t) {
     const dr = drive(ac, out, 4);
     nz(ac, dr, t, 0.3, { bp: J(360, 0.15), q: 0.9, v: 0.8 });
     os(ac, dr, t, 0.3, { f: J(84, 0.1), f1: 34, v: 0.7 });

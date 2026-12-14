@@ -1,12 +1,12 @@
 Where the recordings in this folder come from. Both sources are CC0 (public domain): free to use, no credit required.
 
-ak_*, smg_*, ppsh_*, flak_*, cannon_*, boom_a, boom_b, bomb_a
+ak_*, smg_*, ppsh_*, flak_*, cannon_b, boom_a, bomb_a, down_*
   "The Free Firearm Sound Library" by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney. CC0.
   https://opengameart.org/content/the-free-firearm-sound-library
-  Real guns. flak_*, cannon_*, boom_a, boom_b and bomb_a are the same recordings played slower.
+  Real guns. flak_*, cannon_b, boom_a, bomb_a and down_* are the same recordings played slower.
 
-boom_c, boom_d, boom_e, bomb_b, crunch_*
+boom_d
   From "150 Combat Sound Effects" (a compilation by untamedpixels, CC0): https://opengameart.org/node/195932
-  These particular files are from Kenney's "Sci-fi Sounds" (CC0): https://kenney.nl/assets/sci-fi-sounds
+  This file is from Kenney's "Sci-fi Sounds" (CC0): https://kenney.nl/assets/sci-fi-sounds
 
 Cut, mixed to one channel and resampled by scripts/soundclips.mjs from the list in scripts/soundclips.list.mjs.
