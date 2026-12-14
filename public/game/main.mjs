@@ -10,6 +10,7 @@ import { createRival } from './rival.mjs';
 import { sightGrid, seesPoint, seesUnit } from './vision.mjs';
 import { KINDS as ART } from './art.mjs';      // which kinds the art can draw; anything else falls back to blocks
 import { ic } from './icons.mjs';      // pictures for buttons (art session)
+import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
 const BUILD = 'home test 1';
@@ -518,18 +519,18 @@ function act(a, arg) {
     if (p && p.work && p.work.kind === arg) { cancel('work'); updateBottom(); return; }
     if (!p || p[arg]) return;
     const why = whyNotWork(battle, HUMAN, panelPost, arg);
-    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'work', post: panelPost, work: arg });
+    if (why) Sound.play('refuse'), toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'work', post: panelPost, work: arg });
   } else if (a === 'build') {
     if (blocked()) return;
     const p = battle.posts[panelPost];
     if (p && p.build && p.build.type === arg) { cancel('build'); updateBottom(); return; }
     const why = whyNotBuild(battle, HUMAN, panelPost, arg);
-    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'build', post: panelPost, type: arg });
+    if (why) Sound.play('refuse'), toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'build', post: panelPost, type: arg });
   } else if (a === 'tech') {
     if (blocked()) return;
     if (battle.sides[HUMAN].research && battle.sides[HUMAN].research.tech === arg) { cancel('research'); updateBottom(); return; }
     const why = whyNotResearch(battle, HUMAN, arg);
-    if (why) toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'research', tech: arg });
+    if (why) Sound.play('refuse'), toast(why); else ordered = performance.now(), outbox.push({ side: HUMAN, kind: 'research', tech: arg });
   }
   updateBottom();
 }
@@ -646,7 +647,7 @@ function issue(w, forceMarch = false) {
   if (!foe && (w.x < -4 || w.y < -4 || w.x > MAP.w + 4 || w.y > MAP.h + 4)) { sel = []; updateBottom(); return; }
   if (foe) {
     const able = ids.filter(id => canHit(battle.units[id], foe));
-    if (!able.length) { toast(flies(foe) ? `${TYPES[foe.type].name} are in the air: only line mechs, sentinels and skiffs can hit them` : 'These cannot attack things on the ground'); return; }
+    if (!able.length) { Sound.play('refuse'); toast(flies(foe) ? `${TYPES[foe.type].name} are in the air: only line mechs, sentinels and skiffs can hit them` : 'These cannot attack things on the ground'); return; }
     for (const id of able) outbox.push({ side: HUMAN, unit: id, kind: 'attack', target: foe.id });
     effects.push({ kind: 'atk', x: foe.x, y: foe.y, t: performance.now() });
   } else {
@@ -670,6 +671,7 @@ function issue(w, forceMarch = false) {
       effects.push({ kind: kind === 'move' ? 'march' : 'go', x, y, t: performance.now() });
     }
   }
+  Sound.play('ack');
   sel = []; inspected = null; march = false;
   updateBottom();
 }
@@ -811,6 +813,7 @@ function tick() {
     if (d.textContent !== msg) { d.textContent = msg; d.style.display = msg ? 'block' : 'none'; }
   }
   if (phase === 'playing' && battle.winner === null && battle.sides[HUMAN].out) { phase = 'over'; setTimeout(showResult, 900); }
+  Sound.frame(battle, { me: HUMAN, sees: inSight, view, raid: !!home && theirs.raid === home.id });      // shots and events to sounds
   for (const ev of battle.events) {
     if (ev.type === 'down') {
       if (ev.side !== HUMAN) kills++;

@@ -441,7 +441,7 @@ export function frame(b, o = {}) {
       if (was !== undefined && u.shield < was - 0.01 && b.tick - u.lastHitTick <= 1) {
         const p = at(u.x, u.y);
         if (was > 1 && u.shield <= 1) play('shieldDown', u.type === 'hq' && u.side === me ? loud(p, 0.8) : p || { vol: 0 });
-        else if (p && Math.random() < 0.35) play('shieldHit', p);
+        else if (p && Math.random() < 0.2) play('shieldHit', p);
       }
       shields.set(u.id, u.shield);
     }
