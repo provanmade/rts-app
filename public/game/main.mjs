@@ -14,7 +14,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'campaign test 2';
+const BUILD = 'campaign test 3';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -242,7 +242,7 @@ function playFilm(root) {
   box.onclick = go; go();
 }
 const WORLD_BACK = ['linear-gradient(170deg, #b3552e, #5a2c1c 70%, #2a1712)', 'linear-gradient(170deg, #d9a441, #8a4a1c 65%, #2a1a10)', 'linear-gradient(170deg, #9fc3d6, #4d6f86 70%, #1c2a36)'];
-for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISSIONS.map(m => m.id)]) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
+for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISSIONS.map(m => m.id), ...new Set(FILMS.map(f => f.from))]) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
 const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
 const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZES).map(k => [k, SIZES[k].name, mode === 'skirmish' ? '' : `${k === 'small' ? 6 : k === 'medium' ? 7 : 8} stations`]));
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');

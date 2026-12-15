@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commander voices</title>
+<style>
+  body { margin: 0; padding: 18px 14px 60px; background: #0d1016; color: #e8e2d4; font: 16px/1.4 "Avenir Next", system-ui, sans-serif; max-width: 640px; margin: auto; }
+  h1 { font: 700 30px "DIN Condensed", "Avenir Next Condensed", sans-serif; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 6px; }
+  h2 { font: 600 20px "Avenir Next Condensed", sans-serif; letter-spacing: .05em; text-transform: uppercase; margin: 22px 0 2px; color: #f0a24a; }
+  p { margin: 6px 0; color: #b9b3a6; } p.line { color: #e8e2d4; font-style: italic; border-left: 3px solid #f0a24a; padding-left: 10px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  button { font: 600 17px "Avenir Next Condensed", sans-serif; letter-spacing: .04em; text-transform: uppercase; padding: 16px 4px; border-radius: 5px; border: 1px solid #4a5568; background: #1b212c; color: #e8e2d4; }
+  button.on { background: #f0a24a; color: #0d1016; border-color: #f0a24a; }
+  small { color: #8d8779; }
+</style></head><body>
+<h1>Commander voices</h1>
+<p>One line, six voices, three ways of saying it. Tap to hear; tap another to switch. Tell Claude the voice and the delivery you like, for example "Fenrir, grim". Different scenes can use different deliveries.</p>
+<p class="line">Third battalion went quiet out here a year ago. We found them. Our machines, our markings. They raised their guns before we did.</p>
+<h2>What is in the game now</h2>
+<p><small>Charon, no direction. The one you said was too chill.</small></p>
+<div class="row"><button data-src="/film/mirror.m4a">Current</button></div>
+<div id="list"></div>
+<script>
+const VOICES = [['Charon', 'The current voice, now given direction.'], ['Algenib', ''], ['Fenrir', ''], ['Orus', ''], ['Alnilam', ''], ['Gacrux', '']];
+const WAYS = ['urgent', 'angry', 'grim'];
+document.getElementById('list').innerHTML = VOICES.map(([v, note]) => `<h2>${v}</h2>${note ? `<p><small>${note}</small></p>` : ''}<div class="row">${WAYS.map(w => `<button data-src="/voice/${v.toLowerCase()}_${w}.m4a">${w}</button>`).join('')}</div>`).join('');
+const a = new Audio(); let on = null;
+a.onended = () => { if (on) on.classList.remove('on'); on = null; };
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (on) on.classList.remove('on'); if (on === b) { a.pause(); on = null; return; }
+  on = b; b.classList.add('on'); a.src = b.dataset.src; a.play(); });
+</script>
+</body></html>
