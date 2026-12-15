@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'alpha test 4';
+const BUILD = 'alpha test 5';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -270,6 +270,10 @@ async function sendFeedback() {
   } catch (e) { if ($('fbmsg')) $('fbmsg').textContent = /first|tomorrow/.test(e.message) ? e.message : 'Could not send. Check your connection and try again.'; }
 }
 const SCREENS = {
+  // The title card, shown once when the app opens (Ben, 2026-12-15: option A of /enter.html). Its job is to get the first touch:
+  // an iPhone lets no sound start before one. The whole screen is the button.
+  enter: () => `
+    <div class="hero pic-home" data-go="home" data-quiet><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>The terraformers went rogue and took the solar system. Reclaim it for humanity.</p><p class="tap">Tap to begin</p><p class="best">Best with sound</p></div></div>`,
   home: () => `
     <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>The terraformers went rogue and took the solar system. Reclaim it for humanity.</p></div></div>
     <div class="tiles">
@@ -1711,7 +1715,7 @@ function frame(now) {
 }
 
 resize();
-showIntro();
+menuFrom = 'home'; showMenu('enter');
 requestAnimationFrame(frame);
 
 // ---------- self-update ----------

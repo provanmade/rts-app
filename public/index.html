@@ -187,6 +187,11 @@
   .aim b { display: block; font: 600 12px var(--label); letter-spacing: 1.6px; text-transform: uppercase; color: #8f9bad; margin-bottom: 2px; }
   #res em { font-style: normal; color: #ffb59c; } #res em.ok { color: #7ddc7d; }
   .card p.story { font-size: 14px; }
+  .s-enter { padding-bottom: 0; } .s-enter .hero { flex: 1 1 auto; min-height: 100%; padding-bottom: calc(max(20px, env(safe-area-inset-bottom)) + 26px); cursor: pointer; }
+  .s-enter .hero::after { background: linear-gradient(180deg, rgba(13,16,22,0) 35%, rgba(13,16,22,.92) 88%); }
+  .s-enter .brand h1 { font-size: 92px; } .s-enter .brand p.tap { margin-top: 30px; max-width: none; font: 700 18px/1 var(--label); letter-spacing: 3px; color: #f4ede4; animation: breathe 2.2s ease-in-out infinite; }
+  .s-enter .brand p.best { margin-top: 12px; font: 500 12px/1 var(--label); letter-spacing: 1.6px; color: #9aa6b5; }
+  @keyframes breathe { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
   #menu button.start { margin-top: 20px; min-height: 58px; width: 100%; background: #b3552e; border-color: #ff9a6b; color: #fff; font: 700 30px/1 var(--title); letter-spacing: 3px; text-transform: uppercase; padding-top: 9px; }
   #menu button.start:active { background: #d0683a; }
   #menu button.alpha { margin-top: 10px; width: 100%; min-height: 54px; padding: 8px 12px; text-align: left; background: #1c1a12; border: 1px dashed #8a6f2a; border-radius: 4px; color: #c9d1dc; }
