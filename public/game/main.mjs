@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'alpha test 2';
+const BUILD = 'alpha test 3';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -361,6 +361,8 @@ function tune() {
   Music.set({ world, music: !musicOn ? null : game ? 'game' : menu ? 'menu' : null, ambience: soundOn && game && !paused ? world : null });
 }
 document.addEventListener('pointerdown', () => setTimeout(tune, 0), true);
+document.addEventListener('touchend', tune, true);      // an iPhone starts sound only from inside a finished touch, not from a timer
+document.addEventListener('click', tune, true);
 document.addEventListener('visibilitychange', tune);
 setInterval(tune, 700);
 function showMenu(s) {

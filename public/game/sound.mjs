@@ -517,16 +517,28 @@ export function frame(b, o = {}) {
 // ---------- wiring to the page ----------
 export function _test(fn) { sink = fn; }      // tests only: every play() goes to fn instead of the speakers
 if (HAS) {
+  // Ben, 2026-12-15: no sound after leaving the app and coming back. An iPhone's audio device can come back saying 'running' with its
+  // clock standing still; a clock that has not moved between two touches is stopped and restarted. (Same in music.mjs.)
+  let seen = null;
+  const bounce = () => { try { ctx.suspend().then(() => { if (on && !document.hidden) return ctx.resume(); }).catch(() => {}); } catch {} };
   const wake = e => {
     unlock();
+    if (ctx && on) {
+      const now = performance.now();
+      if (ctx.state === 'running' && seen && now - seen.at > 400 && ctx.currentTime === seen.t) bounce();
+      seen = { t: ctx.currentTime, at: now };
+    }
     // any button gives a small tap, unless it (or something round it) is marked data-quiet
     const t = e && e.type === 'pointerdown' && e.target && e.target.closest ? e.target.closest('button') : null;
     if (t && !t.disabled && !t.closest('[data-quiet]')) play('tap');
   };
-  for (const type of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(type, wake, { capture: true, passive: true });
+  for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(type, wake, { capture: true, passive: true });
   const front = () => {
     if (!ctx) return;
-    if (document.hidden) { hush(); try { ctx.suspend(); } catch {} } else unlock();
+    if (document.hidden) { hush(); try { ctx.suspend(); } catch {} return; }
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    seen = null;
+    if (on && ctx.state === 'running') bounce(); else unlock();
   };
   document.addEventListener('visibilitychange', front);
   window.addEventListener('pageshow', front);

@@ -73,7 +73,7 @@ function ambience(k) {
 export function set(want) {
   if (!want.music && !want.ambience && !ctx) return;
   if (!boot()) return;
-  if (ctx.state === 'suspended' && (want.music || want.ambience)) ctx.resume().catch(() => {});
+  if (ctx.state !== 'running' && (want.music || want.ambience)) ctx.resume().catch(() => {});      // an iPhone back from the background says 'interrupted', not 'suspended'
   music(want.music === 'game' ? 'game:' + (want.world || '') : want.music || null); ambience(want.ambience || null);
 }
 // A film's narration, played through this module's audio device and not as a second media element: an iPhone plays only one
@@ -84,7 +84,7 @@ export function speak(url, level = 1.5) {
   let src = null, dead = false;
   const stop = () => { dead = true; try { src && src.stop(); } catch {} };
   if (!boot()) return { ready: Promise.resolve(0), stop };
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   if (!spoken.has(url)) spoken.set(url, fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))));
   const ready = spoken.get(url).then(buf => {
     if (dead) return 0;
@@ -122,5 +122,31 @@ export function wind(video, secs, fade, alive) {
     requestAnimationFrame(tick);
   };
   tick();
+}
+// Waking the audio device (Ben, 2026-12-15: no sound on the iPhone until the silent switch was flicked, and none again after leaving the app and coming back).
+// An iPhone only starts or restarts sound from inside a touch that has ended (touchend, click), not from a timer; after the app has been in the
+// background the device says 'interrupted', or says 'running' while its clock stands still. So: every touch wakes it, coming back to the front
+// stops and restarts it, and a clock that has not moved between two touches gets the same.
+let seen = null;
+const session = () => { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {} };
+const bounce = () => { try { ctx.suspend().then(() => ctx.resume()).catch(() => {}); } catch {} };
+function kick() {
+  if (!ctx || document.hidden) return;
+  session();
+  const now = performance.now();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  else if (seen && now - seen.at > 400 && ctx.currentTime === seen.t) bounce();
+  seen = { t: ctx.currentTime, at: now };
+  if (kind && el && el.paused) el.play().catch(() => {});
+}
+function back() {
+  if (!ctx || document.hidden) return;
+  session(); seen = null;
+  if (ctx.state === 'running') bounce(); else ctx.resume().catch(() => {});
+}
+if (AC) {
+  for (const type of ['touchend', 'pointerup', 'click', 'keydown']) window.addEventListener(type, kick, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('pageshow', back);
 }
 export const state = () => ({ on: !!ctx, ctx: ctx && ctx.state, kind, track: order[at] || null, playing: !!el && !el.paused, music: mGain ? +mGain.gain.value.toFixed(2) : 0, ambience: ambKind, amb: aGain ? +aGain.gain.value.toFixed(2) : 0 });
