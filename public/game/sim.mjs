@@ -521,7 +521,10 @@ export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, exp
   // `goals` is the same thing as a list of steps done in order (a guided mission): each step is a goal, may also ask for so many battalions (`units`)
   // and may change what can be built from then on (`allow`). Finishing a step that is not the last gives a 'step' event; finishing the last wins.
   if (mission && (mission.goal || mission.goals)) {
-    state.goals = (mission.goals || [mission.goal]).map(g => ({ posts: g.posts || 1, kind: g.kind || null, secs: g.secs || 0, units: g.units || 0, allow: g.allow || null }));
+    // A step may instead be a `lesson`: something only the screen can witness (the player scrolled the map, gave a march order, refitted).
+    // The player's side reports it with a side order { kind: 'lesson', name }, so it is replayed like every other order. A lesson step needs no stations.
+    state.goals = (mission.goals || [mission.goal]).map(g => ({ posts: g.posts ?? (g.lesson ? 0 : 1), kind: g.kind || null, secs: g.secs || 0, units: g.units || 0, allow: g.allow || null, lesson: g.lesson || null }));
+    state.lessons = {};
     state.goalAt = 0; state.goal = { ...state.goals[0], ticks: 0 };
   }
   if (mission && mission.allow) state.allow = mission.allow.slice();
@@ -953,6 +956,7 @@ export function postGuns(p) {
 export function goalMet(state) {
   const g = state.goal; if (!g) return false;
   const held = state.posts.filter(p => p.owner === 0 && p.kind !== 'base');
+  if (g.lesson && !state.lessons[g.lesson]) return false;
   return held.length >= g.posts && (!g.kind || held.some(p => p.kind === g.kind)) && (!g.units || state.units.filter(u => u.alive && u.side === 0 && !TYPES[u.type].home).length >= g.units);      // battalions on the ground, not ones still being built
 }
 export function whyNotBuild(state, side, postId, type) {
@@ -1033,6 +1037,11 @@ function sideOrder(state, o) {
     state.events.push({ type: 'cancelled', side: o.side, what: o.what, post: p ? p.id : -1, back: back || 0 });
     return true;
   }
+  if (o.kind === 'lesson') {
+    if (o.side !== 0 || !state.lessons || !state.goal || state.goal.lesson !== o.name) return false;      // only the lesson being asked for now
+    state.lessons[o.name] = true;
+    return true;
+  }
   if (o.kind === 'refit') {
     const u = state.units[o.unit];
     if (!u || u.side !== o.side || whyNotRefit(state, u)) return false;
@@ -1050,7 +1059,7 @@ function sideOrder(state, o) {
   }
   return false;
 }
-const SIDE_ORDERS = { cancel: true, build: 1, research: 1, refit: 1, work: 1 };
+const SIDE_ORDERS = { cancel: true, build: 1, research: 1, refit: 1, work: 1, lesson: 1 };
 
 // Stations change hands, pay out, and finish what they are building.
 function economy(state) {

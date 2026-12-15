@@ -18,26 +18,30 @@ export const WORLDS = [
 ];
 
 // goal: { posts: stations other than the landing site held at once, kind: one of them must be this kind, secs: for this long in total }
-// steps: a guided mission: goals done in order, each with the words shown (`say`) and which hints to give (`tip`: take / build / hold).
+// steps: a guided mission: goals done in order, each with the words shown (`say`) and which hints to give (`tip`: take / build / hold / look / march / refit).
+//   A step with `lesson` is passed by doing the thing itself (the screen reports it): look = scroll and zoom the map, march = give a march order, refit = repair at a station.
 // strip: 'one' = a single pack on the nearest station and nothing else; 'two' = that plus a pack and spitters on the next station; 'nonest' = garrisons only, no nest
 // army: what you land with (default: 2 line, 2 siege, 2 flankers).   allow: what may be built (default: everything).
 export const MISSIONS = [
   { id: 'm0', world: 0, name: 'Touchdown', map: { seed: 4107, size: 'small', planet: 'mars' }, strip: 'two', army: ['line', 'line'], allow: [], timeCap: 900,
     steps: [
+      { lesson: 'look', tip: 'look', say: 'Look around. The map is much bigger than the screen.' },
       { posts: 1, tip: 'take', say: 'Take the nearest extractor.' },
       { posts: 1, units: 3, allow: ['flanker', 'line'], tip: 'build', say: 'Build a third battalion at your landing site.' },
+      { posts: 1, lesson: 'march', tip: 'march', say: 'Give a march order: walk without stopping to fight.' },
       { posts: 2, tip: 'take', say: 'Take a second station with everything you have.' },
     ],
-    aim: 'Take an extractor, build a battalion, then take a second station.',
-    brief: 'First boots on the ground. You will be walked through it: move, take a station, build, and take another. A pack of grazers sits on the nearest extractor, and something heavier on the one beyond.',
+    aim: 'Look around, take an extractor, build a battalion, learn to march, then take a second station.',
+    brief: 'First boots on the ground. You will be walked through it: look around, move, take a station, build, and take another. A pack of grazers sits on the nearest extractor, and something heavier on the one beyond.',
     won: 'Two stations pumping for us. The supply line is open.' },
   { id: 'm1', world: 0, name: 'First water', map: { seed: 5221, size: 'small', planet: 'mars' }, strip: 'nonest', army: ['line', 'line', 'flanker'], allow: ['flanker', 'line'], timeCap: 1200,
     steps: [
       { posts: 2, tip: 'take', say: 'Take two stations.' },
+      { posts: 1, lesson: 'refit', tip: 'refit', say: 'Repair your battalions at a station you hold.' },
       { posts: 2, units: 5, tip: 'build', say: 'Build your force up to five battalions.' },
       { posts: 3, secs: 20, tip: 'hold', say: 'Hold three stations at the same time.' },
     ],
-    aim: 'Take two stations, build up to five battalions, then hold three stations together.',
+    aim: 'Take two stations, repair, build up to five battalions, then hold three stations together.',
     brief: 'Stations pay supplies, and supplies build battalions at your landing site. The ferals are camped on every station out here. There is no nest in this sector: take ground, grow the force, then hold three stations together.',
     won: 'Three stations in our hands. The landing ground is secure.' },
   { id: 'm2', world: 0, name: 'The gate', map: { seed: 6093, size: 'small', planet: 'mars' }, cap: 70, allow: ['flanker', 'line', 'siege'],

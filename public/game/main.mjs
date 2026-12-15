@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'alpha test 1';
+const BUILD = 'alpha test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -500,6 +500,18 @@ function toast(msg, ms = 2600) {
 // A guided mission (one with `steps`): a card at the bottom of the map says which step this is, what to do, and a hint that follows what the player is doing.
 // The station to go for is ringed in gold on the map and pinged on the mini-map.
 let guideAt = null;
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+// Lessons: steps that are passed by doing the thing on the screen. `lesson` keeps a small note per step; `learned` reports it to the rules once.
+let lessonNote = null;
+function lesson(name, make) {
+  if (!lessonNote || lessonNote.name !== name || lessonNote.battle !== battle) lessonNote = { name, battle, sent: false, d: make() };
+  return lessonNote.d;
+}
+function learned(name) {
+  if (!battle || !battle.goal || battle.goal.lesson !== name) return;
+  if (lessonNote && lessonNote.name === name && lessonNote.battle === battle) { if (lessonNote.sent) return; lessonNote.sent = true; }
+  outbox.push({ side: HUMAN, kind: 'lesson', name });
+}
 function guide() {
   const m = battle && battle.mission, g = battle && battle.goal, el = $('guide');
   if (!m || !m.steps || !g || phase !== 'playing' || battle.winner !== null) { guideAt = null; el.classList.remove('on'); return; }
@@ -524,6 +536,38 @@ function guide() {
       : 'Tap Landing site in the bottom row.';
     hint += ` ${Math.min(mine.length, g.units)} of ${g.units} battalions.`;
   } else if (st.tip === 'hold') hint = 'The clock runs only while you hold them all. Ferals may try to take one back.';
+  else if (st.tip === 'look') {
+    // Passed by really doing it: the view has to travel some way, and the zoom has to change.
+    const L = lesson('look', () => ({ cx: view.cx, cy: view.cy, sc: view.sc, sc0: view.sc, moved: 0, zoomed: false }));
+    if (Math.abs(view.sc / L.sc - 1) < 0.004) L.moved += Math.hypot(view.cx - L.cx, view.cy - L.cy);
+    if (Math.abs(view.sc / L.sc0 - 1) > 0.12) L.zoomed = true;
+    L.cx = view.cx; L.cy = view.cy; L.sc = view.sc;
+    const scrolled = L.moved > 30;
+    hint = !scrolled ? (!TOUCH ? 'Tap or drag on the small map in the corner to move the view.' : scrollMode === 'one' ? 'Drag one finger across the map to scroll it.' : 'Put two fingers on the map and drag to scroll it.')
+      : !L.zoomed ? (TOUCH ? 'Good. Now pinch two fingers together to zoom out, and spread them to zoom back in.' : 'Good. Now turn the mouse wheel to zoom out and in.')
+      : '';
+    if (scrolled && L.zoomed) learned('look');
+  } else if (st.tip === 'march') {
+    lesson('march', () => ({}));
+    hint = !liveSel().length ? 'A tap on the ground is an Advance: they stop and fight whatever they meet. A March never stops. First select a battalion.'
+      : `Now hold ${TOUCH ? 'your finger' : 'the mouse button'} still on open ground until the ring fills. They walk there without stopping to fight: use it to pull out of a fight or slip past one.`;
+  } else if (st.tip === 'refit') {
+    const L = lesson('refit', () => ({ calm: performance.now() }));
+    const hurt = mine.filter(u => refitCost(battle, u) > 0 && u.hp < 0.9 * TYPES[u.type].models * TYPES[u.type].hpPer), ready = hurt.filter(u => !whyNotRefit(battle, u));
+    const held = battle.posts.filter(p => p.owner === HUMAN);
+    if (hurt.length && !ready.length) {
+      const u = hurt[0], why = whyNotRefit(battle, u);
+      guideAt = held.sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
+      hint = /under fire/.test(why) ? 'Shields recharge by themselves. Armour and lost mechs do not. Wait a few seconds after the shooting stops.'
+        : /supplies/.test(why) ? 'A refit costs supplies. Wait for a few more to come in.'
+        : 'Shields recharge by themselves. Armour and lost mechs do not. Walk a damaged battalion onto any station you hold (ringed in gold).';
+    } else if (ready.length) hint = liveSel().length ? 'A gold + marks a battalion that can be repaired here. Tap Refit in the bottom panel.' : 'A gold + marks a battalion that can be repaired here. Tap the Refit button in the bottom panel.';
+    else {
+      hint = 'Shields recharge by themselves. Armour and lost mechs come back only by a refit at a station you hold. Nobody is damaged right now: watch for the gold + later.';
+      if (performance.now() - L.calm > 9000) learned('refit');
+    }
+    if (hurt.length || paused) L.calm = performance.now();
+  }
   const html = `<b>Step ${battle.goalAt + 1} of ${m.steps.length}</b>${st.say}<i>${hint}</i>`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   el.classList.add('on');
@@ -533,7 +577,7 @@ function guide() {
 function goalLine() {
   const g = battle.goal; if (!g) return '';
   const held = battle.posts.filter(p => p.owner === HUMAN && p.kind !== 'base'), kindOk = !g.kind || held.some(p => p.kind === g.kind);
-  const what = g.kind && g.posts === 1 ? `${POST_KINDS[g.kind].name} ${kindOk ? 'held' : 'not held'}` : `${Math.min(held.length, g.posts)}/${g.posts} stations`;
+  const what = g.lesson ? { look: 'look around', march: 'give a march order', refit: 'repair at a station' }[g.lesson] : g.kind && g.posts === 1 ? `${POST_KINDS[g.kind].name} ${kindOk ? 'held' : 'not held'}` : `${Math.min(held.length, g.posts)}/${g.posts} stations`;
   return `<br><em class="${goalMet(battle) ? 'ok' : ''}">${battle.goals.length > 1 ? `Step ${battle.goalAt + 1}/${battle.goals.length}` : 'Goal'}: ${what}${g.units ? ` · ${Math.min(battle.units.filter(u => u.alive && u.side === HUMAN && u.type !== 'hq').length, g.units)}/${g.units} battalions` : ''}${g.secs > 1 ? ` · ${mmss(g.ticks / TICK_HZ)} of ${mmss(g.secs)}` : ''}</em>`;
 }
 function updateTop() {
@@ -836,6 +880,7 @@ function issue(w, forceMarch = false) {
     const far = Math.max(1, ...us.map(u => Math.hypot(u.x - cx, u.y - cy)));
     const k = Math.min(1, 20 / far);
     const kind = march || forceMarch ? 'move' : 'advance';
+    if (kind === 'move') learned('march');
     // Everyone ends up on the same stretch of ground as the tap: a place in the group that would fall
     // up on a plateau, down off one, or across a chasm is pulled in toward the tapped spot until it does not.
     const heart = freePoint(battle, { x: Math.max(0, Math.min(MAP.w, w.x)), y: Math.max(0, Math.min(MAP.h, w.y)) });
@@ -1035,6 +1080,7 @@ function tick() {
     } else if (ev.type === 'refit' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
       effects.push({ kind: 'go', x: u.x, y: u.y, t: now });
+      learned('refit');
     } else if (ev.type === 'out') {
       if (ev.side !== HUMAN) toast(`${sideName(ev.side)} are out of the game`, 4200);
     } else if (ev.type === 'over') {
