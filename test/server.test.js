@@ -33,6 +33,40 @@ test('server starts on a fresh data dir, reports health, serves the page', async
   } finally { app.close(); }
 });
 
+test('visitors from the public link need an invite code; own devices do not', async () => {
+  const app = createApp({ dataDir: tmpDir() });
+  await new Promise(r => app.server.listen(0, r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const pub = { 'tailscale-funnel-request': '?1', 'x-forwarded-for': '203.0.113.9' };
+  const post = body => fetch(`${base}/api/invites`, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+  try {
+    assert.equal((await fetch(`${base}/`)).status, 200);                       // direct: open
+    const shut = await fetch(`${base}/`, { headers: pub });
+    assert.equal(shut.status, 401);
+    assert.match(await shut.text(), /invite only/);
+    assert.equal((await fetch(`${base}/game/sim.mjs`, { headers: pub })).status, 401);
+    assert.equal((await fetch(`${base}/health`, { headers: pub })).status, 401);
+    const { invites } = await post({ add: 'Tom' });
+    const code = invites[0].code;
+    assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const inn = await fetch(`${base}/?invite=${code.toLowerCase()}`, { headers: pub });
+    assert.equal(inn.status, 200);
+    const cookie = inn.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(`${base}/game/sim.mjs`, { headers: { ...pub, cookie } })).status, 200);
+    // a guest can never reach the invite list, even with a good code
+    assert.equal((await fetch(`${base}/api/invites`, { headers: { ...pub, cookie } })).status, 403);
+    assert.equal((await fetch(`${base}/invites.html`, { headers: { ...pub, cookie } })).status, 403);
+    assert.equal((await fetch(`${base}/?invite=WRONGONE`, { headers: pub })).status, 401);
+    await post({ code, revoked: true });
+    assert.equal((await fetch(`${base}/`, { headers: { ...pub, cookie } })).status, 401);
+    const list = (await (await fetch(`${base}/api/invites`)).json()).invites;
+    assert.equal(list[0].visits, 1);
+    // ten wrong guesses lock that address out for a while
+    for (let i = 0; i < 10; i++) await fetch(`${base}/?invite=GUESS${i}`, { headers: pub });
+    assert.equal((await fetch(`${base}/`, { headers: pub })).status, 429);
+  } finally { app.close(); }
+});
+
 test('backup produces a restorable gzip and keeps only 7', () => {
   const dataDir = tmpDir();
   const app = createApp({ dataDir });
