@@ -18,7 +18,7 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 let a, run = 0;
 window.go = id => { const v = document.getElementById('v_' + id); if (a) a.stop();
   const fade = Music.under(v), me = ++run;
-  v.currentTime = 0; v.playbackRate = 1; v.play(); const b = a = Music.speak('/film/' + id + '.m4a'); let secs = -1;
-  const fit = () => { if (a === b && secs >= 0 && v.duration > 0) Music.wind(v, secs, fade, () => me === run); };
-  v.onloadedmetadata = fit; b.ready.then(d => { secs = d; fit(); }); };
+  v.currentTime = 0; v.play(); const b = a = Music.speak('/film/' + id + '.m4a'); let talking = true;
+  Music.reel(v, fade, () => me === run, () => talking);
+  b.ready.then(d => { if (!(d > 0)) talking = false; else setTimeout(() => { if (a === b) talking = false; }, d * 1000); }); };
 </script></body></html>

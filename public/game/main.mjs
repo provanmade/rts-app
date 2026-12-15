@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'alpha test 3';
+const BUILD = 'alpha test 4';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -243,13 +243,10 @@ function playFilm(root) {
     const fade = soundOn ? Music.under(v) : null;      // the film's own sound, quiet under the voice
     v.muted = !soundOn; v.currentTime = 0;
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
-    v.playbackRate = 1;
-    // The voice runs longer than the film, so the film is paced to end just after it, slowing right down at its end (Music.wind).
-    let secs = soundOn ? -1 : 0;      // -1: the narration's length is not known yet
-    let wound = 0;
-    const fit = () => { if (alive() && secs >= 0 && v.duration > 0) { const my = ++wound; Music.wind(v, secs, fade, () => alive() && my === wound); } };
-    v.onloadedmetadata = fit; fit();
-    if (soundOn) { const a = voice = Music.speak(`/film/${box.dataset.film}.m4a`); a.ready.then(d => { if (voice === a) { secs = d; fit(); } }); }
+    // The film repeats, each pass dissolving into the next, until the Commander has finished; then it plays out and holds (Music.reel).
+    let talking = soundOn;
+    Music.reel(v, fade, alive, () => talking);
+    if (soundOn) { const a = voice = Music.speak(`/film/${box.dataset.film}.m4a`); a.ready.then(d => { if (voice !== a) return; if (!(d > 0)) talking = false; else setTimeout(() => { if (voice === a) talking = false; }, d * 1000); }); }
   };
   box.onclick = go; go();
 }

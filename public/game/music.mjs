@@ -80,17 +80,35 @@ export function set(want) {
 // media element's sound at a time, so a voice started beside a film with sound was never heard (Ben, 2026-12-15).
 // speak(url) returns { ready: promise of the length in seconds (0 if it could not be played), stop() }.
 const spoken = new Map();
-export function speak(url, level = 1.5) {
-  let src = null, dead = false;
-  const stop = () => { dead = true; try { src && src.stop(); } catch {} };
+// The narration is spoken unhurried (Ben, 2026-12-15): it starts `lead` seconds in, and every silence in the recording of 0.3 s or more
+// (the gaps between lines) is made `pause` seconds longer. `ready` gives the whole length including those.
+function phrases(buf) {      // [start, end] in seconds of each stretch of speech
+  const d = buf.getChannelData(0), sr = buf.sampleRate, W = Math.round(sr * 0.02), out = [];
+  let from = -1, quiet = 0;
+  for (let i = 0; i + W <= d.length; i += W) {
+    let sq = 0; for (let k = i; k < i + W; k++) sq += d[k] * d[k];
+    if (Math.sqrt(sq / W) > 0.012) { if (from < 0) from = i; quiet = 0; }
+    else if (from >= 0 && (quiet += W) >= sr * 0.3) { out.push([Math.max(0, from - W) / sr, (i - quiet + 3 * W) / sr]); from = -1; quiet = 0; }
+  }
+  if (from >= 0) out.push([Math.max(0, from - W) / sr, buf.duration]);
+  return out.length ? out : [[0, buf.duration]];
+}
+export function speak(url, level = 1.5, { lead = 1, pause = 0.6 } = {}) {
+  let srcs = [], dead = false;
+  const stop = () => { dead = true; for (const q of srcs) { try { q.stop(); } catch {} } };
   if (!boot()) return { ready: Promise.resolve(0), stop };
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  if (!spoken.has(url)) spoken.set(url, fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))));
-  const ready = spoken.get(url).then(buf => {
+  if (!spoken.has(url)) spoken.set(url, fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).then(buf => ({ buf, parts: phrases(buf) })));
+  const ready = spoken.get(url).then(({ buf, parts }) => {
     if (dead) return 0;
     const g = ctx.createGain(); g.gain.value = level; g.connect(ctx.destination);
-    src = ctx.createBufferSource(); src.buffer = buf; src.connect(g); src.start();
-    return buf.duration;
+    let at = ctx.currentTime + lead, prev = null;
+    for (const [a, b] of parts) {
+      if (prev !== null) at += (a - prev) + pause;      // the recording's own gap, and a breath more
+      const q = ctx.createBufferSource(); q.buffer = buf; q.connect(g); q.start(at, a, b - a); srcs.push(q);
+      at += b - a; prev = b;
+    }
+    return at - ctx.currentTime;
   }).catch(() => { spoken.delete(url); return 0; });
   return { ready, stop };
 }
@@ -103,22 +121,29 @@ export function under(video, level = 0.22) {
   if (boot()) try { const g = ctx.createGain(); ctx.createMediaElementSource(video).connect(g); g.connect(ctx.destination); set = x => { g.gain.value = level * x; }; } catch {}
   wires.set(video, set); set(1); return set;
 }
-// The pace of a film: steady for its first 70%, then slowing all the way down to about a third of that speed on its last frame,
-// timed so the film ends a breath (1.5 s) after a narration of `secs` seconds (0 = no narration: full speed, same slow ending).
-// The film's own sound (`fade`, from under) dies away over the last fifth. `alive` says whether this showing is still the current one.
-const SLOW = 0.7, END = 0.35, TAIL = (1 - SLOW) * Math.log(1 / END) / (1 - END), BREATH = 1.5;
-export function wind(video, secs, fade, alive) {
-  const V = video.duration; if (!(V > 0)) return;
-  const k = p => p < SLOW ? 1 : Math.max(END, 1 - (1 - END) * (p - SLOW) / (1 - SLOW));
-  const left = Math.max(0, SLOW - video.currentTime / V) + TAIL;      // what is left of the film, in film-lengths at the steady pace
-  const r0 = secs > 0 ? Math.min(1, Math.max(0.5, V * left / (secs + BREATH))) : 1;
-  try { video.preservesPitch = video.webkitPreservesPitch = false; } catch {}
+// How a film is shown (Ben, 2026-12-15: slowing the film to fit the voice was choppy and its sound jarring; loop it instead).
+// The film runs at its own speed and repeats for as long as `more()` says the narration is still going: each pass dissolves at its end
+// into the still behind it (the film's own first frame) and the next pass comes up out of that still, and the film's own sound (`fade`,
+// from under) dips to nothing across the join. The pass that is running when the narration ends plays out and holds its last frame.
+// Nothing here depends on timing, so a film that stalls while loading cannot fall out of step with the voice.
+const DISSOLVE = 0.9;
+export function reel(video, fade, alive, more) {
+  video.playbackRate = 1; video.loop = false; video.style.transition = 'none';
+  let again = null;      // decided once per pass, as its last second begins
   const tick = () => {
     if (!alive()) return;
-    const p = video.currentTime / V;
-    if (video.ended || p >= 1) { if (fade) fade(0); return; }
-    video.playbackRate = r0 * k(p);
-    if (fade) { const f = Math.min(1, (1 - p) / 0.2); fade(f * f); }
+    const V = video.duration, t = video.currentTime;
+    if (V > 0) {
+      const left = V - t;
+      if (left > DISSOLVE) again = null; else if (again === null) again = !!more();
+      const up = Math.min(1, t / 0.5), down = Math.min(1, left / DISSOLVE);
+      video.style.opacity = Math.min(up, again ? down : 1);
+      if (fade) { const f = Math.min(up, Math.min(1, left / 1.4)); fade(f * f); }
+      if (video.ended || left < 0.04) {
+        if (!again) { if (fade) fade(0); return; }
+        again = null; video.currentTime = 0; video.play().catch(() => {});
+      }
+    }
     requestAnimationFrame(tick);
   };
   tick();

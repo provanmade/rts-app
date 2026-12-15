@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entry screen options</title>
+<style>
+:root { --title: "DIN Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif; --label: "Avenir Next Condensed", "Arial Narrow", sans-serif; --text: "Avenir Next", system-ui, sans-serif; }
+body { margin: 0; background: #0d1016; color: #e8ecf1; font: 15px/1.4 var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 14px; }
+h1 { font: 700 30px/1 var(--title); letter-spacing: 1px; margin: 6px 0 4px; } p.note { color: #9aa6b5; margin: 0 0 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+h2 { font: 700 20px/1.1 var(--label); letter-spacing: .6px; text-transform: uppercase; margin: 0 0 2px; color: #e8b04a; } .why { color: #b9c2ce; margin: 0 0 8px; font-size: 14px; }
+.phone { position: relative; aspect-ratio: 375 / 760; border-radius: 26px; overflow: hidden; border: 3px solid #2a3140; background: #000 center / cover; cursor: pointer; }
+.phone video, .phone .pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: center / cover; }
+.shade { position: absolute; inset: 0; }
+.in { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 22px; }
+.big { font: 700 84px/.82 var(--title); letter-spacing: 3px; color: #f4ede4; text-shadow: 0 2px 0 #000, 0 0 28px rgba(0,0,0,.6); margin: 0; }
+.tag { font: 500 14px/1.25 var(--label); letter-spacing: .4px; color: #d9c7b4; text-transform: uppercase; margin: 4px 0 0; max-width: 260px; }
+.small { font: 500 12px/1.2 var(--label); letter-spacing: 1.6px; text-transform: uppercase; color: #9aa6b5; }
+@keyframes breathe { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+/* A */
+.a .shade { background: linear-gradient(180deg, rgba(13,16,22,0) 35%, rgba(13,16,22,.92) 88%); }
+.a .in { justify-content: flex-end; }
+.a .tap { margin: 26px 0 10px; font: 700 17px/1 var(--label); letter-spacing: 3px; text-transform: uppercase; color: #f4ede4; animation: breathe 2.2s ease-in-out infinite; }
+/* B */
+.b .shade { background: linear-gradient(180deg, rgba(13,16,22,.25), rgba(13,16,22,.8) 62%, #0d1016); }
+.b .in { justify-content: flex-end; }
+.b .go { margin: 22px 0 10px; padding: 16px 0 12px; text-align: center; font: 700 26px/1 var(--title); letter-spacing: 5px; color: #14100a; background: #e8b04a; border-radius: 5px; box-shadow: 0 0 0 1px #000, 0 6px 22px rgba(232,176,74,.35); }
+.b .hint { text-align: center; }
+/* C */
+.c { background: #06080b; }
+.c .pic { opacity: .22; filter: grayscale(.6); }
+.c .in { justify-content: center; font: 500 14px/1.7 ui-monospace, Menlo, monospace; color: #9fd0a6; }
+.c .in b { color: #e8ecf1; font-weight: 600; } .c .cur { animation: breathe 1s steps(2) infinite; }
+.c .go { margin-top: 26px; padding: 14px 0 11px; text-align: center; font: 700 22px/1 var(--title); letter-spacing: 4px; color: #e8ecf1; border: 1.5px solid #9fd0a6; border-radius: 4px; }
+.c .mark { position: absolute; left: 22px; top: 22px; font: 700 30px/1 var(--title); letter-spacing: 3px; color: #f4ede4; }
+</style></head><body><main>
+<h1>Entry screen: three options</h1>
+<p class="note">A first screen before the home screen. Its only job is to get one touch, so music and sound can start. These are pictures only; nothing is in the game yet.</p>
+<div class="grid">
+<section class="a"><h2>A · Title card</h2><p class="why">The home film fills the screen. Tap anywhere. The least in the way; the title gets a moment to itself.</p>
+  <div class="phone"><video src="/film/home.mp4" poster="/img/home.jpg" autoplay muted loop playsinline></video><div class="shade"></div>
+  <div class="in"><p class="big">RECLAIM</p><p class="tag">The terraformers went rogue and took the solar system. Reclaim it for humanity.</p><p class="tap">Tap to begin</p><p class="small">Best with sound</p></div></div></section>
+<section class="b"><h2>B · Enter button</h2><p class="why">Same picture, with one clear gold button. Most self-evident for a newcomer; a little more like a web page.</p>
+  <div class="phone"><video src="/film/home.mp4" poster="/img/home.jpg" autoplay muted loop playsinline></video><div class="shade"></div>
+  <div class="in"><p class="big">RECLAIM</p><p class="tag">The terraformers went rogue and took the solar system. Reclaim it for humanity.</p><div class="go">ENTER</div><p class="small hint">Headphones recommended</p></div></div></section>
+<section class="c"><h2>C · Orbit link</h2><p class="why">In the story's voice: a terminal in orbit, and you open the channel. Most atmosphere; the home film is saved for the next screen.</p>
+  <div class="phone"><div class="pic" style="background-image:url(/img/home.jpg)"></div><div class="mark">RECLAIM</div>
+  <div class="in"><div>RECLAMATION FLEET · MARS ORBIT<br>Uplink <b>steady</b><br>Battalions <b>standing by</b><br>Commander's log <b>ready</b><span class="cur"> _</span></div><div class="go">OPEN CHANNEL</div></div></div></section>
+</div></main></body></html>
