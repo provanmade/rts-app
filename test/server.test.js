@@ -22,7 +22,7 @@ test('server starts on a fresh data dir, reports health, serves the page', async
     assert.equal(health.schemaVersion, 1);
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /RTS App/);
+    assert.match(await page.text(), /Reclaim/);
     const mod = await fetch(`${base}/game/sim.mjs`);
     assert.equal(mod.status, 200);
     assert.match(mod.headers.get("content-type"), /javascript/);

@@ -1,6 +1,8 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
 import * as Music from './music.mjs';
+// Sound plays even with the phone's silent switch on (Ben, 2026-12-15); Settings is where it is turned off.
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
   goalMet, POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
@@ -15,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'guide test 2';
+const BUILD = 'sound test 8';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -255,7 +257,7 @@ const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZ
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
 const SCREENS = {
   home: () => `
-    <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
+    <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>The terraformers went rogue and took the solar system. Reclaim it for humanity.</p></div></div>
     <div class="tiles">
       <button class="tile pic-campaign" data-go="campaign"><b>Campaign</b><span>The ferals hold the planet. Land, take their stations, destroy the nest.</span></button>
       <button class="tile pic-skirmish" data-go="skirmish"><b>Skirmish</b><span>One to three rivals, mechs or ferals, on ground nobody has seen.</span></button>

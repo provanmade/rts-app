@@ -340,7 +340,7 @@ export function stats() {
 function unlock() {
   if (!AC || !on) return;
   if (!ctx) {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {}
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'   /* Ben, 2026-12-15: play even with the silent switch on; Settings turns sound off */; } catch {}
     try { ctx = new AC({ latencyHint: 'interactive' }); } catch { try { ctx = new AC(); } catch { return; } }
     master = ctx.createGain(); master.gain.value = 0.8;
     const lim = ctx.createDynamicsCompressor();      // a ceiling, so a pile-up cannot get harsh
