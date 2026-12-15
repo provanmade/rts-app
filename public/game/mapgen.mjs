@@ -12,7 +12,8 @@ export const SIZES = {
 };
 export const PLANETS = {
   mars: { name: 'Mars', tint: null, plateau2: 0.8, nestHigh: 0.5, pillars: [2, 4], cracks: [1, 3] },
-  ice: { name: 'Ice moon', tint: 'ice', plateau2: 0.4, nestHigh: 0.15, pillars: [4, 6], cracks: [3, 5] },
+  venus: { name: 'Venus', tint: 'venus', plateau2: 0.6, nestHigh: 0.3, pillars: [1, 3], cracks: [3, 5] },
+  ice: { name: 'Ganymede', tint: 'ice', plateau2: 0.4, nestHigh: 0.15, pillars: [4, 6], cracks: [3, 5] },
 };
 const TRIES = 40;
 
@@ -127,7 +128,7 @@ function build(seed, size, planet, plain) {
   for (const p of posts) p.guard.forEach((type, i) => creatures.push({ type, x: p.x + i * 9, y: p.y - i * 6 }));
   return {
     key: 'random', seed, size, planet, name: `${P.name} survey ${String(seed % 10000).padStart(4, '0')}`,
-    blurb: `${S.name} map on ${planet === 'ice' ? 'an ice moon' : 'Mars'}, made for this game.`,
+    blurb: `${S.name} map on ${P.name}, made for this game.`,
     w: W, h: H, timeCap: 20 * 60, spawnCap: S.cap, tint: P.tint,
     posts: [{ kind: 'base', x: home.x, y: home.y, owner: 0 }, ...posts.map(({ kind, x, y, owner }) => ({ kind, x, y, owner }))],
     mechs: [[-16, -24, 'line'], [16, -24, 'line'], [-12, -10, 'siege'], [12, -10, 'siege'], [-38, -16, 'flanker'], [38, -16, 'flanker']].map(([dx, dy, type]) => ({ type, x: home.x + dx, y: home.y + dy })),
@@ -272,7 +273,7 @@ function buildSkirmish(seed, sides, size, planet, plain) {
   return {
     key: 'skirmish', skirmish: true, seed, size, planet, kinds: sides.slice(), starts: order.slice(0, n).map(k => starts[k]),
     name: `${P.name} skirmish ${String(seed % 10000).padStart(4, '0')}`,
-    blurb: `${n} sides on ${planet === 'ice' ? 'an ice moon' : 'Mars'}. Nobody knows the ground.`,
+    blurb: `${n} sides on ${P.name}. Nobody knows the ground.`,
     w: W, h: H, timeCap: 30 * 60, spawnCap: SKIRMISH_CAP, tint: P.tint,
     posts: [...bases, ...posts], armies, ridges: [], rifts: [],
     terrain: { wobble: 4, grain: 22, shapes },

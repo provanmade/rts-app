@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'sound test 8';
+const BUILD = 'worlds test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -230,22 +230,24 @@ const filmBox = (f, label) => `
     <div class="still film" data-film="${f.id}" style="${picStyle(f.from, WORLD_BACK[0])}"><video src="/film/${f.id}.mp4" poster="/img/${f.from}.jpg" playsinline preload="auto"></video><span>${label}</span></div>
     <div class="said">${f.say.map(([who, t]) => `<p class="${who === 'o' ? 'over' : ''}">${t}</p>`).join('')}</div>`;
 let voice = null;
-function stopFilm() { if (voice) { voice.pause(); voice = null; } }
+function stopFilm() { if (voice) { voice.stop(); voice = null; } }
 function playFilm(root) {
   stopFilm();
   const box = root.querySelector('[data-film]'); if (!box) return;
   const v = box.querySelector('video');
   v.onerror = () => v.remove();
+  let wired = false;
   const go = () => {
     stopFilm();
-    v.muted = !soundOn; v.volume = 0.3; v.currentTime = 0;
+    if (soundOn && !wired) { wired = true; if (!Music.under(v)) v.volume = 0.3; }      // the film's own sound, quiet under the voice
+    v.muted = !soundOn; v.currentTime = 0;
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
     v.playbackRate = 1;
     if (soundOn) {      // the voice runs longer than the film, so the film is slowed (never below 0.55) to end with it
-      const a = voice = new Audio(`/film/${box.dataset.film}.m4a`);
-      const fit = () => { if (voice === a && a.duration > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(0.55, v.duration / a.duration)); } };
-      a.onloadedmetadata = fit; v.onloadedmetadata = fit; fit();
-      a.play().catch(() => {});
+      const a = voice = Music.speak(`/film/${box.dataset.film}.m4a`);
+      let secs = 0;
+      const fit = () => { if (voice === a && secs > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(0.55, (v.duration - v.currentTime) / secs)); } };
+      v.onloadedmetadata = fit; a.ready.then(d => { secs = d; fit(); });
     }
   };
   box.onclick = go; go();
@@ -254,7 +256,7 @@ const WORLD_BACK = ['linear-gradient(170deg, #b3552e, #5a2c1c 70%, #2a1712)', 'l
 for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISSIONS.map(m => m.id), ...new Set(FILMS.map(f => f.from))]) { const im = new Image(); im.onload = () => document.documentElement.style.setProperty('--img-' + n, `url(/img/${n}.jpg)`); im.src = `/img/${n}.jpg`; }
 const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
 const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZES).map(k => [k, SIZES[k].name, mode === 'skirmish' ? '' : `${k === 'small' ? 6 : k === 'medium' ? 7 : 8} stations`]));
-const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
+const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : k === 'venus' ? 'broken, cracked ground' : 'pillars and cracks']), 'pics');
 const SCREENS = {
   home: () => `
     <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>The terraformers went rogue and took the solar system. Reclaim it for humanity.</p></div></div>
@@ -284,7 +286,7 @@ const SCREENS = {
     <button class="start" data-go="start">Land</button>`,
   skirmish: () => head('Skirmish') + `
     <div class="banner pic-skirmish"><p>Everyone starts with one home on ground nobody knows. <b>Last side standing wins.</b></p></div>
-    <h2>Rivals</h2>` + [0, 1, 2].map(i => `<div class="rival" style="--c:${COLORS[i + 1]}"><span>${SIDE_NAMES[i + 1]}</span>${[['mech', 'Mechs', 'line'], ['feral', 'Ferals', 'grazer'], ...(i ? [['off', 'None', '']] : [])].map(([v, label, pic]) => `<button data-rival="${i}" data-val="${v}" class="${(rivals[i] || 'off') === v ? 'on' : ''}">${pic ? ic(pic) : ''}<b>${label}</b></button>`).join('')}</div>`).join('') + `
+    <h2>Rivals</h2>` + [0, 1, 2].map(i => `<div class="rival" style="--c:${COLORS[i + 1]}"><span>${SIDE_NAMES[i + 1]}</span>${[['mech', 'Mechs', 'line'], ['feral', 'Ferals', 'grazer'], ['off', 'None', '']].map(([v, label, pic]) => !i && v === 'off' ? `<button disabled class="na" data-quiet><b>None</b></button>` : `<button data-rival="${i}" data-val="${v}" class="${(rivals[i] || 'off') === v ? 'on' : ''}">${pic ? ic(pic) : ''}<b>${label}</b></button>`).join('')}</div>`).join('') + `
     <h2>Rivals' strength</h2>` + seg('level', level, Object.keys(LEVELS).map(k => [k, LEVELS[k].name, LEVELS[k].blurb]))
     + planetRow() + sizeRow() + `
     <button class="start" data-go="start">Start</button>`,
@@ -324,11 +326,13 @@ const SCREENS = {
 // Music and map ambience (public/game/music.mjs). Menu music on the menu screens, a rotation of quieter tracks during a game, wind and ground sounds of the world during a game. Silent on briefings (films and the Commander) and in the background.
 // Music has its own switch (rts.music); ambience follows Sound.
 let musicOn = true; try { if (localStorage.getItem('rts.music') === 'off') musicOn = false; } catch {}
+// Which world a game is on: the mission's, else the map's own tint (Venus, ice), else Mars. Decides the ground tint, the music and the ambience.
+const planetOf = b => (!b ? null : b.mission ? ['mars', 'venus', 'ice'][b.mission.world] : b.tint === 'ice' || b.tint === 'venus' ? b.tint : 'mars');
 function tune() {
   const menu = !$('menu').classList.contains('off'), game = !!battle && (phase === 'playing' || phase === 'over'), brief = menu && screen === 'brief';
-  const world = !battle ? null : battle.mission ? ['mars', 'venus', 'ice'][battle.mission.world] : battle.tint === 'ice' ? 'ice' : 'mars';
+  const world = planetOf(battle);
   if (document.hidden || brief) return Music.set({});
-  Music.set({ music: !musicOn ? null : game ? 'game' : menu ? 'menu' : null, ambience: soundOn && game && !paused ? world : null });
+  Music.set({ world, music: !musicOn ? null : game ? 'game' : menu ? 'menu' : null, ambience: soundOn && game && !paused ? world : null });
 }
 document.addEventListener('pointerdown', () => setTimeout(tune, 0), true);
 document.addEventListener('visibilitychange', tune);
@@ -1055,10 +1059,11 @@ function drawMech(type, mx, my, set) {
 }
 const mechAt = m => ({ x: m.px + (m.x - m.px) * alpha, y: m.py + (m.y - m.py) * alpha });
 // Flyers throw a shadow on the ground below and to the right; a harrier that is down has none.
-function iceTint(x, y, w, h) {
+function worldTint(x, y, w, h) {      // the ground is painted as Mars; other worlds are recoloured over it
+  const k = planetOf(battle); if (k !== 'ice' && k !== 'venus') return;
   ctx.save();
-  ctx.globalCompositeOperation = 'color'; ctx.fillStyle = '#7fb2d6'; ctx.fillRect(x, y, w, h);
-  ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = 'rgba(228,242,255,.6)'; ctx.fillRect(x, y, w, h);
+  ctx.globalCompositeOperation = 'color'; ctx.fillStyle = k === 'ice' ? '#7fb2d6' : '#c7a23f'; ctx.fillRect(x, y, w, h);
+  ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = k === 'ice' ? 'rgba(228,242,255,.6)' : 'rgba(255,196,84,.4)'; ctx.fillRect(x, y, w, h);
   ctx.restore();
 }
 function airShadow(u, q) {
@@ -1282,7 +1287,7 @@ function draw(now) {
   }
 
   // An ice moon: the same ground, recoloured cold and pale.
-  if (battle.tint === 'ice') iceTint(0, 0, MAP.w, MAP.h);
+  worldTint(0, 0, MAP.w, MAP.h);
 
   // stations: a ring to stand in, a building, a label that stays readable when zoomed out
   for (const p of battle.posts) {
@@ -1561,7 +1566,7 @@ function drawOverlay(now) {
 
   ctx.fillStyle = 'rgba(10,13,18,.88)'; ctx.fillRect(mr.x, mr.y, mr.w, mr.h);
   const mx = v => mr.x + v.x * mr.k, my = v => mr.y + v.y * mr.k;
-  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; if (battle.tint === 'ice') iceTint(mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); } }
+  { const pic = groundPic(battle); if (pic) { ctx.globalAlpha = 0.9; ctx.drawImage(pic, mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); ctx.globalAlpha = 1; worldTint(mr.x, mr.y, MAP.w * mr.k, MAP.h * mr.k); } }
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
   for (const f of battle.rifts) { ctx.lineWidth = Math.max(2, f.r * 2 * mr.k); ctx.beginPath(); ctx.moveTo(mr.x + f.x1 * mr.k, mr.y + f.y1 * mr.k); ctx.lineTo(mr.x + f.x2 * mr.k, mr.y + f.y2 * mr.k); ctx.stroke(); }
   ctx.strokeStyle = '#8a6048'; ctx.lineWidth = 1.2;

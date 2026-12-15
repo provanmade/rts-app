@@ -2,6 +2,9 @@
 // One call does everything:  set({ music: null | 'menu' | 'game', ambience: null | 'mars' | 'venus' | 'ice' })  says what should be heard now; call it as often as you like.
 // Nothing is created before the first call, and a browser only lets sound start after a touch, so call it from one. Levels go through Web Audio because iPhones ignore an audio element's volume.
 const MENU = ['iron'], GAME = ['patrol', 'advance', 'siege'];
+// Each world has its own music in a game (Ben, 2026-12-15); `siege` is shared by Venus and Ganymede.
+const WORLD_MUSIC = { mars: ['march', 'patrol'], venus: ['advance', 'siege'], ice: ['signal', 'siege'] };
+const level = () => LEVEL[kind === 'menu' ? 'menu' : 'game'];
 const LEVEL = { menu: 0.5, game: 0.26, ambience: 0.2 };
 const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
 let ctx = null, mGain, aGain, el = null, kind = null, order = [], at = 0, amb = null, ambKind = null, timers = [];
@@ -14,6 +17,12 @@ function boot() {
   el = new Audio(); el.preload = 'auto';
   try { ctx.createMediaElementSource(el).connect(mGain); } catch { el.volume = 0.4; }
   el.onended = () => { if (kind) next(); };
+  el.ontimeupdate = () => {      // every track fades out over its last seconds and the next fades in (one of them ends abruptly)
+    if (!kind || !(el.duration > 0)) return;
+    const left = el.duration - el.currentTime, t = ctx.currentTime;
+    if (left < 2.5) mGain.gain.setTargetAtTime(level() * Math.max(0, (left - 0.3) / 2.2), t, 0.08);
+    else if (el.currentTime > 2.2) mGain.gain.setTargetAtTime(level(), t, 0.4);
+  };
   return true;
 }
 function next() { at = (at + 1) % order.length; el.src = `/music/${order[at]}.mp3`; el.play().catch(() => {}); }
@@ -22,8 +31,8 @@ function music(k) {
   if (k !== kind) {
     kind = k; mGain.gain.cancelScheduledValues(t); mGain.gain.setValueAtTime(0, t);
     if (!k) { el.pause(); return; }
-    order = (k === 'menu' ? MENU : GAME).slice().sort(() => Math.random() - 0.5); at = -1; el.loop = order.length === 1; next();
-    mGain.gain.linearRampToValueAtTime(LEVEL[k], t + 2);
+    order = (k === 'menu' ? MENU : WORLD_MUSIC[k.slice(5)] || GAME).slice().sort(() => Math.random() - 0.5); at = -1; el.loop = order.length === 1; next();
+    mGain.gain.linearRampToValueAtTime(level(), t + 2);
   } else if (k && el.paused) el.play().catch(() => {});
 }
 // Ambience: looped noise through filters, with slow gusts; each world adds its own events (far thunder, ice booming and ticking).
@@ -65,6 +74,29 @@ export function set(want) {
   if (!want.music && !want.ambience && !ctx) return;
   if (!boot()) return;
   if (ctx.state === 'suspended' && (want.music || want.ambience)) ctx.resume().catch(() => {});
-  music(want.music || null); ambience(want.ambience || null);
+  music(want.music === 'game' ? 'game:' + (want.world || '') : want.music || null); ambience(want.ambience || null);
+}
+// A film's narration, played through this module's audio device and not as a second media element: an iPhone plays only one
+// media element's sound at a time, so a voice started beside a film with sound was never heard (Ben, 2026-12-15).
+// speak(url) returns { ready: promise of the length in seconds (0 if it could not be played), stop() }.
+const spoken = new Map();
+export function speak(url, level = 1.5) {
+  let src = null, dead = false;
+  const stop = () => { dead = true; try { src && src.stop(); } catch {} };
+  if (!boot()) return { ready: Promise.resolve(0), stop };
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (!spoken.has(url)) spoken.set(url, fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))));
+  const ready = spoken.get(url).then(buf => {
+    if (dead) return 0;
+    const g = ctx.createGain(); g.gain.value = level; g.connect(ctx.destination);
+    src = ctx.createBufferSource(); src.buffer = buf; src.connect(g); src.start();
+    return buf.duration;
+  }).catch(() => { spoken.delete(url); return 0; });
+  return { ready, stop };
+}
+// A film's own sound, kept under the voice. An iPhone ignores a media element's volume, so it is taken through a gain here.
+export function under(video, level = 0.22) {
+  if (!boot()) return false;
+  try { const g = ctx.createGain(); g.gain.value = level; ctx.createMediaElementSource(video).connect(g); g.connect(ctx.destination); return true; } catch { return false; }
 }
 export const state = () => ({ on: !!ctx, ctx: ctx && ctx.state, kind, track: order[at] || null, playing: !!el && !el.paused, music: mGain ? +mGain.gain.value.toFixed(2) : 0, ambience: ambKind, amb: aGain ? +aGain.gain.value.toFixed(2) : 0 });

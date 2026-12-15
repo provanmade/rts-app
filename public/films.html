@@ -13,4 +13,12 @@
 <section><h2>core · before mission 13</h2><video id="v_core" src="/film/core.mp4" poster="/img/m13.jpg" controls playsinline preload="none"></video><button onclick="go('core')">Play with voice</button><p class="c">Under the great nest, something is still working. It spoke to us. Once.</p><p class="o">Nearly complete. You may watch.</p><p class="c">Command says destroy it. I could also hold the line, and see.</p></section>
 <section><h2>end core · after mission 13 (core)</h2><video id="v_end_core" src="/film/end_core.mp4" poster="/img/m13.jpg" controls playsinline preload="none"></video><button onclick="go('end_core')">Play with voice</button><p class="c">The light went out a little at a time. Three worlds, quiet. We have them back. I keep saying it. We have them back.</p></section>
 <section><h2>end hold · after mission 13 (hold)</h2><video id="v_end_hold" src="/film/end_hold.mp4" poster="/img/fendhold.jpg" controls playsinline preload="none"></video><button onclick="go('end_hold')">Play with voice</button><p class="c">We held, and it finished. Whatever it made is not for us, and not against us. For the first time in eighty years, we are the ones who do not know what comes next.</p></section>
-</main><script>let a;function go(id){const v=document.getElementById('v_'+id);if(a)a.pause();v.volume=.3;v.currentTime=0;v.play();const b=a=new Audio('/film/'+id+'.m4a');const fit=()=>{if(a===b&&b.duration>0&&v.duration>0){v.preservesPitch=v.webkitPreservesPitch=false;v.playbackRate=Math.min(1,Math.max(.55,v.duration/b.duration));}};b.onloadedmetadata=fit;v.onloadedmetadata=fit;v.playbackRate=1;fit();b.play();}</script></body></html>
+</main><script type="module">import * as Music from '/game/music.mjs';
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+let a; const wired = new Set();
+window.go = id => { const v = document.getElementById('v_' + id); if (a) a.stop();
+  if (!wired.has(id)) { wired.add(id); if (!Music.under(v)) v.volume = .3; }
+  v.currentTime = 0; v.playbackRate = 1; v.play(); const b = a = Music.speak('/film/' + id + '.m4a'); let secs = 0;
+  const fit = () => { if (a === b && secs > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(.55, (v.duration - v.currentTime) / secs)); } };
+  v.onloadedmetadata = fit; b.ready.then(d => { secs = d; fit(); }); };
+</script></body></html>
