@@ -1,5 +1,6 @@
 // Screen, touch input and drawing for the battle prototype. All game rules live
 // in sim.mjs; this file only turns taps into orders and state into pictures.
+import * as Music from './music.mjs';
 import {
   createGame, step, TYPES, TICK_HZ, DT, MAPS, DEFAULT_MAP, HOME_GRACE, freePoint, route, walkDistance, groundLevel, walled, levelAt, aliveModels, rangeOf, strength, angDiff, maxShield,
   goalMet, POST_KINDS, POST_RADIUS, COST, TECH, MAX_BATTALIONS, CAPTURE_TIME, BUILD_TIME, RESEARCH_TIME, setUp, battalions, whyNotBuild, whyNotResearch, techCost, whyNotRefit, refitCost, WORKS, fortMax, whyNotWork, workCost, battalionLimit, postGuns, canHit, flies,
@@ -14,7 +15,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'music test 1';
+const BUILD = 'music test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -254,7 +255,7 @@ const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZ
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : 'pillars and cracks']), 'pics');
 const SCREENS = {
   home: () => `
-    <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay loop muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
+    <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>They were built to make these worlds ours. Then they kept them.</p></div></div>
     <div class="tiles">
       <button class="tile pic-campaign" data-go="campaign"><b>Campaign</b><span>The ferals hold the planet. Land, take their stations, destroy the nest.</span></button>
       <button class="tile pic-skirmish" data-go="skirmish"><b>Skirmish</b><span>One to three rivals, mechs or ferals, on ground nobody has seen.</span></button>
@@ -290,6 +291,7 @@ const SCREENS = {
     <h2>Siege mechs after a fight</h2>` + seg('siege', siegeCarry ? 'carry' : 'stay', [['carry', 'Carry on', 'pack up and go on to where you sent them'], ['stay', 'Stay put', 'stay where they first set up']])
     + (menuFrom === 'pause' ? `<p class="note">A change to the siege rule starts with your next game.</p>` : '') + `
     <h2>Sound</h2>` + seg('sound', soundOn ? 'on' : 'off', [['on', 'On'], ['off', 'Off']])
+    + `<h2>Music</h2>` + seg('music', musicOn ? 'on' : 'off', [['on', 'On'], ['off', 'Off']])
     + (!testOpts ? '' : `
     <h2>Test options</h2>
     <p class="note">For trying things out; not part of the game.</p>` + seg('fog', !fog ? 'off' : dark ? 'dark' : 'on', [['dark', 'Unexplored', 'campaign fog'], ['on', 'Ground known'], ['off', 'No fog']]) + seg('look', look, [['drawn', 'Drawn look'], ['blocks', 'Blocks']]) + seg('unlock', unlockAll ? 'on' : 'off', [['off', 'Missions in order'], ['on', 'All missions open']]) + `
@@ -317,17 +319,18 @@ const SCREENS = {
     <p>Shields come back by themselves after ${5} quiet seconds. What is underneath does not: lost mechs and armour return only with a refit, and a landing site's hull is never repaired.</p>
   </div>`,
 };
-// Menu music: one track looping on the menu screens while Sound is on. Not on briefings (they have films and the Commander) and not in a game. Tracks are in public/music (made by scripts/music.mjs).
-const MUSIC = 'iron';
-let music = null;
+// Music and map ambience (public/game/music.mjs). Menu music on the menu screens, a rotation of quieter tracks during a game, wind and ground sounds of the world during a game. Silent on briefings (films and the Commander) and in the background.
+// Music has its own switch (rts.music); ambience follows Sound.
+let musicOn = true; try { if (localStorage.getItem('rts.music') === 'off') musicOn = false; } catch {}
 function tune() {
-  const want = soundOn && !document.hidden && !$('menu').classList.contains('off') && screen !== 'brief';
-  if (!want) { if (music) music.pause(); return; }
-  if (!music) { music = new Audio(`/music/${MUSIC}.mp3`); music.loop = true; music.volume = 0.5; }      // iPhones ignore volume here
-  if (music.paused) music.play().catch(() => {});      // refused until the first touch; the listener below tries again then
+  const menu = !$('menu').classList.contains('off'), game = !!battle && (phase === 'playing' || phase === 'over'), brief = menu && screen === 'brief';
+  const world = !battle ? null : battle.mission ? ['mars', 'venus', 'ice'][battle.mission.world] : battle.tint === 'ice' ? 'ice' : 'mars';
+  if (document.hidden || brief) return Music.set({});
+  Music.set({ music: !musicOn ? null : game ? 'game' : menu ? 'menu' : null, ambience: soundOn && game && !paused ? world : null });
 }
 document.addEventListener('pointerdown', () => setTimeout(tune, 0), true);
 document.addEventListener('visibilitychange', tune);
+setInterval(tune, 700);
 function showMenu(s) {
   screen = s;
   mode = s === 'open' ? 'campaign' : s === 'skirmish' ? 'skirmish' : s === 'brief' ? 'mission' : mode;
@@ -336,6 +339,8 @@ function showMenu(s) {
   m.classList.remove('off'); m.scrollTop = 0;
   $('overlay').classList.add('off');
   playFilm(m); tune();
+  const hv = m.querySelector('video.back');      // the home film pushes in, so a plain loop jumps: fade it out to the still behind it (its own first frame), start again, fade in
+  if (hv) { hv.ontimeupdate = () => { if (hv.duration - hv.currentTime < 1.3) hv.style.opacity = 0; }; hv.onended = () => { hv.currentTime = 0; hv.play().catch(() => {}); setTimeout(() => { hv.style.opacity = 1; }, 250); }; }
 }
 const redrawMenu = () => { const m = $('menu'), y = m.scrollTop; m.innerHTML = `<div class="minner s-${screen}">${SCREENS[screen]()}</div>`; m.scrollTop = y; };
 const closeMenu = () => { stopFilm(); $('menu').innerHTML = ''; $('menu').classList.add('off'); tune(); };
@@ -356,6 +361,7 @@ $('menu').addEventListener('click', e => {
     case 'level': level = v; save('rts.level', v); return redrawMenu();
     case 'scroll': scrollMode = v; save('rts.scroll', v); if (battle) updateBottom(); return redrawMenu();
     case 'siege': siegeCarry = v === 'carry'; save('rts.siege', v); return redrawMenu();
+    case 'music': musicOn = v === 'on'; save('rts.music', v); tune(); return redrawMenu();
     case 'sound': soundOn = v === 'on'; save('rts.sound', v); if (window.__sound) window.__sound.setEnabled(soundOn); tune(); return redrawMenu();
     case 'fog': fog = v !== 'off'; dark = v === 'dark'; save('rts.fog', v); if (battle) look4(); return redrawMenu();
     case 'look': look = v; save('rts.look', v); return redrawMenu();
@@ -1611,6 +1617,7 @@ setInterval(checkVersion, 30000);
 checkVersion();
 
 // Small hook so a browser console (or an automated check) can inspect the battle.
+window.__music = Music;
 window.__rts = {
   get battle() { return battle; }, get view() { return view; }, act, lookAt, screenOf, miniRect, get sel() { return sel; }, get outbox() { return outbox; }, get phase() { return phase; }, get version() { return loadedVersion; }, checkVersion,
   get fog() { return { on: fog, sight, known, seen, lastOwner }; },

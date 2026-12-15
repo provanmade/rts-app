@@ -1,0 +1,70 @@
+// Music (recorded tracks in public/music, made by scripts/music.mjs) and map ambience (wind and ground sounds made here in code).
+// One call does everything:  set({ music: null | 'menu' | 'game', ambience: null | 'mars' | 'venus' | 'ice' })  says what should be heard now; call it as often as you like.
+// Nothing is created before the first call, and a browser only lets sound start after a touch, so call it from one. Levels go through Web Audio because iPhones ignore an audio element's volume.
+const MENU = ['iron'], GAME = ['patrol', 'advance', 'siege'];
+const LEVEL = { menu: 0.5, game: 0.26, ambience: 0.2 };
+const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+let ctx = null, mGain, aGain, el = null, kind = null, order = [], at = 0, amb = null, ambKind = null, timers = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+function boot() {
+  if (ctx || !AC) return !!ctx;
+  try { ctx = new AC(); } catch { return false; }
+  mGain = ctx.createGain(); mGain.gain.value = 0; mGain.connect(ctx.destination);
+  aGain = ctx.createGain(); aGain.gain.value = 0; aGain.connect(ctx.destination);
+  el = new Audio(); el.preload = 'auto';
+  try { ctx.createMediaElementSource(el).connect(mGain); } catch { el.volume = 0.4; }
+  el.onended = () => { if (kind) next(); };
+  return true;
+}
+function next() { at = (at + 1) % order.length; el.src = `/music/${order[at]}.mp3`; el.play().catch(() => {}); }
+function music(k) {
+  const t = ctx.currentTime;
+  if (k !== kind) {
+    kind = k; mGain.gain.cancelScheduledValues(t); mGain.gain.setValueAtTime(0, t);
+    if (!k) { el.pause(); return; }
+    order = (k === 'menu' ? MENU : GAME).slice().sort(() => Math.random() - 0.5); at = -1; el.loop = order.length === 1; next();
+    mGain.gain.linearRampToValueAtTime(LEVEL[k], t + 2);
+  } else if (k && el.paused) el.play().catch(() => {});
+}
+// Ambience: looped noise through filters, with slow gusts; each world adds its own events (far thunder, ice booming and ticking).
+function noise(secs) { const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * secs), ctx.sampleRate), d = b.getChannelData(0); let p = 0; for (let i = 0; i < d.length; i++) { p = 0.97 * p + 0.03 * (Math.random() * 2 - 1); d[i] = p * 6 + (Math.random() * 2 - 1) * 0.25; } return b; }
+function layer(buf, type, freq, q, level) {
+  const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = ctx.createGain(); g.gain.value = level; s.connect(f); f.connect(g); g.connect(aGain); s.start();
+  return { s, f, g, freq, level };
+}
+function thump(freq, secs, level) {      // a far-off low boom: a burst of noise through a low filter, slow to die
+  const s = ctx.createBufferSource(); s.buffer = amb.buf; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+  const g = ctx.createGain(), t = ctx.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + 0.08 * secs); g.gain.exponentialRampToValueAtTime(0.001, t + secs);
+  s.connect(f); f.connect(g); g.connect(aGain); s.start(t, rnd(0, 2)); s.stop(t + secs + 0.1);
+}
+function tick() { const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime; o.type = 'triangle'; o.frequency.setValueAtTime(rnd(1800, 4200), t); o.frequency.exponentialRampToValueAtTime(rnd(500, 900), t + 0.05); g.gain.setValueAtTime(rnd(0.05, 0.15), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07); o.connect(g); g.connect(aGain); o.start(t); o.stop(t + 0.1); }
+const WORLD = {
+  mars: { layers: [['bandpass', 520, 0.7, 0.9], ['highpass', 3200, 0.5, 0.05]], gust: [0.25, 1], swing: 0.6, every: [14, 34], event: () => thump(90, rnd(3, 6), 0.35) },
+  venus: { layers: [['lowpass', 230, 0.5, 1.5], ['bandpass', 900, 0.5, 0.18]], gust: [0.6, 1], swing: 0.3, every: [9, 24], event: () => thump(70, rnd(5, 9), 0.9) },
+  ice: { layers: [['bandpass', 1500, 4, 0.28], ['lowpass', 120, 0.5, 0.7]], gust: [0.15, 0.8], swing: 0.25, every: [5, 16], event: () => { if (Math.random() < 0.45) thump(60, rnd(4, 8), 1.0); else { const n = 1 + Math.floor(rnd(0, 4)); for (let i = 0; i < n; i++) setTimeout(() => { if (amb) tick(); }, i * rnd(60, 260)); } } },
+};
+function ambience(k) {
+  if (k === ambKind) return;
+  const t = ctx.currentTime; ambKind = k;
+  timers.forEach(clearTimeout); timers = [];
+  if (amb) { const old = amb; amb = null; aGain.gain.cancelScheduledValues(t); aGain.gain.setValueAtTime(0, t); old.L.forEach(l => { try { l.s.stop(); } catch {} }); }
+  if (!k) return;
+  const W = WORLD[k], buf = noise(5);
+  amb = { buf, L: W.layers.map(a => layer(buf, ...a)) };
+  aGain.gain.linearRampToValueAtTime(LEVEL.ambience, t + 3);
+  const mine = amb;
+  const gust = () => { if (amb !== mine) return; const now = ctx.currentTime, secs = rnd(2, 6), a = rnd(...W.gust);
+    for (const l of mine.L) { l.g.gain.setTargetAtTime(l.level * a, now, secs / 3); l.f.frequency.setTargetAtTime(l.freq * (1 + rnd(-W.swing, W.swing)), now, secs / 3); }
+    timers.push(setTimeout(gust, secs * 1000)); };
+  const event = () => { if (amb !== mine) return; W.event(); timers.push(setTimeout(event, rnd(...W.every) * 1000)); };
+  gust(); timers.push(setTimeout(event, rnd(4, 12) * 1000));
+}
+export function set(want) {
+  if (!want.music && !want.ambience && !ctx) return;
+  if (!boot()) return;
+  if (ctx.state === 'suspended' && (want.music || want.ambience)) ctx.resume().catch(() => {});
+  music(want.music || null); ambience(want.ambience || null);
+}
+export const state = () => ({ on: !!ctx, ctx: ctx && ctx.state, kind, track: order[at] || null, playing: !!el && !el.paused, music: mGain ? +mGain.gain.value.toFixed(2) : 0, ambience: ambKind, amb: aGain ? +aGain.gain.value.toFixed(2) : 0 });

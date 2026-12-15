@@ -11,18 +11,17 @@
   button.on { background: #f0a24a; color: #0d1016; border-color: #f0a24a; }
   small { color: #8d8779; }
 </style></head><body>
-<h1>Menu music</h1>
-<p>Three candidates, each about two minutes, made to loop. Tap one to play, tap again to stop. The game is using <b>Iron</b> for now; tell Claude which you want.</p>
-<div class="row" id="row"></div>
-<h2>What each was asked to be</h2>
-<p><b>Iron</b>: cold low strings, a slow war drum like heavy machines walking, distant horns, wind over ice.</p>
-<p><b>Signal</b>: deep-space hum, a lonely sonar-like signal, now and then one heavy drum and a short snare roll.</p>
-<p><b>March</b>: a sparse field snare far away, a cold drone, low brass swells like a ship's horn.</p>
-<script>
+<h1>Music and ambience</h1>
+<p>Tap one to play, tap again to stop. Tell Claude what to keep, drop or redo.</p>
+<h2>Menu music</h2><p>The game uses <b>Iron</b> for now.</p><div class="row" id="menu"></div>
+<h2>Music during a game</h2><p>All three take turns, quieter than the menu music.</p><div class="row" id="game"></div>
+<h2>Map ambience</h2><p>Wind and ground sounds made in code, one per world, under the fighting. Quiet on purpose: turn the phone up.</p><div class="row" id="amb"></div>
+<script type="module">
+import * as Music from '/game/music.mjs';
 const a = new Audio(); a.loop = true; let on = '';
-for (const n of ['iron', 'signal', 'march']) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => {
-  document.querySelectorAll('button').forEach(q => q.classList.remove('on'));
-  if (on === n) { a.pause(); on = ''; return; }
-  on = n; a.src = '/music/' + n + '.mp3'; a.play(); b.classList.add('on'); };
-  document.getElementById('row').append(b); }
+const off = () => { a.pause(); Music.set({}); document.querySelectorAll('button').forEach(q => q.classList.remove('on')); };
+const add = (row, n, play) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { const was = on; off(); on = ''; if (was === n) return; on = n; play(); b.classList.add('on'); }; document.getElementById(row).append(b); };
+for (const n of ['iron', 'signal', 'march']) add('menu', n, () => { a.src = '/music/' + n + '.mp3'; a.play(); });
+for (const n of ['patrol', 'advance', 'siege']) add('game', n, () => { a.src = '/music/' + n + '.mp3'; a.play(); });
+for (const n of ['mars', 'venus', 'ice']) add('amb', n, () => Music.set({ ambience: n }));
 </script></body></html>
