@@ -18,18 +18,27 @@ export const WORLDS = [
 ];
 
 // goal: { posts: stations other than the landing site held at once, kind: one of them must be this kind, secs: for this long in total }
-// strip: 'one' = a single pack on the nearest station and nothing else; 'nonest' = garrisons only, no nest
+// steps: a guided mission: goals done in order, each with the words shown (`say`) and which hints to give (`tip`: take / build / hold).
+// strip: 'one' = a single pack on the nearest station and nothing else; 'two' = that plus a pack and spitters on the next station; 'nonest' = garrisons only, no nest
 // army: what you land with (default: 2 line, 2 siege, 2 flankers).   allow: what may be built (default: everything).
 export const MISSIONS = [
-  { id: 'm0', world: 0, name: 'Touchdown', map: { seed: 4107, size: 'small', planet: 'mars' }, strip: 'one', army: ['line', 'line'], allow: [],
-    goal: { posts: 1, secs: 0 }, timeCap: 600,
-    aim: 'Take the extractor north of your landing site.',
-    brief: 'First boots on the ground. Tap a battalion, then tap the ground to send it. A pack of grazers is sitting on the nearest extractor: clear them off, then stand on the station until it is yours.',
-    won: 'The extractor is pumping for us. The supply line is open.' },
-  { id: 'm1', world: 0, name: 'First water', map: { seed: 5221, size: 'small', planet: 'mars' }, strip: 'nonest', army: ['line', 'line', 'flanker'], allow: ['flanker', 'line'],
-    goal: { posts: 3, secs: 20 }, timeCap: 900,
-    aim: 'Hold three stations at the same time.',
-    brief: 'Stations pay supplies, and supplies build battalions at your landing site. The ferals are camped on every station out here. There is no nest in this sector: take three stations and hold them together.',
+  { id: 'm0', world: 0, name: 'Touchdown', map: { seed: 4107, size: 'small', planet: 'mars' }, strip: 'two', army: ['line', 'line'], allow: [], timeCap: 900,
+    steps: [
+      { posts: 1, tip: 'take', say: 'Take the nearest extractor.' },
+      { posts: 1, units: 3, allow: ['flanker', 'line'], tip: 'build', say: 'Build a third battalion at your landing site.' },
+      { posts: 2, tip: 'take', say: 'Take a second station with everything you have.' },
+    ],
+    aim: 'Take an extractor, build a battalion, then take a second station.',
+    brief: 'First boots on the ground. You will be walked through it: move, take a station, build, and take another. A pack of grazers sits on the nearest extractor, and something heavier on the one beyond.',
+    won: 'Two stations pumping for us. The supply line is open.' },
+  { id: 'm1', world: 0, name: 'First water', map: { seed: 5221, size: 'small', planet: 'mars' }, strip: 'nonest', army: ['line', 'line', 'flanker'], allow: ['flanker', 'line'], timeCap: 1200,
+    steps: [
+      { posts: 2, tip: 'take', say: 'Take two stations.' },
+      { posts: 2, units: 5, tip: 'build', say: 'Build your force up to five battalions.' },
+      { posts: 3, secs: 20, tip: 'hold', say: 'Hold three stations at the same time.' },
+    ],
+    aim: 'Take two stations, build up to five battalions, then hold three stations together.',
+    brief: 'Stations pay supplies, and supplies build battalions at your landing site. The ferals are camped on every station out here. There is no nest in this sector: take ground, grow the force, then hold three stations together.',
     won: 'Three stations in our hands. The landing ground is secure.' },
   { id: 'm2', world: 0, name: 'The gate', map: { seed: 6093, size: 'small', planet: 'mars' }, cap: 70, allow: ['flanker', 'line', 'siege'],
     aim: 'Destroy the nest.',
@@ -122,7 +131,11 @@ export function missionGame(m) {
     const near = map.posts.filter(p => p.kind !== 'base').sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0];
     map.creatures = [{ type: 'grazer', x: near.x, y: near.y }];
   }
+  if (m.strip === 'two') {      // the training ground: a pack on the nearest station, a pack with spitters behind it on the next
+    const near = map.posts.filter(p => p.kind !== 'base').sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y));
+    map.creatures = [{ type: 'grazer', x: near[0].x, y: near[0].y }, { type: 'grazer', x: near[1].x - 6, y: near[1].y }, { type: 'tender', x: near[1].x + 6, y: near[1].y - 6 }];
+  }
   if (m.cap) map.spawnCap = m.cap;
   if (m.timeCap) map.timeCap = m.timeCap;
-  return { map, skirmish: false, passive: !!m.passive, options: { explore: true, mission: { goal: m.goal || null, allow: m.allow || null } } };
+  return { map, skirmish: false, passive: !!m.passive, options: { explore: true, mission: { goal: m.goal || null, goals: m.steps || null, allow: m.allow || null } } };
 }

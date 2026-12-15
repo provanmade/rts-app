@@ -518,8 +518,14 @@ export function createGame({ seed = 1, map = DEFAULT_MAP, siegeCarry = true, exp
   state.tint = M.tint || null;
   // A campaign mission can add a second way to win (`goal`: hold so many stations, perhaps one of a given kind, for so long in total)
   // and limit what may be built (`allow`: a list of battalion kinds).
-  if (mission && mission.goal) state.goal = { posts: mission.goal.posts || 1, kind: mission.goal.kind || null, secs: mission.goal.secs || 0, ticks: 0 };
+  // `goals` is the same thing as a list of steps done in order (a guided mission): each step is a goal, may also ask for so many battalions (`units`)
+  // and may change what can be built from then on (`allow`). Finishing a step that is not the last gives a 'step' event; finishing the last wins.
+  if (mission && (mission.goal || mission.goals)) {
+    state.goals = (mission.goals || [mission.goal]).map(g => ({ posts: g.posts || 1, kind: g.kind || null, secs: g.secs || 0, units: g.units || 0, allow: g.allow || null }));
+    state.goalAt = 0; state.goal = { ...state.goals[0], ticks: 0 };
+  }
   if (mission && mission.allow) state.allow = mission.allow.slice();
+  if (state.goal && state.goal.allow) state.allow = state.goal.allow.slice();
   // A handicap per side (difficulty): multiplies what its stations pay and how fast its nest breeds. 1 or absent = none.
   if (edge) state.sides.forEach((sd, i) => { if (edge[i] > 0 && edge[i] !== 1) sd.edge = edge[i]; });
   // Unexplored ground: side 0 only knows the walls it has seen, and finds its way with those alone.
@@ -947,7 +953,7 @@ export function postGuns(p) {
 export function goalMet(state) {
   const g = state.goal; if (!g) return false;
   const held = state.posts.filter(p => p.owner === 0 && p.kind !== 'base');
-  return held.length >= g.posts && (!g.kind || held.some(p => p.kind === g.kind));
+  return held.length >= g.posts && (!g.kind || held.some(p => p.kind === g.kind)) && (!g.units || state.units.filter(u => u.alive && u.side === 0 && !TYPES[u.type].home).length >= g.units);      // battalions on the ground, not ones still being built
 }
 export function whyNotBuild(state, side, postId, type) {
   const p = state.posts[postId];
@@ -1771,7 +1777,13 @@ export function step(state, orders = []) {
   // A mission's goal: side 0 holds enough stations (the landing site does not count), one of them of the asked kind.
   if (state.goal && left[0]) {
     if (goalMet(state)) state.goal.ticks++;
-    if (state.goal.ticks >= Math.max(1, state.goal.secs * TICK_HZ)) { state.winner = 0; state.wonBy = 'goal'; }
+    if (state.goal.ticks >= Math.max(1, state.goal.secs * TICK_HZ)) {
+      if (state.goalAt < state.goals.length - 1) {
+        state.goalAt++; state.goal = { ...state.goals[state.goalAt], ticks: 0 };
+        if (state.goal.allow) state.allow = state.goal.allow.slice();
+        state.events.push({ type: 'step', at: state.goalAt });
+      } else { state.winner = 0; state.wonBy = 'goal'; }
+    }
   }
   if (state.winner !== null) { /* decided by the goal */ }
   else if (standing === 0) state.winner = -1;                       // draw

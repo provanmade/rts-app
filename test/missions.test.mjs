@@ -24,16 +24,25 @@ test('missions: the same mission is the same map every time', () => {
   assert.deepEqual(a.posts, b.posts);
 });
 
-test('missions: Touchdown has two line battalions, one pack, nothing to build, and is won by taking one station', () => {
+test('missions: Touchdown is three steps in order: take a station, build a third battalion, take a second station', () => {
   const { s } = start('m0');
   assert.deepEqual(s.units.filter(u => u.side === 0).map(u => u.type), ['line', 'line']);
-  assert.deepEqual(s.units.filter(u => u.side === 1).map(u => u.type), ['grazer']);
+  assert.deepEqual(s.units.filter(u => u.side === 1).map(u => u.type), ['grazer', 'grazer', 'tender']);
   assert.match(whyNotBuild(s, 0, 0, 'line'), /Not available/);
   for (const u of s.units) if (u.side === 1) { u.alive = false; u.hp = 0; for (const m of u.models) m.alive = false; }
   for (let t = 0; t < 40; t++) step(s, []);
-  assert.equal(s.winner, null);                       // killing the pack is not the goal
-  s.posts.find(p => p.kind !== 'base').owner = 0;
-  step(s, []);
+  assert.equal(s.winner, null); assert.equal(s.goalAt, 0);          // killing the packs is not the goal
+  const out = s.posts.filter(p => p.kind !== 'base');
+  out[0].owner = 0; step(s, []);
+  assert.equal(s.winner, null); assert.equal(s.goalAt, 1);          // step 1 done: not won, building is now allowed
+  assert.ok(s.events.some(e => e.type === 'step'));
+  assert.equal(whyNotBuild(s, 0, 0, 'flanker') === null || !/Not available/.test(whyNotBuild(s, 0, 0, 'flanker')), true);
+  out[1].owner = 0; for (let t = 0; t < 5; t++) step(s, []);
+  assert.equal(s.goalAt, 1);                                         // a second station does not skip the build step
+  s.sides[0].res = 500; step(s, [{ side: 0, kind: 'build', post: s.posts.find(p => p.kind === 'base').id, type: 'flanker' }]);
+  for (let t = 0; t < 14 * TICK_HZ && s.goalAt === 1; t++) step(s, []);
+  assert.equal(s.goalAt, 2);
+  for (let t = 0; t < 3 && s.winner === null; t++) step(s, []);
   assert.equal(s.winner, 0); assert.equal(s.wonBy, 'goal');
 });
 

@@ -15,7 +15,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'music test 2';
+const BUILD = 'guide test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -429,6 +429,7 @@ function showMissionResult() {
 }
 
 function showResult() {
+  guideAt = null; $('guide').classList.remove('on');
   if (battle.mission) return showMissionResult();
   if (battle.skirmish) return showSkirmishResult();
   const w = battle.winner;
@@ -462,12 +463,44 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 
+// A guided mission (one with `steps`): a card at the bottom of the map says which step this is, what to do, and a hint that follows what the player is doing.
+// The station to go for is ringed in gold on the map and pinged on the mini-map.
+let guideAt = null;
+function guide() {
+  const m = battle && battle.mission, g = battle && battle.goal, el = $('guide');
+  if (!m || !m.steps || !g || phase !== 'playing' || battle.winner !== null) { guideAt = null; el.classList.remove('on'); return; }
+  const st = m.steps[battle.goalAt], home = battle.posts.find(p => p.kind === 'base'), mine = battle.units.filter(u => u.alive && u.side === HUMAN && u.type !== 'hq');
+  let hint = ''; guideAt = null;
+  if (st.tip === 'take') {
+    const t = battle.posts.filter(p => p.kind !== 'base' && p.owner !== HUMAN).sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0];
+    if (t) {
+      guideAt = t;
+      const d = u => Math.hypot(u.x - t.x, u.y - t.y), on = mine.some(u => d(u) < POST_RADIUS + 4), close = mine.some(u => d(u) < 46);
+      const foes = battle.units.some(u => u.alive && u.side !== HUMAN && d(u) < 30 && u.models.some(q => q.alive));
+      hint = close && foes ? 'They fire on their own once they stop. Let them finish the pack.'
+        : on ? 'Stay on the station. It is yours when the ring closes.'
+        : !liveSel().length ? (mine.length > 2 ? 'Drag a box across your battalions to select them all, or tap them one by one.' : 'Tap one of your battalions (blue) to select it. Tap the other too: both stay selected.')
+        : 'Now tap the station ringed in gold to send them there. The gold arrow points to it.';
+    }
+  } else if (st.tip === 'build') {
+    const can = (battle.allow || []).some(k => !whyNotBuild(battle, HUMAN, home.id, k));
+    hint = home.build ? 'Building. Every station you hold pays supplies each second: more stations, more battalions.'
+      : !can ? 'Supplies are coming in. Wait until you can afford one.'
+      : panelPost === home.id ? 'Pick a battalion to build. The small print is its cost.'
+      : 'Tap Landing site in the bottom row.';
+    hint += ` ${Math.min(mine.length, g.units)} of ${g.units} battalions.`;
+  } else if (st.tip === 'hold') hint = 'The clock runs only while you hold them all. Ferals may try to take one back.';
+  const html = `<b>Step ${battle.goalAt + 1} of ${m.steps.length}</b>${st.say}<i>${hint}</i>`;
+  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  el.classList.add('on');
+  if (guideAt && battle.tick % 60 === 0) ping('guide', guideAt.x, guideAt.y, '#ffd45a');
+}
 // A mission's goal, as one line under the supplies: how many stations of how many, and the time banked.
 function goalLine() {
   const g = battle.goal; if (!g) return '';
   const held = battle.posts.filter(p => p.owner === HUMAN && p.kind !== 'base'), kindOk = !g.kind || held.some(p => p.kind === g.kind);
   const what = g.kind && g.posts === 1 ? `${POST_KINDS[g.kind].name} ${kindOk ? 'held' : 'not held'}` : `${Math.min(held.length, g.posts)}/${g.posts} stations`;
-  return `<br><em class="${goalMet(battle) ? 'ok' : ''}">Goal: ${what}${g.secs > 1 ? ` · ${mmss(g.ticks / TICK_HZ)} of ${mmss(g.secs)}` : ''}</em>`;
+  return `<br><em class="${goalMet(battle) ? 'ok' : ''}">${battle.goals.length > 1 ? `Step ${battle.goalAt + 1}/${battle.goals.length}` : 'Goal'}: ${what}${g.units ? ` · ${Math.min(battle.units.filter(u => u.alive && u.side === HUMAN && u.type !== 'hq').length, g.units)}/${g.units} battalions` : ''}${g.secs > 1 ? ` · ${mmss(g.ticks / TICK_HZ)} of ${mmss(g.secs)}` : ''}</em>`;
 }
 function updateTop() {
   const total = n => battle.units.filter(u => u.side === n).length || 1;
@@ -478,6 +511,7 @@ function updateTop() {
   $('clock').textContent = clock(leftTicks) + ' left';
   $('clock').style.color = leftTicks < 120 * TICK_HZ ? '#ff9a7a' : '';
   const me = battle.sides[HUMAN];
+  guide();
   $('res').innerHTML = `<b>${Math.floor(me.res)}</b> supplies <span>+${me.income.toFixed(1)}/s</span> · ${battalions(battle, HUMAN)}/${battalionLimit(battle, HUMAN)} battalions` + goalLine();
 }
 
@@ -684,7 +718,7 @@ $('quit').onclick = () => {
   if (now - quitAsked > 4000) { quitAsked = now; $('quit').textContent = 'Tap again to quit this game'; return; }
   quitAsked = -1e9; $('quit').textContent = 'Quit game';
   if (updateReady) { location.reload(); return; }
-  phase = 'intro'; paused = false; sel = []; panelPost = null; drag = press = null;
+  phase = 'intro'; paused = false; sel = []; panelPost = null; drag = press = null; guideAt = null; $('guide').classList.remove('on');
   $('pause').textContent = 'Pause'; $('pausedTag').style.display = 'none'; $('danger').style.display = 'none';
   setBottom('');
   showIntro();
@@ -947,6 +981,8 @@ function tick() {
       updateBottom();
     } else if (ev.type === 'cancelled' && ev.side === HUMAN) {
       toast(`Cancelled: ${ev.back} supplies back`);
+    } else if (ev.type === 'step') {
+      toast('Done. Next step.'); Sound.play('capture');
     } else if (ev.type === 'built' && ev.side === HUMAN) {
       const u = battle.units[ev.unit];
       toast(`New ${TYPES[ev.unitType].name.toLowerCase()} ready at the ${postName(battle.posts[ev.post]).toLowerCase()}`);
@@ -1483,6 +1519,10 @@ function draw(now) {
 // Drawn in screen pixels on top of the map: edge arrows and the mini-map.
 function drawOverlay(now) {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  if (guideAt && phase === 'playing') {      // the guided mission's target: a gold ring that breathes
+    const q = screenOf(guideAt), r = (POST_RADIUS + 3) * view.sc * (1 + 0.06 * Math.sin(now / 260));
+    ctx.strokeStyle = '#ffd45a'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]); ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
   const mr = miniRect();
   // Your stations' name tags: on top of every unit, and a button (tap one to open the station).
   postTags = [];

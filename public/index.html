@@ -46,6 +46,11 @@
            background: rgba(10,13,18,.88); border: 1px solid #3b4a63; border-radius: 14px; padding: 6px 14px;
            font-size: 14px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s; }
   #toast.on { opacity: 1; }
+  #guide { display: none; position: absolute; left: 6px; right: 6px; bottom: 8px; padding: 7px 10px 8px; pointer-events: none;
+    background: rgba(10,13,18,.9); border: 1px solid #b98a2e; border-left: 4px solid #ffd45a; border-radius: 6px; font-size: 14px; line-height: 1.3; }
+  #guide.on { display: block; } #guide b { display: block; color: #ffd45a; font: 600 13px var(--label, sans-serif); letter-spacing: .06em; text-transform: uppercase; }
+  #guide i { display: block; font-style: normal; color: #cfd6e2; margin-top: 2px; }
+  #guide.on ~ #danger { bottom: 96px; }
   #danger { display: none; position: absolute; left: 6px; right: 6px; bottom: 46px; padding: 8px 10px; text-align: center; font-weight: 700; font-size: 14px;
     color: #fff; background: rgba(170,30,20,.92); border: 1px solid #ff8a7a; border-radius: 9px; pointer-events: none; }
   .card button.opt span { font-weight: 400; opacity: .75; font-size: 12px; }
@@ -218,6 +223,7 @@
     <canvas id="c"></canvas>
     <div id="res"></div>
     <div id="toast"></div>
+    <div id="guide"></div>
     <div id="danger"></div>
     <div id="pausedTag">Paused. Look around freely; orders wait until you resume.<br><button id="pset">Settings</button> <button id="phow">How to play</button> <button id="quit">Quit game</button></div>
     <button id="update">New version ready. Tap to update.</button>
