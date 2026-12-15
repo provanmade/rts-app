@@ -115,7 +115,8 @@
   .card a.opt { display: block; box-sizing: border-box; width: 100%; text-align: center; text-decoration: none; background: #1d2533; border: 1px solid #2f3b50; border-radius: 10px; color: #c3ccd9; font-size: 14px; margin-top: 8px; padding: 9px 8px; }
   .small { font-size: 12px; color: #7f8b9c; margin-top: 10px; text-align: center; }
   /* ---- menus: home, campaign, skirmish, settings, how to play ---- */
-  #menu { position: fixed; inset: 0; z-index: 20; background: #0d1016; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  /* absolute, not fixed: iOS 26 blurs the strip under the status bar when a second fixed element (other than #ground) touches the top edge */
+  #menu { position: absolute; inset: 0; z-index: 20; background: #0d1016; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   #menu.off { display: none; }
   .minner { max-width: 560px; min-height: 100%; margin: 0 auto; padding: 0 14px calc(max(20px, env(safe-area-inset-bottom)) + 10px); display: flex; flex-direction: column; }
   /* Painted stand-ins, used wherever a picture file is missing: a low sun on a rust horizon, cold blue for ice. */
