@@ -57,32 +57,46 @@ function createApp({ dataDir = paths.DATA_DIR, dbPath = path.join(dataDir, 'rts.
 
     // Visitors from the public link need an invite code; nothing else is served to them.
     const out = outside(req);
+    let guest = null;
     if (out) {
       const pass = invites.check(req, url);
-      if (!pass.ok || url.pathname.startsWith('/api/invites') || url.pathname === '/invites.html') {
+      if (!pass.ok || url.pathname.startsWith('/api/invites') || url.pathname === '/invites.html' || url.pathname === '/invite-preview') {
         const page = pass.ok ? null : gatePage(pass);
         const wantsPage = req.method === 'GET' && (url.pathname === '/' || url.pathname.endsWith('.html'));
         if (page && wantsPage) { res.writeHead(pass.blocked ? 429 : 401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(page); }
         return json(res, pass.ok ? 403 : 401, { error: pass.ok ? 'forbidden' : 'invite needed' });
       }
       if (pass.fresh) res.setHeader('set-cookie', invites.cookie(pass.code));
+      guest = { code: pass.code, name: pass.name };
+    }
+    const readBody = done => { let body = ''; req.on('data', c => { body += c; if (body.length > 6000) req.destroy(); });
+      req.on('end', () => { let b; try { b = JSON.parse(body); } catch { return json(res, 400, { error: 'bad request' }); } done(b); }); };
+    const everything = () => ({ invites: invites.list(), feedback: invites.feedback() });
+
+    // Feedback from the game: stored against the guest's invite (or as Ben's own).
+    if (url.pathname === '/api/feedback') {
+      if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+      return readBody(b => { const why = invites.addFeedback(guest, b); if (why) return json(res, 400, { error: why }); log(`feedback from ${guest ? guest.name : 'own device'}`); json(res, 200, { ok: true }); });
+    }
+    // The landing page as a guest sees it, for Ben to look at (?state=blank|wrong; default a good link).
+    if (url.pathname === '/invite-preview') {
+      const st = url.searchParams.get('state');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(gatePage({ preview: true, wrong: st === 'wrong', welcome: st ? null : { name: url.searchParams.get('name') || 'Tom', code: 'ABCD-2345' } }));
     }
 
     // Managing invites: only from Ben's own devices, never from the public link.
     if (url.pathname === '/api/invites') {
-      if (req.method === 'GET') return json(res, 200, { invites: invites.list() });
+      if (req.method === 'GET') return json(res, 200, everything());
       if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
-      let body = '';
-      req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
-      req.on('end', () => {
-        let b; try { b = JSON.parse(body); } catch { return json(res, 400, { error: 'bad request' }); }
+      return readBody(b => {
         if (b.add) { const made = invites.add(b.add); if (!made) return json(res, 400, { error: 'name needed' }); log(`invite made for ${made.name}`); }
         else if (b.remove) { if (!invites.remove(b.remove)) return json(res, 404, { error: 'switch it off first' }); log('invite deleted'); }
+        else if (b.forget) { if (!invites.removeFeedback(b.forget)) return json(res, 404, { error: 'no such note' }); }
         else if (b.code) { if (!invites.setRevoked(b.code, !!b.revoked)) return json(res, 404, { error: 'no such code' }); log(`invite ${b.revoked ? 'switched off' : 'switched on'}`); }
         else return json(res, 400, { error: 'bad request' });
-        json(res, 200, { invites: invites.list() });
+        json(res, 200, everything());
       });
-      return;
     }
     if (url.pathname === '/health') {
       try {

@@ -49,13 +49,27 @@ test('visitors from the public link need an invite code; own devices do not', as
     const { invites } = await post({ add: 'Tom' });
     const code = invites[0].code;
     assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    const inn = await fetch(`${base}/?invite=${code.toLowerCase()}`, { headers: pub });
+    const land = await fetch(`${base}/?invite=${code.toLowerCase()}`, { headers: pub });     // the link: landing page first
+    assert.equal(land.status, 401);
+    const html = await land.text();
+    assert.match(html, /Welcome, Tom/); assert.match(html, /Add to Home Screen/); assert.match(html, /Provan Made Inc/);
+    const inn = await fetch(`${base}/?invite=${code.toLowerCase()}&go=1`, { headers: pub });
     assert.equal(inn.status, 200);
     const cookie = inn.headers.get('set-cookie').split(';')[0];
     assert.equal((await fetch(`${base}/game/sim.mjs`, { headers: { ...pub, cookie } })).status, 200);
     // a guest can never reach the invite list, even with a good code
     assert.equal((await fetch(`${base}/api/invites`, { headers: { ...pub, cookie } })).status, 403);
     assert.equal((await fetch(`${base}/invites.html`, { headers: { ...pub, cookie } })).status, 403);
+    // feedback is filed under the guest's invite; own devices are filed as Ben's
+    const say = (headers, body) => fetch(`${base}/api/feedback`, { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal((await say({ ...pub, cookie }, { kind: 'bug', text: 'The lab ring froze', build: 'x' })).status, 200);
+    assert.equal((await say({ ...pub, cookie }, { kind: 'bug', text: '  ' })).status, 400);
+    assert.equal((await say(pub, { kind: 'bug', text: 'no code' })).status, 401);
+    assert.equal((await say({}, { kind: 'nonsense', text: 'mine' })).status, 200);
+    const fb = (await (await fetch(`${base}/api/invites`)).json()).feedback;
+    assert.deepEqual(fb.map(f => [f.name, f.kind, f.code]), [['Ben (own device)', 'other', null], ['Tom', 'bug', code]]);
+    assert.equal((await fetch(`${base}/invite-preview`, { headers: { ...pub, cookie } })).status, 403);
+    assert.match(await (await fetch(`${base}/invite-preview`)).text(), /Welcome, Tom/);
     assert.equal((await fetch(`${base}/?invite=WRONGONE`, { headers: pub })).status, 401);
     await post({ code, revoked: true });
     assert.equal((await fetch(`${base}/`, { headers: { ...pub, cookie } })).status, 401);

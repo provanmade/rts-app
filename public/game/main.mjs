@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'worlds test 2';
+const BUILD = 'alpha test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -258,6 +258,20 @@ for (const n of ['home', 'campaign', 'skirmish', 'mars', 'ice', 'venus', ...MISS
 const head = title => `<div class="mhead"><button data-go="back">&lsaquo; Back</button><h1>${title}</h1></div>`;
 const sizeRow = () => `<h2>Map size</h2>` + seg('size', mapSize, Object.keys(SIZES).map(k => [k, SIZES[k].name, mode === 'skirmish' ? '' : `${k === 'small' ? 6 : k === 'medium' ? 7 : 8} stations`]));
 const planetRow = () => `<h2>World</h2>` + seg('planet', mapPlanet, Object.keys(PLANETS).map(k => [k, PLANETS[k].name, k === 'mars' ? 'plateaus and ramps' : k === 'venus' ? 'broken, cracked ground' : 'pillars and cracks']), 'pics');
+const FB_KINDS = [['bug', 'Something broke (a bug)'], ['confusing', 'Confusing or hard to use'], ['balance', 'Too easy or too hard'], ['idea', 'An idea or a wish'], ['other', 'Something else']];
+let fbSent = false;
+async function sendFeedback() {
+  const text = $('fbtext').value.trim(), msg = $('fbmsg');
+  if (!text) { msg.textContent = 'Write a few words first.'; return; }
+  msg.textContent = 'Sending...';
+  try {
+    const r = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      kind: $('fbkind').value, text, build: BUILD,
+      device: `${/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'} ${innerWidth}x${innerHeight}${matchMedia('(display-mode: standalone)').matches || navigator.standalone ? ' app' : ''}` }) });
+    if (!r.ok) throw new Error((await r.json()).error || 'failed');
+    fbSent = true; if (screen === 'feedback') redrawMenu();
+  } catch (e) { if ($('fbmsg')) $('fbmsg').textContent = /first|tomorrow/.test(e.message) ? e.message : 'Could not send. Check your connection and try again.'; }
+}
 const SCREENS = {
   home: () => `
     <div class="hero pic-home"><video class="back" src="/film/home.mp4" autoplay muted playsinline></video><div class="brand"><h1>RECLAIM</h1><p>The terraformers went rogue and took the solar system. Reclaim it for humanity.</p></div></div>
@@ -266,7 +280,18 @@ const SCREENS = {
       <button class="tile pic-skirmish" data-go="skirmish"><b>Skirmish</b><span>One to three rivals, mechs or ferals, on ground nobody has seen.</span></button>
     </div>
     <div class="row"><button data-go="how">How to play</button><button data-go="settings">Settings</button></div>
+    <button class="alpha" data-go="feedback"><b>This is an alpha test</b><span>I'd love your feedback. Tap here to send some.</span></button>
     <div class="small" data-go="test">${BUILD}</div>`,
+  feedback: () => head('Feedback') + (fbSent ? `
+    <p class="fbthanks">Sent. Thank you, that really helps.</p>
+    <div class="row"><button data-go="feedback">Send another</button><button data-go="back">Done</button></div>` : `
+    <p class="note">This is an early build and every note gets read. A sentence is plenty.</p>
+    <h2>What is it about?</h2>
+    <select id="fbkind">${FB_KINDS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+    <h2>Your note</h2>
+    <textarea id="fbtext" rows="6" maxlength="2000" placeholder="What happened, or what you would change"></textarea>
+    <p class="note" id="fbmsg"></p>
+    <button class="start" data-go="sendfb">Send</button>`),
   campaign: () => head('Campaign') + WORLDS.map((w, wi) => `
     <div class="world" style="${picStyle(w.key, WORLD_BACK[wi])}"><b>${w.name}</b><span>${w.tag}</span></div>`
     + MISSIONS.map((m, i) => (m.world !== wi ? '' : `<button class="mrow ${progress.won[m.id] !== undefined ? 'won' : open(i) ? 'next' : 'shut'}" ${open(i) ? `data-mission="${i}"` : 'disabled'}><i>${i}</i><b>${m.name}</b><small>${progress.won[m.id] !== undefined ? 'won · ' + mmss(progress.won[m.id]) : open(i) ? 'ready' : 'locked'}</small></button>`)).join('')).join('') + `
@@ -377,6 +402,8 @@ $('menu').addEventListener('click', e => {
   switch (b.dataset.go) {
     case 'back': return menuFrom === 'pause' && (screen === 'settings' || screen === 'how') ? closeMenu() : showMenu(screen === 'brief' || screen === 'open' ? 'campaign' : 'home');
     case 'test': testOpts = !testOpts; return screen === 'settings' ? redrawMenu() : showMenu('settings');
+    case 'sendfb': return sendFeedback();
+    case 'feedback': fbSent = false; return showMenu('feedback');
     case 'start': closeMenu(); return newBattle();
     default: return showMenu(b.dataset.go);
   }

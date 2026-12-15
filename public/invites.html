@@ -20,30 +20,62 @@
   .row button { flex: 1; font-size: 15px; padding: 10px; }
   .row .quiet { background: #2a3547; color: #e8ecf1; }
   #msg { color: #f0a35c; min-height: 22px; }
+  h2 { font-family: "DIN Condensed", "Avenir Next Condensed", sans-serif; letter-spacing: 2px; font-size: 24px; margin: 26px 0 8px; }
+  a { color: #e2b54a; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chips button { font-size: 14px; padding: 7px 10px; background: #2a3547; color: #e8ecf1; font-weight: 400; }
+  .chips button.on { background: #e2b54a; color: #11151c; font-weight: 600; }
+  .kind { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #e2b54a; }
+  .text { white-space: pre-wrap; margin: 6px 0; }
+  .card .x { background: none; color: #7f8b9c; font-size: 14px; padding: 0; font-weight: 400; }
+
 </style></head><body>
 <h1>INVITES</h1>
 <p>One code per person. Send them their link; it lets them in and remembers them. Switch a code off to shut that person out. This page only opens on your own devices.</p>
 <form id="f"><input id="n" placeholder="Name, e.g. Tom" maxlength="40" autocomplete="off" required><button>Make invite</button></form>
 <div id="msg"></div>
 <div id="list"></div>
+<p><a href="/invite-preview">See the page a guest lands on</a> · <a href="/invite-preview?state=blank">without a code</a></p>
+<h2>FEEDBACK</h2>
+<div class="chips" id="chips"></div>
+<div id="notes"></div>
 <script>
 const PUBLIC_PORT = 8443;     // the port the public link (Tailscale Funnel) is on
 const link = code => `https://${location.hostname}:${PUBLIC_PORT}/?invite=${code}`;
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = t => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null;
 const msg = t => { document.getElementById('msg').textContent = t || ''; };
+const KINDS = { bug: 'Bug', confusing: 'Confusing', balance: 'Too easy / hard', idea: 'Idea', other: 'Other' };
+let notes = [], filter = { kind: '', who: '' };
+function drawNotes() {
+  const people = [...new Set(notes.map(n => n.name))];
+  const chip = (key, val, label, n) => `<button data-f="${key}" data-v="${esc(val)}" class="${filter[key] === val ? 'on' : ''}">${esc(label)} ${n}</button>`;
+  document.getElementById('chips').innerHTML = !notes.length ? '' : chip('kind', '', 'All', notes.length)
+    + Object.keys(KINDS).filter(k => notes.some(n => n.kind === k)).map(k => chip('kind', k, KINDS[k], notes.filter(n => n.kind === k).length)).join('')
+    + (people.length > 1 ? people.map(p => chip('who', p, p, notes.filter(n => n.name === p).length)).join('') : '');
+  const shown = notes.filter(n => (!filter.kind || n.kind === filter.kind) && (!filter.who || n.name === filter.who));
+  document.getElementById('notes').innerHTML = shown.length ? shown.map(n => `
+    <div class="card"><div class="top"><span><span class="name">${esc(n.name)}</span> <span class="kind">${KINDS[n.kind] || n.kind}</span></span><button class="x" data-forget="${n.id}">delete</button></div>
+      <div class="text">${esc(n.text)}</div>
+      <div class="seen" style="margin:0">${when(n.created_at)} · ${esc(n.build || '')} · ${esc(n.device || '')}</div></div>`).join('') : `<p>${notes.length ? 'Nothing under that filter.' : 'No feedback yet. It appears here when someone sends a note from the game.'}</p>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-f],[data-forget]'); if (!b) return;
+  if (b.dataset.forget) { if (confirm('Delete this note?')) call({ forget: Number(b.dataset.forget) }).catch(x => msg(x.message)); return; }
+  filter[b.dataset.f] = filter[b.dataset.f] === b.dataset.v ? '' : b.dataset.v; drawNotes();
+});
 function draw(list) {
   document.getElementById('list').innerHTML = list.length ? list.slice().reverse().map(i => `
     <div class="card${i.revoked ? ' off' : ''}">
       <div class="top"><span class="name">${esc(i.name)}</span><span class="code">${i.code}</span></div>
-      <div class="seen">${i.revoked ? 'Switched off. ' : ''}${i.last_seen ? `Last opened ${when(i.last_seen)} · ${i.visits} visit${i.visits === 1 ? '' : 's'}` : 'Not used yet'}</div>
+      <div class="seen">${i.revoked ? 'Switched off. ' : ''}${i.last_seen ? `Last opened ${when(i.last_seen)} · ${i.visits} visit${i.visits === 1 ? '' : 's'}` : 'Not used yet'}${notes.some(n => n.code === i.code) ? ` · ${notes.filter(n => n.code === i.code).length} feedback` : ''}</div>
       <div class="row">${i.revoked ? '' : `<button data-share="${i.code}" data-name="${esc(i.name)}">Send link</button>`}
         <button class="quiet" data-code="${i.code}" data-revoked="${i.revoked ? 0 : 1}">${i.revoked ? 'Switch back on' : 'Switch off'}</button>${i.revoked ? `<button class="quiet" data-remove="${i.code}">Delete</button>` : ''}</div>
     </div>`).join('') : '<p>No invites yet.</p>';
 }
 async function call(body) {
   const r = await fetch('/api/invites', body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed'); draw(j.invites);
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'failed'); notes = j.feedback || []; draw(j.invites); drawNotes();
 }
 document.getElementById('f').onsubmit = e => { e.preventDefault(); const n = document.getElementById('n'); call({ add: n.value }).then(() => { n.value = ''; msg(''); }, x => msg(x.message)); };
 document.getElementById('list').onclick = async e => {
