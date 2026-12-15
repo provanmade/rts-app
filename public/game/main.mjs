@@ -14,7 +14,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'campaign test 4';
+const BUILD = 'campaign test 5';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -237,7 +237,13 @@ function playFilm(root) {
     stopFilm();
     v.muted = !soundOn; v.volume = 0.3; v.currentTime = 0;
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
-    if (soundOn) { voice = new Audio(`/film/${box.dataset.film}.m4a`); voice.play().catch(() => {}); }
+    v.playbackRate = 1;
+    if (soundOn) {      // the voice runs longer than the film, so the film is slowed (never below 0.55) to end with it
+      const a = voice = new Audio(`/film/${box.dataset.film}.m4a`);
+      const fit = () => { if (voice === a && a.duration > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(0.55, v.duration / a.duration)); } };
+      a.onloadedmetadata = fit; v.onloadedmetadata = fit; fit();
+      a.play().catch(() => {});
+    }
   };
   box.onclick = go; go();
 }
