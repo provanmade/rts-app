@@ -14,7 +14,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'campaign test 5';
+const BUILD = 'music test 1';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -317,6 +317,17 @@ const SCREENS = {
     <p>Shields come back by themselves after ${5} quiet seconds. What is underneath does not: lost mechs and armour return only with a refit, and a landing site's hull is never repaired.</p>
   </div>`,
 };
+// Menu music: one track looping on the menu screens while Sound is on. Not on briefings (they have films and the Commander) and not in a game. Tracks are in public/music (made by scripts/music.mjs).
+const MUSIC = 'iron';
+let music = null;
+function tune() {
+  const want = soundOn && !document.hidden && !$('menu').classList.contains('off') && screen !== 'brief';
+  if (!want) { if (music) music.pause(); return; }
+  if (!music) { music = new Audio(`/music/${MUSIC}.mp3`); music.loop = true; music.volume = 0.5; }      // iPhones ignore volume here
+  if (music.paused) music.play().catch(() => {});      // refused until the first touch; the listener below tries again then
+}
+document.addEventListener('pointerdown', () => setTimeout(tune, 0), true);
+document.addEventListener('visibilitychange', tune);
 function showMenu(s) {
   screen = s;
   mode = s === 'open' ? 'campaign' : s === 'skirmish' ? 'skirmish' : s === 'brief' ? 'mission' : mode;
@@ -324,10 +335,10 @@ function showMenu(s) {
   m.innerHTML = `<div class="minner s-${s}">${SCREENS[s]()}</div>`;
   m.classList.remove('off'); m.scrollTop = 0;
   $('overlay').classList.add('off');
-  playFilm(m);
+  playFilm(m); tune();
 }
 const redrawMenu = () => { const m = $('menu'), y = m.scrollTop; m.innerHTML = `<div class="minner s-${screen}">${SCREENS[screen]()}</div>`; m.scrollTop = y; };
-const closeMenu = () => { stopFilm(); $('menu').innerHTML = ''; $('menu').classList.add('off'); };
+const closeMenu = () => { stopFilm(); $('menu').innerHTML = ''; $('menu').classList.add('off'); tune(); };
 const showIntro = () => { menuFrom = 'home'; showMenu('home'); };
 $('menu').addEventListener('click', e => {
   const b = e.target.closest('[data-go],[data-set],[data-rival],[data-mission]');
@@ -345,7 +356,7 @@ $('menu').addEventListener('click', e => {
     case 'level': level = v; save('rts.level', v); return redrawMenu();
     case 'scroll': scrollMode = v; save('rts.scroll', v); if (battle) updateBottom(); return redrawMenu();
     case 'siege': siegeCarry = v === 'carry'; save('rts.siege', v); return redrawMenu();
-    case 'sound': soundOn = v === 'on'; save('rts.sound', v); if (window.__sound) window.__sound.setEnabled(soundOn); return redrawMenu();
+    case 'sound': soundOn = v === 'on'; save('rts.sound', v); if (window.__sound) window.__sound.setEnabled(soundOn); tune(); return redrawMenu();
     case 'fog': fog = v !== 'off'; dark = v === 'dark'; save('rts.fog', v); if (battle) look4(); return redrawMenu();
     case 'look': look = v; save('rts.look', v); return redrawMenu();
     case 'unlock': unlockAll = v === 'on'; return redrawMenu();
