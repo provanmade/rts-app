@@ -14,7 +14,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'campaign test 3';
+const BUILD = 'campaign test 4';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.

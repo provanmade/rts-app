@@ -102,7 +102,7 @@ export const FILMS = [
   { id: 'mirror', before: 'm11', from: 'm11', say: [['c', 'Third battalion went quiet out here a year ago. We found them. Our machines, our markings. They raised their guns before we did.']] },
   { id: 'core', before: 'm13', from: 'm13', say: [['c', 'Under the great nest, something is still working. It spoke to us. Once.'], ['o', 'Nearly complete. You may watch.'], ['c', 'Command says destroy it. I could also hold the line, and see.']] },
   { id: 'end_core', after: 'm13', when: 'core', from: 'fendcore', say: [['c', 'The light went out a little at a time. Three worlds, quiet. We have them back. I keep saying it. We have them back.']] },
-  { id: 'end_hold', after: 'm13', when: 'hold', from: 'm13', say: [['c', 'We held, and it finished. Whatever it made is not for us, and not against us. For the first time in eighty years, we are the ones who do not know what comes next.']] },
+  { id: 'end_hold', after: 'm13', when: 'hold', from: 'fendhold', say: [['c', 'We held, and it finished. Whatever it made is not for us, and not against us. For the first time in eighty years, we are the ones who do not know what comes next.']] },
 ];
 
 const SLOTS = [[-16, -24], [16, -24], [-12, -10], [12, -10], [-38, -16], [38, -16], [0, -40], [-30, -36], [30, -36]];

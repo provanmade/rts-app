@@ -1,5 +1,5 @@
 // Makes the short films with Google's Gemini Omni (image to video): each film starts from one of our stills, so it keeps the ink style.
-// Run: node scripts/films.mjs [name ...]      SECS=8 RES=720p to override.     node scripts/films.mjs voice [name ...] records the spoken lines (public/film/NAME.m4a).   Key: config.json apiKeys.google (never printed).
+// Run: node scripts/films.mjs [name ...]      SECS=8 RES=720p to override.     node scripts/films.mjs voice [name ...] records the spoken lines (public/film/NAME.m4a), each take checked by machine listening.   Key: config.json apiKeys.google (never printed).
 // Cost (Google's price list, Dec 2026): about $0.07 a second at 720p. Films are saved to public/film/NAME.mp4.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -22,30 +22,60 @@ const SHOT = {
 };
 export const FILMS = Object.fromEntries(Object.entries(SHOT).map(([id, f]) => [id, { from: (SAY.find(q => q.id === id) || f).from, aspect: f.aspect || '16:9', secs: f.secs, prompt: `${f.prompt} ${KEEP}` }]));
 // The spoken lines: Google's voice maker, one voice for the Commander and one for the overseers, joined with short gaps, then packed small by macOS.
-const VOICES = { c: 'Charon', o: 'Kore' };      // the voice maker reads any acting direction aloud, so it gets the words only
-async function speak(who, text) {
-  const voiceName = VOICES[who];
+const VOICES = { c: 'Algenib', o: 'Kore' };      // Ben's pick 2026-12-14: Algenib, grim; urgent where the scene is
+// The voice maker speaks its direction aloud but does act on it. So the Commander is recorded as  Direction: "words",  Gemini says when the real words start, and the cut goes in the quietest quarter second just before. The overseers get the words only (flat on purpose).
+const WAYS = { urgent: 'Say this fast and urgent, voice tight and strained, a field commander reporting under fire', grim: 'Say this low, hard and grim, with gravel in the voice, like bad news over a radio' };
+const URGENT = ['mars_open', 'venus_open', 'mirror'];      // every other film is grim
+const wavOf = (rate, pcm) => { const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + pcm.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(pcm.length, 40); return Buffer.concat([head, pcm]); };
+async function ask(a, question) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: 'audio/wav', data: wavOf(a.rate, a.pcm).toString('base64') } }, { text: question }] }] }) });
+  const j = await r.json(); if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 400));
+  return j.candidates[0].content.parts.map(p => p.text || '').join('').trim();
+}
+const words = t => t.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean).join(' ');
+async function record(voiceName, text) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent', { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } }) });
   const j = await r.json();
-  if (r.status === 429) { await new Promise(q => setTimeout(q, 30000)); return speak(who, text); }      // ten voice requests a minute
+  if (r.status === 429 && /spending cap/.test(JSON.stringify(j))) throw new Error('Google refused: monthly spending cap');
+  if (r.status === 429) { await new Promise(q => setTimeout(q, 30000)); return record(voiceName, text); }      // ten voice requests a minute
   if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 400));
   await new Promise(q => setTimeout(q, 6500));
   const wav = Buffer.from(j.candidates[0].content.parts.find(q => q.inlineData).inlineData.data, 'base64');
   const at = wav.indexOf('data'); return { rate: wav.readUInt32LE(24), pcm: wav.subarray(at + 8) };
 }
+async function speak(who, text, way) {
+  if (who !== 'c') return record(VOICES[who], text);
+  const first = text.split(/\s+/).slice(0, 3).join(' ').replace(/[.,]+$/, '');
+  for (let go = 1; go <= 4; go++) {
+    const a = await record(VOICES.c, `${WAYS[way]}: "${text}"`), n = a.pcm.length / 2, rate = a.rate;
+    const t = parseFloat(await ask(a, `Give the exact time in seconds (one decimal) at which the words "${first}" begin, the last time they are said. Answer with the number only.`));
+    if (!(t >= 0)) { console.log('  no start time, again'); continue; }
+    const win = Math.round(rate * 0.25), lo = Math.max(0, Math.round((t - 2.5) * rate)), hi = Math.min(n - win, Math.round((t + 0.3) * rate));
+    let best = lo, bestE = Infinity;
+    for (let i = lo; i < hi; i += 240) { let e = 0; for (let k = 0; k < win; k += 8) e += Math.abs(a.pcm.readInt16LE((i + k) * 2)); if (e <= bestE) { bestE = e; best = i; } }
+    const cut = { rate, pcm: a.pcm.subarray((best + Math.round(win * 0.6)) * 2) };
+    const heard = words(await ask(cut, 'Write down exactly the words spoken in this recording, nothing else.'));
+    const h = heard.split(' '), w = words(text).split(' ');      // listening writes "80" for "eighty", so compare the ends and the length, not every word
+    if (h.slice(0, 2).join(' ') === w.slice(0, 2).join(' ') && h.slice(-3).join(' ') === w.slice(-3).join(' ') && Math.abs(h.length - w.length) <= 1) return cut;
+    console.log(`  take ${go} heard as: ${heard.slice(0, 160)}`);
+  }
+  throw new Error('no clean take of: ' + text);
+}
 if (process.argv[2] === 'voice') {
   const only = process.argv.slice(3);
   for (const f of SAY.filter(q => !only.length || only.includes(q.id))) {
     const parts = []; let rate = 24000;
-    for (const [who, text] of f.say) { const a = await speak(who, text); rate = a.rate; parts.push(a.pcm, Buffer.alloc(Math.round(rate * 0.7) * 2)); }
-    const pcm = Buffer.concat([Buffer.alloc(Math.round(rate * 0.6) * 2), ...parts]), head = Buffer.alloc(44);
-    head.write('RIFF', 0); head.writeUInt32LE(36 + pcm.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-    head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(pcm.length, 40);
+    const way = URGENT.includes(f.id) ? 'urgent' : 'grim';
+    for (const [who, text] of f.say) { const a = await speak(who, text, way); rate = a.rate; parts.push(a.pcm, Buffer.alloc(Math.round(rate * 0.7) * 2)); }
+    const pcm = Buffer.concat([Buffer.alloc(Math.round(rate * 0.6) * 2), ...parts]);
     const tmp = `/private/tmp/claude-501/s/175801287929/scratchpad/${f.id}.wav`, out = new URL(`../public/film/${f.id}.m4a`, import.meta.url).pathname;
-    writeFileSync(tmp, Buffer.concat([head, pcm]));
+    writeFileSync(tmp, wavOf(rate, pcm));
     execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '64000', tmp, decodeURIComponent(out)]);
-    console.log(f.id, 'voice', (pcm.length / 2 / rate).toFixed(1), 's');
+    console.log(f.id, way, 'voice', (pcm.length / 2 / rate).toFixed(1), 's');
   }
   process.exit(0);
 }
