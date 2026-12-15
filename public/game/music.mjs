@@ -95,8 +95,32 @@ export function speak(url, level = 1.5) {
   return { ready, stop };
 }
 // A film's own sound, kept under the voice. An iPhone ignores a media element's volume, so it is taken through a gain here.
+// Returns a setter, 0 to 1 of that level, used to fade the film's sound out. Safe to call again for the same film.
+const wires = new WeakMap();
 export function under(video, level = 0.22) {
-  if (!boot()) return false;
-  try { const g = ctx.createGain(); g.gain.value = level; ctx.createMediaElementSource(video).connect(g); g.connect(ctx.destination); return true; } catch { return false; }
+  if (wires.has(video)) { wires.get(video)(1); return wires.get(video); }
+  let set = x => { try { video.volume = 0.3 * x; } catch {} };
+  if (boot()) try { const g = ctx.createGain(); ctx.createMediaElementSource(video).connect(g); g.connect(ctx.destination); set = x => { g.gain.value = level * x; }; } catch {}
+  wires.set(video, set); set(1); return set;
+}
+// The pace of a film: steady for its first 70%, then slowing all the way down to about a third of that speed on its last frame,
+// timed so the film ends a breath (1.5 s) after a narration of `secs` seconds (0 = no narration: full speed, same slow ending).
+// The film's own sound (`fade`, from under) dies away over the last fifth. `alive` says whether this showing is still the current one.
+const SLOW = 0.7, END = 0.35, TAIL = (1 - SLOW) * Math.log(1 / END) / (1 - END), BREATH = 1.5;
+export function wind(video, secs, fade, alive) {
+  const V = video.duration; if (!(V > 0)) return;
+  const k = p => p < SLOW ? 1 : Math.max(END, 1 - (1 - END) * (p - SLOW) / (1 - SLOW));
+  const left = Math.max(0, SLOW - video.currentTime / V) + TAIL;      // what is left of the film, in film-lengths at the steady pace
+  const r0 = secs > 0 ? Math.min(1, Math.max(0.5, V * left / (secs + BREATH))) : 1;
+  try { video.preservesPitch = video.webkitPreservesPitch = false; } catch {}
+  const tick = () => {
+    if (!alive()) return;
+    const p = video.currentTime / V;
+    if (video.ended || p >= 1) { if (fade) fade(0); return; }
+    video.playbackRate = r0 * k(p);
+    if (fade) { const f = Math.min(1, (1 - p) / 0.2); fade(f * f); }
+    requestAnimationFrame(tick);
+  };
+  tick();
 }
 export const state = () => ({ on: !!ctx, ctx: ctx && ctx.state, kind, track: order[at] || null, playing: !!el && !el.paused, music: mGain ? +mGain.gain.value.toFixed(2) : 0, ambience: ambKind, amb: aGain ? +aGain.gain.value.toFixed(2) : 0 });

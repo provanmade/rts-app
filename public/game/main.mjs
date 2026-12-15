@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'worlds test 1';
+const BUILD = 'worlds test 2';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -236,19 +236,20 @@ function playFilm(root) {
   const box = root.querySelector('[data-film]'); if (!box) return;
   const v = box.querySelector('video');
   v.onerror = () => v.remove();
-  let wired = false;
+  let run = 0;
   const go = () => {
     stopFilm();
-    if (soundOn && !wired) { wired = true; if (!Music.under(v)) v.volume = 0.3; }      // the film's own sound, quiet under the voice
+    const me = ++run, alive = () => me === run && v.isConnected;
+    const fade = soundOn ? Music.under(v) : null;      // the film's own sound, quiet under the voice
     v.muted = !soundOn; v.currentTime = 0;
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
     v.playbackRate = 1;
-    if (soundOn) {      // the voice runs longer than the film, so the film is slowed (never below 0.55) to end with it
-      const a = voice = Music.speak(`/film/${box.dataset.film}.m4a`);
-      let secs = 0;
-      const fit = () => { if (voice === a && secs > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(0.55, (v.duration - v.currentTime) / secs)); } };
-      v.onloadedmetadata = fit; a.ready.then(d => { secs = d; fit(); });
-    }
+    // The voice runs longer than the film, so the film is paced to end just after it, slowing right down at its end (Music.wind).
+    let secs = soundOn ? -1 : 0;      // -1: the narration's length is not known yet
+    let wound = 0;
+    const fit = () => { if (alive() && secs >= 0 && v.duration > 0) { const my = ++wound; Music.wind(v, secs, fade, () => alive() && my === wound); } };
+    v.onloadedmetadata = fit; fit();
+    if (soundOn) { const a = voice = Music.speak(`/film/${box.dataset.film}.m4a`); a.ready.then(d => { if (voice === a) { secs = d; fit(); } }); }
   };
   box.onclick = go; go();
 }

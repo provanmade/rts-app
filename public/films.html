@@ -15,10 +15,10 @@
 <section><h2>end hold · after mission 13 (hold)</h2><video id="v_end_hold" src="/film/end_hold.mp4" poster="/img/fendhold.jpg" controls playsinline preload="none"></video><button onclick="go('end_hold')">Play with voice</button><p class="c">We held, and it finished. Whatever it made is not for us, and not against us. For the first time in eighty years, we are the ones who do not know what comes next.</p></section>
 </main><script type="module">import * as Music from '/game/music.mjs';
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
-let a; const wired = new Set();
+let a, run = 0;
 window.go = id => { const v = document.getElementById('v_' + id); if (a) a.stop();
-  if (!wired.has(id)) { wired.add(id); if (!Music.under(v)) v.volume = .3; }
-  v.currentTime = 0; v.playbackRate = 1; v.play(); const b = a = Music.speak('/film/' + id + '.m4a'); let secs = 0;
-  const fit = () => { if (a === b && secs > 0 && v.duration > 0) { v.preservesPitch = v.webkitPreservesPitch = false; v.playbackRate = Math.min(1, Math.max(.55, (v.duration - v.currentTime) / secs)); } };
+  const fade = Music.under(v), me = ++run;
+  v.currentTime = 0; v.playbackRate = 1; v.play(); const b = a = Music.speak('/film/' + id + '.m4a'); let secs = -1;
+  const fit = () => { if (a === b && secs >= 0 && v.duration > 0) Music.wind(v, secs, fade, () => me === run); };
   v.onloadedmetadata = fit; b.ready.then(d => { secs = d; fit(); }); };
 </script></body></html>
