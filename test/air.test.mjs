@@ -76,7 +76,7 @@ test('a striker makes a bombing run, goes home to rearm, and comes again', () =>
     low = Math.min(low, h.hp);
     if (bombs === 1 && !rearmed) assert.equal(st.ammo, 0);
   }
-  assert.ok(low <= full - TYPES.striker.bomb.damage * 3 * 3 + 1, `the first run hit all three haulers with three bombs (lowest ${low} of ${full})`);
+  assert.ok(low <= full - TYPES.striker.bomb.damage * 3 * 2 && low > full - TYPES.striker.bomb.damage * 3 * 3, `the first run hit all three haulers with three bombs, the outer two less than the middle one (lowest ${low} of ${full})`);
   assert.ok(rearmed >= 1, 'it rearmed at the landing site');
   assert.ok(bombs >= 2 || !h.alive, 'and went again');
 });
@@ -150,4 +150,22 @@ test('the ice map: every station and the nest can be walked to, both maps on off
   const orders = t => (t === 40 ? [{ side: 0, unit: 0, kind: 'advance', x: 130, y: 250 }, { side: 0, unit: 4, kind: 'move', x: 56, y: 322 }] : []);
   for (let i = 0; i < 90 * TICK_HZ; i++) { step(a, orders(i)); step(b, orders(i)); }
   assert.equal(fingerprint(a), fingerprint(b));
+});
+
+test('skiffs are the fighters: they shoot strikers down, and a bombing pass maims a line battalion without wiping it', () => {
+  const air = createBattle({ armies: [[{ type: 'skiff', x: 100, y: 200 }], [{ type: 'striker', x: 100, y: 190 }]], map: GAME_MAP, timeCap: 3600 });
+  const sk = of(air, 'skiff'), bm = of(air, 'striker'), full = bm.hp + bm.shield;
+  step(air, [{ side: 0, unit: sk.id, kind: 'attack', target: bm.id }]);
+  run(air, 6);
+  assert.ok(bm.hp + bm.shield < full * 0.45, `six seconds of skiff fire more than halves a striker battalion (${Math.round(bm.hp + bm.shield)} of ${full})`);
+
+  const s = createBattle({ armies: [[{ type: 'striker', x: 100, y: 120 }], [{ type: 'line', x: 100, y: 80 }]], map: GAME_MAP, timeCap: 3600, posts: [{ kind: 'base', x: 100, y: 130, owner: 0 }] });
+  const b = of(s, 'striker'), lm = of(s, 'line');
+  step(s, [{ side: 0, unit: b.id, kind: 'attack', target: lm.id }]);
+  let dropped = false;
+  for (let i = 0; i < 20 * TICK_HZ && !dropped; i++) { step(s, []); if (s.events.some(e => e.type === 'bomb')) dropped = true; }
+  step(s, []);
+  assert.ok(dropped, 'the bombs fell');
+  assert.equal(aliveModels(lm), 6, 'one pass kills nobody in a fresh line battalion');
+  assert.ok(lm.hp + lm.shield < 900 - 250, 'but it hurts');
 });

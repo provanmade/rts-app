@@ -198,12 +198,15 @@ function buildSkirmish(seed, sides, size, planet, plain) {
     ['pump', polar(R(62, 76), four ? R(0.55, 0.7) : R(0.95, 1.25))],
     ['pump', polar(R(62, 76), -(four ? R(0.55, 0.7) : R(0.95, 1.25)))],
     ['foundry', local(Math.min(D - 66, Rb + R(22, 34)), four ? R(-10, 10) : s2 * R(0.1, 0.2) * W)],
-    ['lab', four ? [home[0] + R(40, 56), cy + R(-10, 10)] : local(D * R(0.62, 0.74), -s2 * W * R(0.28, 0.34))],
+    // Two sides: a lab and a skyport each, the skyport furthest forward, on the other flank from the lab.
+    // Three or four: there is less room, so each side's skyport stands on the border with a neighbour and the one lab is on the dome.
+    four ? ['skyport', [home[0] + R(40, 56), cy + R(-10, 10)]] : ['lab', local(D * R(0.62, 0.74), -s2 * W * R(0.28, 0.34))],
   ];
+  if (!four) own.push(['skyport', local(D * R(0.84, 0.9), s2 * W * R(0.32, 0.38))]);
   if (size === 'large') own.push(['pump', local(D * R(0.68, 0.74), -s2 * R(34, 46))]);
   const posts = [];
   for (let k = 0; k < turns; k++) for (const [kind, q] of own) { const t = fit(turn(q, k)); posts.push({ kind, x: t[0], y: t[1] }); }
-  posts.push({ kind: 'skyport', x: round(cx), y: round(cy) });
+  posts.push({ kind: four ? 'lab' : 'pump', x: round(cx), y: round(cy) });      // the dome in the middle: an extractor for two sides, the only lab for more
   const starts = []; for (let k = 0; k < turns; k++) { const t = turn(home, k); starts.push({ x: round(t[0]), y: round(t[1]) }); }
   for (let i = 0; i < posts.length; i++) for (let j = 0; j < i; j++) if (Math.hypot(posts[i].x - posts[j].x, posts[i].y - posts[j].y) < 48) return null;
 
@@ -227,12 +230,12 @@ function buildSkirmish(seed, sides, size, planet, plain) {
   // A plateau: a rough blob with ramps cut into its edge.
   const blob = (c, rad) => { const poly = []; for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, rr = rad * R(0.92, 1.08); poly.push([c[0] + Math.cos(a) * rr * 1.08, c[1] + Math.sin(a) * rr]); } return poly; };
   const ramp = (c, rad, a) => { const d = rad * 1.04, ux = Math.cos(a), uy = Math.sin(a); return [[c[0] + ux * (d - 9), c[1] + uy * (d - 9)], [c[0] + ux * (d + 9), c[1] + uy * (d + 9)]]; };
-  // the dome in the middle, with the skyport on top and a ramp facing every start
+  // the dome in the middle, with a station on top and a ramp facing every start
   const domeR = R(29, 34), j = R(-0.3, 0.3);
   shapes.push({ kind: 'high', name: 'the dome', poly: blob([cx, cy], domeR).map(q => q.map(round)) });
   for (let k = 0; k < turns; k++) { const a = dirC + Math.PI + j + k * (four ? Math.PI / 2 : Math.PI); shapes.push({ kind: 'ramp', line: ramp([cx, cy], domeR, a).map(q => q.map(round)), r: 12 }); keep.push({ x: cx + Math.cos(a) * (domeR + 16), y: cy + Math.sin(a) * (domeR + 16), r: 24 }); }
   keep.push({ x: cx, y: cy, r: domeR * 1.1 + 16 });
-  // sometimes each lab stands on a shelf of its own
+  // sometimes each lab (with more than two sides: each skyport) stands on a shelf of its own
   if (rnd() < P.plateau2 * 0.7) {
     const c = own[3][1], rad = R(26, 30), toHome = Math.atan2(home[1] - c[1], home[0] - c[0]), toMid = Math.atan2(cy - c[1], cx - c[0]);
     all({ kind: 'high', name: 'the shelf' }, blob(c, rad), 'poly');

@@ -86,7 +86,7 @@ export const MISSIONS = [
     aim: 'Find the lab and hold it.',
     brief: 'No maps. No light. Somewhere out on the ice is a lab that still has power. Find it before they find you.',
     won: 'The lab is ours. Now we can see what they have become.' },
-  { id: 'm11', world: 2, name: 'Mirror', skirmish: ['mech'], edge: 1.1, map: { seed: 15733, size: 'medium', planet: 'ice' },
+  { id: 'm11', world: 2, name: 'Mirror', skirmish: ['mech'], edge: 1, map: { seed: 15733, size: 'medium', planet: 'ice' },
     aim: 'Destroy their landing site.',
     brief: 'A battalion group went quiet out here a year ago. They are not lost. They are dug in, they have our machines, and they are not on our side any more.',
     won: 'Their landing site is destroyed. Nobody came out.' },

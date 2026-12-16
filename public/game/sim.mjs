@@ -127,25 +127,27 @@ export const TYPES = {
   // cannot take stations; only types with `hitsAir` can shoot at something in the air; `hitsGround: false` cannot shoot down.
   // Sentinels: flak walkers. Long reach, air only.
   sentinel: {
-    name: 'Sentinels', models: 4, hpPer: 80, shield: 160, speed: 6, turn: 120 * DEG,
-    range: 32, minRange: 0, dps: 11, arc: 50 * DEG, radius: 6, modelR: 1.5,
+    name: 'Sentinels', models: 4, hpPer: 100, shield: 160, speed: 6, turn: 120 * DEG,
+    range: 32, minRange: 0, dps: 13, arc: 50 * DEG, radius: 6, modelR: 1.5,
     frontArmor: 1, flank: [1, 1, 1], indirect: false, hitsAir: true, hitsGround: false,
     form: [[2, -2.8], [2, 2.8], [-2, -2.8], [-2, 2.8]],
   },
-  // Skiffs: light gunships, and the one type that fires while moving (`shootMove`).
+  // Skiffs: light gunships, and the one type that fires while moving (`shootMove`). Against anything in the air they do
+  // double damage (`airMul`): they are the mechs' fighters.
   skiff: {
     name: 'Skiffs', models: 4, hpPer: 55, shield: 100, speed: 15, turn: 240 * DEG,
     range: 13, minRange: 0, dps: 5, arc: Math.PI, radius: 5, modelR: 1.3,
-    frontArmor: 1, flank: [1, 1, 1], indirect: false, air: true, hitsAir: true, shootMove: true, helps: true,
+    frontArmor: 1, flank: [1, 1, 1], indirect: false, air: true, hitsAir: true, airMul: 2, shootMove: true, helps: true,
     form: [[2.8, 0], [-0.2, -2.9], [-0.2, 2.9], [-3.1, 0]],
   },
   // Strikers: no guns. An attack order is a bombing run: fly to the target, every striker drops one bomb
-  // (`damage` to every enemy on the ground within `radius`), then home to a pad for `rearm` seconds, and again while the target lives.
+  // (`damage` to every enemy on the ground within `radius`, falling to `edge` of that at the rim), then home to a pad for
+  // `rearm` seconds, and again while the target lives. A full battalion's pass maims a battalion; it does not delete it.
   striker: {
     name: 'Strikers', models: 3, hpPer: 90, shield: 90, speed: 11, turn: 150 * DEG,
     range: 0, minRange: 0, dps: 0, arc: 0, radius: 6, modelR: 1.7,
     frontArmor: 1, flank: [1, 1, 1], indirect: false, air: true,
-    bomb: { damage: 130, radius: 7, drop: 4, rearm: 8 },
+    bomb: { damage: 45, radius: 7, edge: 0.5, drop: 4, rearm: 14 },
     form: [[2.6, 0], [-1.6, -3.3], [-1.6, 3.3]],
   },
 
@@ -1599,7 +1601,11 @@ function pickTargets(state, u, hits) {
     for (const t of state.units) {
       if (!t.alive || t.side === u.side || flies(t) || Math.hypot(t.x - u.drop.x, t.y - u.drop.y) > B.radius + 30) continue;
       const tr = TYPES[t.type].structure ? TYPES[t.type].modelR : 0;
-      for (const tm of t.models) if (tm.alive && Math.hypot(tm.x - u.drop.x, tm.y - u.drop.y) - tr <= B.radius) hits.push([t, tm, B.damage * n * k, 0]);
+      for (const tm of t.models) {
+        if (!tm.alive) continue;
+        const d = Math.max(0, Math.hypot(tm.x - u.drop.x, tm.y - u.drop.y) - tr);
+        if (d <= B.radius) hits.push([t, tm, B.damage * n * k * (1 - (1 - B.edge) * d / B.radius), 0]);
+      }
     }
     state.events.push({ type: 'bomb', x: u.drop.x, y: u.drop.y, r: B.radius, side: u.side, unit: u.id });
     u.firing = true; u.drop = null;

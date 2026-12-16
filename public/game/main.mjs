@@ -17,7 +17,7 @@ import { ic } from './icons.mjs';      // pictures for buttons (art session)
 import * as Sound from './sound.mjs';      // sound effects (sound session); silent when Sound is off
 import * as Drawn from './drawn.mjs';      // the drawn look (art session); used only when Look is "drawn"
 
-const BUILD = 'alpha test 5';
+const BUILD = 'alpha test 6';
 // How one finger on empty ground behaves. 'two': a drag draws a selection box and
 // the map is scrolled with two fingers. 'one': a drag scrolls the map and a box
 // needs hold-then-drag. Ben is trying both; the choice is kept on the device.
@@ -72,8 +72,8 @@ const INFO = {
   siege: 'Very long range, but must be set up to fire and cannot hit anything close. Moving means packing up first.',
   flanker: 'Fast and light. Deadly against siege mechs and from behind. Loses a head-on fight.',
   sentinel: 'Flak walkers. Long reach and deadly against anything that flies. Cannot shoot at the ground at all, so keep them behind your line.',
-  skiff: 'Light gunships. They fly over cliffs and chasms and are the only battalion that fires while moving (use March to strafe past). Fragile. Cannot take stations.',
-  striker: 'Bombers. Tap an enemy on the ground: they fly in, drop one heavy load, go home to a skyport or the landing site to rearm, and come again. No guns of their own; helpless against flyers.',
+  skiff: 'Light gunships. They fly over cliffs and chasms and are the only battalion that fires while moving (use March to strafe past). Double damage against anything in the air: send them after strikers and drakes. Fragile. Cannot take stations.',
+  striker: 'Bombers. Tap an enemy on the ground: they fly in, drop one load that hits hardest in the middle, go home to a skyport or the landing site to rearm, and come again. One pass hurts a battalion; it takes several to finish it. No guns of their own; sentinels and skiffs tear them up.',
   harrier: 'The fastest ferals. They fly wherever they go and land to bite. In the air only line mechs, sentinels and skiffs can hit them; once down, everything can.',
   drake: 'Flyers that stay up and spit at air and ground. Siege mechs and flankers cannot touch them: bring sentinels, skiffs or line mechs.',
   climber: 'Mid-weight biters that walk straight over cliffs and chasms. High ground does not keep them out.',
@@ -1051,7 +1051,7 @@ function tick() {
     } else if (ev.type === 'destroyed') {
       const u = battle.units[ev.unit];
       if (inSight(u.x, u.y)) effects.push({ kind: 'boom', x: u.x, y: u.y, t: now, side: u.side });
-      if (u.side === HUMAN) toast(`Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
+      if (u.side === HUMAN) toast(TYPES[u.type].home ? 'Your landing site was destroyed' : `Your ${TYPES[u.type].name.toLowerCase()} were destroyed`);
       if (inspected === u.id) inspected = null;
       updateBottom();
     } else if (ev.type === 'bomb') {

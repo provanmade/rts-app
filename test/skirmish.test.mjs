@@ -125,3 +125,29 @@ test('difficulty: a side with an edge earns that much more or less from the same
   assert.ok(Math.abs(hard[1] / plain[1] - 1.35) < 1e-6);
   assert.ok(Math.abs(easy[1] / plain[1] - 0.7) < 1e-6);
 });
+
+test('skirmish maps: a skyport for every side, the same distance from each start', () => {
+  for (const [sides, labs] of [[['mech', 'mech'], 2], [['mech', 'feral', 'mech', 'mech'], 1]]) for (const size of ['small', 'medium', 'large']) {
+    const M = generateSkirmish(303, { sides, size, planet: 'mars' });
+    const ports = M.posts.filter(p => p.kind === 'skyport');
+    assert.equal(ports.length, sides.length > 2 ? 4 : 2, `${sides.length} sides ${size}`);
+    assert.equal(M.posts.filter(p => p.kind === 'lab').length, labs);
+    const near = a => Math.min(...ports.map(p => Math.hypot(p.x - a.x, p.y - a.y)));
+    for (const a of M.starts) assert.ok(Math.abs(near(a) - near(M.starts[0])) < 3);
+  }
+});
+
+test('the computer gathers before it goes for a landing site, and uses strikers once it holds a skyport', () => {
+  const M = generateSkirmish(2 * 7919 + 13, { sides: ['mech', 'mech'], size: 'medium', planet: 'mars' });
+  const s = createGame({ seed: 2, map: M, explore: true });
+  const minds = s.sides.map(sd => createRival(sd.id));
+  const hulls = s.units.filter(u => u.type === 'hq');
+  let bombs = 0, firstHit = Infinity;
+  for (let i = 0; i < 12 * 60 * TICK_HZ && s.winner === null; i++) {
+    step(s, minds.flatMap(m => m(s)));
+    for (const e of s.events) if (e.type === 'bomb') bombs++;
+    if (firstHit === Infinity && hulls.some(h => h.hp + h.shield < TYPES.hq.hpPer + TYPES.hq.shield)) firstHit = s.tick / TICK_HZ / 60;
+  }
+  assert.ok(bombs > 0, 'somebody flew a bombing run');
+  assert.ok(firstHit > 4, `no landing site is attacked in the first four minutes (first at ${firstHit.toFixed(1)})`);
+});
